@@ -28,6 +28,7 @@ class SafeReplaceTest {
         var failAfter = -1 // fail a write after this many bytes, once
         var dropLastByte = false // provider silently keeps one byte less, once
         var refuseRollback = false
+        var redactOnRead = false // like MediaStore without ACCESS_MEDIA_LOCATION
         var opens = 0
 
         override fun openTruncating(): OutputStream {
@@ -54,7 +55,8 @@ class SafeReplaceTest {
             }
         }
 
-        override fun openRead(): InputStream = ByteArrayInputStream(bytes)
+        override fun openRead(): InputStream =
+            ByteArrayInputStream(if (redactOnRead) bytes.copyOf().also { if (it.size > 20) it.fill(0, 10, 20) } else bytes)
     }
 
     private fun files(): Pair<File, File> =
@@ -66,6 +68,25 @@ class SafeReplaceTest {
         val t = FakeTarget()
         assertEquals(ReplaceResult.Replaced, SafeReplace { true }.replace(encoded, backup, t))
         assertArrayEquals(export, t.bytes)
+    }
+
+    @Test
+    fun readBackWithHiddenMetadataStillCounts() {
+        val (encoded, backup) = files()
+        val t = FakeTarget().apply { redactOnRead = true }
+        assertEquals(ReplaceResult.Replaced, SafeReplace { true }.replace(encoded, backup, t))
+        assertArrayEquals(export, t.bytes)
+    }
+
+    @Test
+    fun readBackThatDoesNotDecodeIsRolledBack() {
+        val (encoded, backup) = files()
+        val t = FakeTarget()
+        var calls = 0
+        // The first probe checks the export, the second the read-back, the third the rollback.
+        val r = SafeReplace { calls++ != 1 }.replace(encoded, backup, t)
+        assertTrue(r.toString(), r is ReplaceResult.RolledBack)
+        assertArrayEquals(original, t.bytes)
     }
 
     @Test

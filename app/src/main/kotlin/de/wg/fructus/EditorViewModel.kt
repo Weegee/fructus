@@ -117,7 +117,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** The source as it was before the last replace, and where it went; for Undo. */
     private var replaced: Pair<Uri, File>? = null
-    private var exportKey: Pair<Any, ExportOptions>? = null
+    /** Session, edit and options of [exportJob]; another image or edit needs a new export. */
+    private var exportKey: Triple<String, Any, ExportOptions>? = null
     private var options = ExportOptions()
     private val exporter = Exporter(app.cacheDir, "Fructus " + versionName(app))
 
@@ -146,6 +147,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val previous = draft?.source
         draft = null
         closeExport()
+        forgetExport()
         replaced?.second?.delete()
         replaced = null
         canUndoReplace = false
@@ -323,8 +325,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         startExport()
         val ref = d.source
         viewModelScope.launch {
-            val state = withContext(io) {
-                ref?.let { SourceAccess.state(getApplication(), it, sameFormat = format != ImageFormat.HEIF) }
+            val (state, hasLocation) = withContext(io) {
+                val bytes = runCatching { store.sourceFile.readBytes() }.getOrNull()
+                val hidden = bytes != null && Codec.locationHidden(bytes)
+                val s = ref?.let { SourceAccess.state(getApplication(), it, sameFormat = format != ImageFormat.HEIF, locationHidden = hidden) }
+                s to (bytes != null && Codec.hasLocation(bytes))
             }
             val replace = if (state == null) ReplaceState.Unavailable(null) else when (val a = TargetPolicy.replace(state)) {
                 SourceAction.Direct -> ReplaceState.Direct
@@ -332,7 +337,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 is SourceAction.Unavailable -> ReplaceState.Unavailable(a.reason)
             }
             val copyAndDelete = state != null && TargetPolicy.offersCopyAndDelete(state)
-            val hasLocation = withContext(io) { runCatching { Codec.hasLocation(store.sourceFile.readBytes()) }.getOrDefault(false) }
             exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete, hasLocation = hasLocation)
         }
     }
@@ -360,6 +364,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     fun closeExport() {
         exportSheet = null
+    }
+
+    /** Drops the export of the previous image, so nothing of it can be saved under the new one. */
+    private fun forgetExport() {
+        exportJob?.cancel()
+        otherJob?.cancel()
+        exportJob = null
+        otherJob = null
+        exportKey = null
     }
 
     /** Changes quality, HDR or location for the next export. */
@@ -545,7 +558,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun startExport() {
         val d = draft ?: return
         val params = controller.live.toRenderParams()
-        val key = controller.live to options
+        val key = Triple(d.session, controller.live, options)
         if (exportKey == key && exportJob?.isCancelled == false) {
             exportJob?.let { job -> if (job.isCompleted) viewModelScope.launch { showExport(job.await()) } }
             return

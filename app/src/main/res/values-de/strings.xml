@@ -39,8 +39,9 @@
     <string name="export_replace_heic">HEIC wird als JPEG gespeichert</string>
     <string name="export_replace_picker">Die Fotoauswahl erlaubt nur Lesen</string>
     <string name="export_replace_read_only">Die Quell-App erlaubt nur Lesen</string>
-    <string name="export_replace_revoked">Zugriff auf die Datei wurde entzogen</string>
+    <string name="export_replace_revoked">Datei fehlt oder Zugriff wurde entzogen</string>
     <string name="export_replace_gone">Das Original wurde gelöscht oder verschoben</string>
+    <string name="export_replace_location">Android verbirgt den Standort, Ersetzen würde ihn löschen</string>
     <string name="export_replace_unknown">Quelle unbekannt, Bild neu öffnen</string>
     <string name="export_share">Teilen</string>
     <string name="export_copy">In Zwischenablage kopieren</string>

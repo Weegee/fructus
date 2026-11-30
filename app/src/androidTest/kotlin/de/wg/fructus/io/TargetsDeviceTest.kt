@@ -11,6 +11,8 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.exifinterface.media.ExifInterface
+import de.wg.fructus.core.codec.Codec
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.io.ExportNames
 import de.wg.fructus.core.io.ReplaceResult
@@ -22,6 +24,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +73,41 @@ class TargetsDeviceTest {
         assertEquals(3000, info.height)
         assertEquals("PXL_test.jpg", out.name)
         assertTrue(Exporter.decodes(out.file))
+    }
+
+    @Test
+    fun hiddenLocationIsDroppedAndRealOneKept() {
+        // MediaStore zeroes GPS values for apps without ACCESS_MEDIA_LOCATION: tags stay, rationals become 0/0.
+        val hidden = File(dir, "hidden.jpg").apply { writeBytes(withGps(jpeg(320, 240).readBytes(), lat = intArrayOf(0, 0, 0, 0, 0, 0))) }
+        val e = ExifInterface(hidden)
+        assertTrue("lat=${e.getAttribute(ExifInterface.TAG_GPS_LATITUDE)} latLong=${e.latLong?.toList()}", Codec.locationHidden(hidden.readBytes()))
+        val out = export(hidden, RenderParams())
+        assertNull(ExifInterface(out.file).getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+
+        val real = File(dir, "real.jpg").apply { writeBytes(withGps(jpeg(320, 240).readBytes(), lat = intArrayOf(48, 1, 6, 1, 0, 1))) }
+        assertFalse(Codec.locationHidden(real.readBytes()))
+        assertTrue(Codec.hasLocation(real.readBytes()))
+        val kept = ExifInterface(export(real, RenderParams()).file).latLong!!
+        assertEquals(48.1, kept[0], 1e-4)
+    }
+
+    /** [jpeg] with an EXIF block holding only GPS latitude and longitude, both [lat] (d, m, s as rationals). */
+    private fun withGps(jpeg: ByteArray, lat: IntArray): ByteArray {
+        val b = java.io.ByteArrayOutputStream()
+        val d = java.io.DataOutputStream(b)
+        fun entry(tag: Int, type: Int, count: Int, value: Int) { d.writeShort(tag); d.writeShort(type); d.writeInt(count); d.writeInt(value) }
+        val gpsOffset = 8 + 2 + 12 + 4
+        val dataOffset = gpsOffset + 2 + 4 * 12 + 4
+        d.writeBytes("MM"); d.writeShort(42); d.writeInt(8)
+        d.writeShort(1); entry(0x8825, 4, 1, gpsOffset); d.writeInt(0)
+        d.writeShort(4)
+        entry(1, 2, 2, 'N'.code shl 24); entry(2, 5, 3, dataOffset)
+        entry(3, 2, 2, 'E'.code shl 24); entry(4, 5, 3, dataOffset + 24)
+        d.writeInt(0)
+        repeat(2) { lat.forEach(d::writeInt) }
+        val app1 = "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + b.toByteArray()
+        val seg = byteArrayOf(0xFF.toByte(), 0xE1.toByte(), ((app1.size + 2) shr 8).toByte(), (app1.size + 2).toByte())
+        return jpeg.copyOfRange(0, 2) + seg + app1 + jpeg.copyOfRange(2, jpeg.size)
     }
 
     @Test

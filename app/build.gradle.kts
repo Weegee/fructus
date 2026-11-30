@@ -62,6 +62,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.exifinterface)
 }
 
 // Robolectric needs Java 21 or newer for API 37; the build itself stays on JDK 17.

@@ -41,6 +41,9 @@ class TargetPolicyTest {
             state(SourceKind.MEDIA_STORE, write = true, sameFormat = false) to blocked(Blocked.FORMAT_CHANGES),
             state(SourceKind.DOCUMENT, write = true, persisted = true, exists = false) to blocked(Blocked.SOURCE_GONE),
             state(SourceKind.MEDIA_STORE, exists = false, sameFormat = false) to blocked(Blocked.SOURCE_GONE),
+            // MediaStore zeroed the GPS values: writing back would erase the location.
+            state(SourceKind.MEDIA_STORE, write = true).copy(locationHidden = true) to blocked(Blocked.LOCATION_HIDDEN),
+            state(SourceKind.MEDIA_STORE).copy(locationHidden = true) to blocked(Blocked.LOCATION_HIDDEN),
         )
         for ((s, expected) in cases) assertEquals(s.toString(), expected, TargetPolicy.replace(s))
     }

@@ -15,6 +15,8 @@ data class SourceState(
     /** The export keeps the source format; false for HEIF, which is saved as JPEG. */
     val sameFormat: Boolean,
     val screenshot: Boolean = false,
+    /** Android hid the location in the bytes Fructus got; writing them back would erase it. */
+    val locationHidden: Boolean = false,
 )
 
 /** Why "Replace original" or "Delete screenshot" is not available. */
@@ -28,7 +30,7 @@ enum class Blocked {
     /** The sending app gave no write access and Android has no prompt for its files. */
     NO_WRITE_ACCESS,
 
-    /** The persisted grant was revoked (T-PERM-1). */
+    /** The persisted grant no longer works: revoked, or the file was deleted (Android cannot tell them apart without access). */
     PERMISSION_LOST,
 
     /** The source was deleted or moved (T-PERM-1). */
@@ -36,6 +38,9 @@ enum class Blocked {
 
     /** Only MediaStore items can go to the trash. */
     NOT_IN_MEDIA_STORE,
+
+    /** Android hid the photo's location from Fructus; replacing would erase it. */
+    LOCATION_HIDDEN,
 }
 
 /** How an action on the source runs. */
@@ -55,6 +60,7 @@ object TargetPolicy {
     fun replace(s: SourceState): SourceAction {
         if (s.exists == false) return SourceAction.Unavailable(Blocked.SOURCE_GONE)
         if (!s.sameFormat) return SourceAction.Unavailable(Blocked.FORMAT_CHANGES)
+        if (s.locationHidden) return SourceAction.Unavailable(Blocked.LOCATION_HIDDEN)
         if (s.kind == SourceKind.PICKER) return SourceAction.Unavailable(Blocked.READ_ONLY_PICKER)
         if (s.writeGrant) return SourceAction.Direct
         if (s.kind == SourceKind.MEDIA_STORE) return SourceAction.AfterPrompt

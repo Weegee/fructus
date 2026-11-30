@@ -246,6 +246,7 @@ private fun replaceDetail(r: ReplaceState): Int = when (r) {
         Blocked.NO_WRITE_ACCESS -> R.string.export_replace_read_only
         Blocked.PERMISSION_LOST -> R.string.export_replace_revoked
         Blocked.SOURCE_GONE -> R.string.export_replace_gone
+        Blocked.LOCATION_HIDDEN -> R.string.export_replace_location
         Blocked.NOT_IN_MEDIA_STORE, null -> R.string.export_replace_unknown
     }
 }

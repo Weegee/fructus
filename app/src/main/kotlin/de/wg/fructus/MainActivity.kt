@@ -21,6 +21,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import de.wg.fructus.core.io.IncomingIntent
@@ -108,15 +110,21 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit) {
     val message = model.message
     val text = message?.let { stringResource(it) }
     val undo = stringResource(R.string.editor_undo)
+    // Showing runs in its own scope: clearing the message restarts this effect, which would
+    // otherwise cancel the snackbar the moment it appears.
+    val scope = rememberCoroutineScope()
     LaunchedEffect(message) {
         if (text != null) {
             model.message = null
-            if (model.canUndoReplace) {
-                // "Original replaced." offers Undo for as long as it is shown.
-                val result = snackbar.showSnackbar(text, actionLabel = undo, duration = SnackbarDuration.Long)
-                if (result == SnackbarResult.ActionPerformed) model.undoReplace() else model.undoReplaceExpired()
-            } else {
-                snackbar.showSnackbar(text)
+            val withUndo = model.canUndoReplace
+            scope.launch {
+                if (withUndo) {
+                    // "Original replaced." offers Undo for as long as it is shown.
+                    val result = snackbar.showSnackbar(text, actionLabel = undo, duration = SnackbarDuration.Long)
+                    if (result == SnackbarResult.ActionPerformed) model.undoReplace() else model.undoReplaceExpired()
+                } else {
+                    snackbar.showSnackbar(text)
+                }
             }
         }
     }

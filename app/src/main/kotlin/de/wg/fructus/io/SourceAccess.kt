@@ -87,7 +87,7 @@ object SourceAccess {
 
     /** What the export sheet needs to decide on "Replace original" and the trash, right now. */
     @WorkerThread
-    fun state(context: Context, ref: SourceRef, sameFormat: Boolean): SourceState {
+    fun state(context: Context, ref: SourceRef, sameFormat: Boolean, locationHidden: Boolean): SourceState {
         val uri = Uri.parse(ref.uri)
         return SourceState(
             kind = ref.kind,
@@ -96,6 +96,7 @@ object SourceAccess {
             exists = exists(context.contentResolver, uri),
             sameFormat = sameFormat,
             screenshot = ref.screenshot,
+            locationHidden = locationHidden,
         )
     }
 

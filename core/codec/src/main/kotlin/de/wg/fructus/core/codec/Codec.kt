@@ -139,9 +139,23 @@ object Codec {
         }
     }
 
-    /** Whether the EXIF of [source] holds a location ("Remove location" then matters). */
-    fun hasLocation(source: ByteArray): Boolean =
-        runCatching { ExifInterface(source.inputStream()).latLong != null }.getOrDefault(false)
+    /** Whether the EXIF of [source] holds a usable location ("Remove location" then matters). */
+    fun hasLocation(source: ByteArray): Boolean = runCatching {
+        ExifInterface(source.inputStream()).latLong?.let { !isZero(it) } ?: false
+    }.getOrDefault(false)
+
+    /**
+     * Whether Android hid the location of [source]: MediaStore zeroes the GPS values for apps
+     * without ACCESS_MEDIA_LOCATION but keeps the tags, so they read as 0° 0°. Writing such bytes
+     * over the original would destroy its location.
+     */
+    fun locationHidden(source: ByteArray): Boolean = runCatching {
+        val exif = ExifInterface(source.inputStream())
+        exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE) != null && exif.latLong.let { it == null || isZero(it) }
+    }.getOrDefault(false)
+
+    /** 0° 0° lies in the open sea; a photo there is far less likely than a hidden location. */
+    private fun isZero(latLong: DoubleArray) = latLong[0] == 0.0 && latLong[1] == 0.0
 
     /** EXIF tags that export sets anew or drops instead of copying. */
     private val NOT_COPIED = setOf(
@@ -176,9 +190,11 @@ object Codec {
         val from = runCatching { ExifInterface(source.inputStream()) }.getOrNull()
         val to = ExifInterface(target)
         if (from != null) {
+            // A location Android hid (all zero) is dropped rather than written as a wrong one.
+            val dropGps = removeLocation || from.latLong.let { it == null || isZero(it) }
             for (tag in ALL_TAGS) {
                 if (tag in NOT_COPIED) continue
-                if (removeLocation && tag.startsWith("GPS")) continue
+                if (dropGps && tag.startsWith("GPS")) continue
                 from.getAttribute(tag)?.let { to.setAttribute(tag, it) }
             }
         }

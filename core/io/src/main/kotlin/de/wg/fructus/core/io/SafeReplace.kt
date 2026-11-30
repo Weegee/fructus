@@ -5,7 +5,6 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.MessageDigest
 
 /** The source file as "Replace original" sees it; the app backs it with a ContentResolver. */
 interface ReplaceTarget {
@@ -37,6 +36,10 @@ sealed interface ReplaceResult {
  * Safe replace (PLAN 6.7): the export is encoded into the cache first, decoded once as a check
  * ([probe]), then written over the source with `"wt"` and read back. If anything after the first
  * byte fails, [backup] (the source as it was) is written back.
+ *
+ * The read-back counts as correct when it has the written length and decodes. It is not
+ * compared byte for byte: MediaStore zeroes GPS values on read for apps without
+ * ACCESS_MEDIA_LOCATION, so a correct write can read back different bytes of the same length.
  */
 class SafeReplace(private val probe: (File) -> Boolean) {
     fun replace(encoded: File, backup: File, target: ReplaceTarget): ReplaceResult {
@@ -46,11 +49,6 @@ class SafeReplace(private val probe: (File) -> Boolean) {
             return ReplaceResult.NotWritten(e)
         }
         if (!ok) return ReplaceResult.NotWritten(IOException("the export does not decode"))
-        val expected = try {
-            sha256(encoded.inputStream())
-        } catch (e: IOException) {
-            return ReplaceResult.NotWritten(e)
-        }
         val out = try {
             target.openTruncating()
         } catch (e: Exception) {
@@ -59,8 +57,7 @@ class SafeReplace(private val probe: (File) -> Boolean) {
         }
         val failure = try {
             out.use { o -> encoded.inputStream().use { it.copyTo(o) } }
-            if (sha256(target.openRead()).contentEquals(expected)) null
-            else IOException("the source does not hold the bytes written")
+            if (holds(target, encoded)) null else IOException("the source does not hold the bytes written")
         } catch (e: Exception) {
             e
         }
@@ -68,23 +65,21 @@ class SafeReplace(private val probe: (File) -> Boolean) {
     }
 
     private fun rollBack(backup: File, target: ReplaceTarget, cause: Throwable): ReplaceResult = try {
-        val expected = sha256(backup.inputStream())
         target.openTruncating().use { o -> backup.inputStream().use { it.copyTo(o) } }
-        if (sha256(target.openRead()).contentEquals(expected)) ReplaceResult.RolledBack(cause)
-        else ReplaceResult.Damaged(cause)
+        if (holds(target, backup)) ReplaceResult.RolledBack(cause) else ReplaceResult.Damaged(cause)
     } catch (e: Exception) {
         cause.addSuppressed(e)
         ReplaceResult.Damaged(cause)
     }
 
-    private fun sha256(input: InputStream): ByteArray = input.use { stream ->
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(1 shl 16)
-        while (true) {
-            val n = stream.read(buffer)
-            if (n < 0) break
-            digest.update(buffer, 0, n)
+    /** Whether the source reads back with the length of [written] and decodes. */
+    private fun holds(target: ReplaceTarget, written: File): Boolean {
+        val back = File.createTempFile("readback", null, written.absoluteFile.parentFile)
+        try {
+            target.openRead().use { input -> back.outputStream().use { input.copyTo(it) } }
+            return back.length() == written.length() && probe(back)
+        } finally {
+            back.delete()
         }
-        digest.digest()
     }
 }
