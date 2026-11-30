@@ -39,16 +39,26 @@ class ProbeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            when (intent.getStringExtra("task")) {
-                "clip" -> inBackground { setClip() }
-                "picker" -> picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                "saf" -> saf.launch(arrayOf("image/*"))
-                "recheck" -> inBackground { recheck() }
-            }
-        }
+        if (savedInstanceState == null) runTask(intent)
         refresh()
         setContent { ResultsScreen(lines.value) }
+    }
+
+    /** The activity is singleTop: a task sent while it is in front arrives here, not in onCreate. */
+    public override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        runTask(intent)
+        refresh()
+    }
+
+    private fun runTask(intent: Intent) {
+        when (intent.getStringExtra("task")) {
+            "clip" -> inBackground { setClip() }
+            "picker" -> picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            "saf" -> saf.launch(arrayOf("image/*"))
+            "recheck" -> inBackground { recheck() }
+        }
     }
 
     private fun inBackground(block: () -> Unit) {

@@ -73,12 +73,40 @@ wait_for_point() {
   return 1
 }
 
+# count_point POINT: number of result lines for POINT.
+count_point() {
+  results_text | grep -c "\"point\":\"$1\"" || true
+}
+
+# wait_for_new_point POINT BEFORE: up to PROBE_WAIT seconds (default 10) until POINT has more lines than BEFORE.
+wait_for_new_point() {
+  local now i
+  for ((i = 0; i < ${PROBE_WAIT:-10}; i++)); do
+    now=$(count_point "$1")
+    if [ "$now" -gt "$2" ]; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
 set_mode() {
   "$adb" shell "run-as $pkg sh -c 'mkdir -p files/probe && echo $1 > files/probe/mode'"
 }
 
 start_task() {
   "$adb" shell am start -W -n "$pkg/.ProbeActivity" --es task "$1" >/dev/null
+}
+
+# run_task TASK POINT: start TASK and fail unless the probe wrote a new line for POINT.
+# Sets task_outcome to the outcome of that line.
+run_task() {
+  local before line
+  before=$(count_point "$2")
+  start_task "$1"
+  wait_for_new_point "$2" "$before" ||
+    fail "the probe wrote no new $2 line in time" "Check that the phone is unlocked and run again."
+  line=$(results_text | grep "\"point\":\"$2\"" | tail -n 1)
+  task_outcome=$(printf '%s\n' "$line" | sed -n 's/.*"outcome":"\([A-Z]*\)".*/\1/p')
 }
 
 pull() {
@@ -179,7 +207,9 @@ case $cmd in
     printf 'Mode %s is set. Now send an image to Fructus Probe.\n' "$2" ;;
   clip)
     need_phone
-    start_task clip
+    run_task clip P14-clip-set
+    [ "$task_outcome" = VERIFIED ] ||
+      fail "the probe could not put the test image on the clipboard ($task_outcome)" "See P14-clip-set in: tools/probe.sh pull"
     printf 'The test image is on the clipboard. Paste it in another app.\n' ;;
   pick)
     need_phone
@@ -187,8 +217,8 @@ case $cmd in
     printf 'Pick an image on the phone.\n' ;;
   recheck)
     need_phone
-    start_task recheck
-    printf 'The probe shows the result on the phone.\n' ;;
+    run_task recheck P09-recheck
+    printf 'P09-recheck: %s. The probe shows it on the phone.\n' "$task_outcome" ;;
   pull)
     need_phone
     pull ;;
