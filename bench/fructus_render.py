@@ -1,0 +1,254 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Runs the shader files of core/render on Linux through EGL and Mesa, without a display.
+
+The pass order comes from chain.json, the same file the app reads. Images are numpy arrays
+of shape (height, width, 4); row 0 is the top row.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
+
+import numpy as np  # noqa: E402
+from OpenGL import EGL  # noqa: E402
+from OpenGL import GLES3 as gl  # noqa: E402
+
+SHADER_DIR = Path(__file__).resolve().parent.parent / "core" / "render" / "src" / "main" / "assets" / "shader"
+EGL_PLATFORM_SURFACELESS_MESA = 0x31DD
+EGL_OPENGL_ES3_BIT = 0x40
+# Rec. 709 / sRGB luminance weights; Display P3 sources get their own weights later.
+LUMA_SRGB = (0.2126, 0.7152, 0.0722)
+
+
+class RenderError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """Quarter turns clockwise, then a horizontal mirror, then a crop in the upright frame."""
+
+    quarter_turns: int = 0
+    mirror: bool = False
+    crop: tuple[int, int, int, int] | None = None  # left, top, width, height
+
+    def upright_size(self, width: int, height: int) -> tuple[int, int]:
+        return (height, width) if self.quarter_turns % 2 else (width, height)
+
+    def output_size(self, width: int, height: int) -> tuple[int, int]:
+        if self.crop is not None:
+            return self.crop[2], self.crop[3]
+        return self.upright_size(width, height)
+
+    def source_texel(self, width: int, height: int, x: int, y: int) -> tuple[int, int]:
+        """Maps a texel of the output to the source texel it shows."""
+        uw, _ = self.upright_size(width, height)
+        if self.crop is not None:
+            x, y = x + self.crop[0], y + self.crop[1]
+        if self.mirror:
+            x = uw - 1 - x
+        k = self.quarter_turns % 4
+        if k == 1:
+            return y, height - 1 - x
+        if k == 2:
+            return width - 1 - x, height - 1 - y
+        if k == 3:
+            return width - 1 - y, x
+        return x, y
+
+    def affine(self, width: int, height: int) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+        """Offset, x axis and y axis of the integer map from output to source texels."""
+        o = self.source_texel(width, height, 0, 0)
+        px = self.source_texel(width, height, 1, 0)
+        py = self.source_texel(width, height, 0, 1)
+        return o, (px[0] - o[0], px[1] - o[1]), (py[0] - o[0], py[1] - o[1])
+
+
+@dataclass(frozen=True)
+class Params:
+    exposure_ev: float = 0.0
+    contrast: float = 1.0
+    geometry: Geometry = field(default_factory=Geometry)
+    transfer: int = 0  # 0: sRGB curve, 1: linear
+    dither: float = 1.0
+
+    @staticmethod
+    def from_json(data: dict) -> "Params":
+        g = data.get("geometry", {})
+        crop = g.get("crop")
+        return Params(
+            exposure_ev=float(data.get("exposureEv", 0.0)),
+            contrast=float(data.get("contrast", 1.0)),
+            geometry=Geometry(int(g.get("quarterTurns", 0)), bool(g.get("mirror", False)),
+                              tuple(crop) if crop else None),
+        )
+
+
+def tiles(width: int, height: int, size: int) -> list[tuple[int, int, int, int]]:
+    """Splits the output into tiles of at most size x size, row by row."""
+    return [(x, y, min(size, width - x), min(size, height - y))
+            for y in range(0, height, size) for x in range(0, width, size)]
+
+
+class Renderer:
+    """One EGL context with the compiled passes of chain.json."""
+
+    def __init__(self, shader_dir: Path = SHADER_DIR):
+        self._init_egl()
+        chain = json.loads((shader_dir / "chain.json").read_text(encoding="utf-8"))
+        vertex = (shader_dir / chain["vertex"]).read_text(encoding="utf-8")
+        self.passes = [(p["name"], self._program(vertex, (shader_dir / p["fragment"]).read_text(encoding="utf-8"), p["fragment"]))
+                       for p in chain["passes"]]
+        self.vao = gl.glGenVertexArrays(1)
+        self.fbo = gl.glGenFramebuffers(1)
+
+    def _init_egl(self) -> None:
+        from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
+        dpy = eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, None, None)
+        major, minor = EGL.EGLint(), EGL.EGLint()
+        if not dpy or not EGL.eglInitialize(dpy, ctypes.pointer(major), ctypes.pointer(minor)):
+            raise RenderError("EGL could not open the Mesa surfaceless display; install Mesa with EGL")
+        EGL.eglBindAPI(EGL.EGL_OPENGL_ES_API)
+        attrs = (EGL.EGLint * 5)(EGL.EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL.EGL_SURFACE_TYPE, EGL.EGL_PBUFFER_BIT, EGL.EGL_NONE)
+        config, count = EGL.EGLConfig(), EGL.EGLint()
+        if not EGL.eglChooseConfig(dpy, attrs, ctypes.pointer(config), 1, ctypes.pointer(count)) or count.value < 1:
+            raise RenderError("EGL offers no OpenGL ES 3 configuration")
+        ctx = EGL.eglCreateContext(dpy, config, EGL.EGL_NO_CONTEXT,
+                                   (EGL.EGLint * 3)(EGL.EGL_CONTEXT_CLIENT_VERSION, 3, EGL.EGL_NONE))
+        if ctx == EGL.EGL_NO_CONTEXT or not EGL.eglMakeCurrent(dpy, EGL.EGL_NO_SURFACE, EGL.EGL_NO_SURFACE, ctx):
+            raise RenderError("EGL could not create an OpenGL ES 3 context without a surface")
+        self.display, self.context = dpy, ctx
+        self.renderer_name = _gl_string(gl.GL_RENDERER)
+        self.version = _gl_string(gl.GL_VERSION)
+
+    @staticmethod
+    def _program(vertex: str, fragment: str, name: str) -> int:
+        def compile_shader(kind: int, source: str) -> int:
+            shader = gl.glCreateShader(kind)
+            gl.glShaderSource(shader, source)
+            gl.glCompileShader(shader)
+            if not gl.glGetShaderiv(shader, gl.GL_COMPILE_STATUS):
+                raise RenderError(f"{name}: {gl.glGetShaderInfoLog(shader).decode(errors='replace')}")
+            return shader
+        program = gl.glCreateProgram()
+        gl.glAttachShader(program, compile_shader(gl.GL_VERTEX_SHADER, vertex))
+        gl.glAttachShader(program, compile_shader(gl.GL_FRAGMENT_SHADER, fragment))
+        gl.glLinkProgram(program)
+        if not gl.glGetProgramiv(program, gl.GL_LINK_STATUS):
+            raise RenderError(f"{name}: {gl.glGetProgramInfoLog(program).decode(errors='replace')}")
+        return program
+
+    @staticmethod
+    def _texture(width: int, height: int, internal: int, fmt: int, kind: int, data) -> int:
+        tex = gl.glGenTextures(1)
+        gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_NEAREST)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_NEAREST)
+        gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)
+        gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, internal, width, height, 0, fmt, kind, data)
+        return tex
+
+    def _draw(self, program: int, src: int, width: int, height: int, target: int, uniforms: dict) -> None:
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo)
+        gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, target, 0)
+        if gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER) != gl.GL_FRAMEBUFFER_COMPLETE:
+            raise RenderError("the render target is incomplete; RGBA16F targets need EXT_color_buffer_half_float")
+        gl.glViewport(0, 0, width, height)
+        gl.glUseProgram(program)
+        gl.glActiveTexture(gl.GL_TEXTURE0)
+        gl.glBindTexture(gl.GL_TEXTURE_2D, src)
+        gl.glUniform1i(gl.glGetUniformLocation(program, "u_src"), 0)
+        for key, value in uniforms.items():
+            loc = gl.glGetUniformLocation(program, key)
+            if loc < 0:
+                continue
+            if isinstance(value, float):
+                gl.glUniform1f(loc, value)
+            elif isinstance(value, int):
+                gl.glUniform1i(loc, value)
+            elif len(value) == 2:
+                gl.glUniform2i(loc, *value)
+            else:
+                gl.glUniform3f(loc, *value)
+        gl.glBindVertexArray(self.vao)
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
+
+    def render(self, source: np.ndarray, params: Params, tile: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Returns the linear result before step 15 (float32) and the 8-bit output (uint8)."""
+        height, width = source.shape[:2]
+        ow, oh = params.geometry.output_size(width, height)
+        linear = np.zeros((oh, ow, 4), np.float32)
+        out = np.zeros((oh, ow, 4), np.uint8)
+        for tx, ty, tw, th in tiles(ow, oh, tile or max(ow, oh)):
+            lin_tile, out_tile = self._render_tile(source, params, tx, ty, tw, th)
+            linear[ty:ty + th, tx:tx + tw] = lin_tile
+            out[ty:ty + th, tx:tx + tw] = out_tile
+        return linear, out
+
+    def _render_tile(self, source: np.ndarray, params: Params, tx: int, ty: int, tw: int, th: int):
+        height, width = source.shape[:2]
+        geo = params.geometry
+        corners = [geo.source_texel(width, height, x, y) for x in (tx, tx + tw - 1) for y in (ty, ty + th - 1)]
+        sx0, sy0 = min(c[0] for c in corners), min(c[1] for c in corners)
+        sx1, sy1 = max(c[0] for c in corners), max(c[1] for c in corners)
+        sw, sh = sx1 - sx0 + 1, sy1 - sy0 + 1
+        region = np.ascontiguousarray(source[sy0:sy1 + 1, sx0:sx1 + 1])
+        if region.dtype == np.uint8:
+            src = self._texture(sw, sh, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, region)
+        else:
+            src = self._texture(sw, sh, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT, region.astype(np.float32))
+        offset, axis_x, axis_y = geo.affine(width, height)
+        mapped = geo.source_texel(width, height, tx, ty)
+        uniforms = {
+            "u_transfer": params.transfer, "u_ev": float(params.exposure_ev), "u_contrast": float(params.contrast),
+            "u_luma": LUMA_SRGB, "u_offset": (mapped[0] - sx0, mapped[1] - sy0), "u_axisX": axis_x, "u_axisY": axis_y,
+            "u_origin": (tx, ty), "u_ditherAmount": float(params.dither),
+        }
+        del offset
+        made = [src]
+        current, cw, ch = src, sw, sh
+        linear = None
+        for name, program in self.passes:
+            if name == "geometry":
+                cw, ch = tw, th
+            if name == "output":
+                gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo)
+                linear = _read(cw, ch, gl.GL_FLOAT, np.float32)
+                target = self._texture(cw, ch, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
+            else:
+                target = self._texture(cw, ch, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_HALF_FLOAT, None)
+            made.append(target)
+            self._draw(program, current, cw, ch, target, uniforms)
+            current = target
+        out = _read(cw, ch, gl.GL_UNSIGNED_BYTE, np.uint8)
+        gl.glDeleteTextures(len(made), np.array(made, np.uint32))
+        return linear, out
+
+
+def _read(width: int, height: int, kind: int, dtype) -> np.ndarray:
+    gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
+    data = np.zeros((height, width, 4), dtype)
+    gl.glReadPixels(0, 0, width, height, gl.GL_RGBA, kind, data)
+    return data
+
+
+def _gl_string(name: int) -> str:
+    value = gl.glGetString(name)
+    try:
+        return ctypes.string_at(value).decode(errors="replace") if not isinstance(value, bytes) else value.decode(errors="replace")
+    except TypeError:
+        return bytes(value).decode(errors="replace")
+
+
+def f16_ulp_distance(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Distance in steps of 16-bit floating point between two arrays."""
+    def ordered(x: np.ndarray) -> np.ndarray:
+        bits = x.astype(np.float16).view(np.uint16).astype(np.int32)
+        return np.where(bits & 0x8000, 0x8000 - bits, bits)
+    return np.abs(ordered(a) - ordered(b))
