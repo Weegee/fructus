@@ -2,11 +2,14 @@
 package de.wg.fructus
 
 import android.app.Application
+import android.content.Intent
+import android.content.IntentSender
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.text.format.DateUtils
+import android.text.format.Formatter
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
@@ -18,20 +21,38 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.edit.History
+import de.wg.fructus.core.edit.SourceRef
+import de.wg.fructus.core.io.ReplaceResult
+import de.wg.fructus.core.io.SafeReplace
+import de.wg.fructus.core.io.SourceAction
+import de.wg.fructus.core.io.TargetPolicy
+import de.wg.fructus.core.io.Via
+import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
 import de.wg.fructus.core.render.RenderException
+import de.wg.fructus.io.ExportOptions
+import de.wg.fructus.io.ExportedFile
+import de.wg.fructus.io.Exporter
+import de.wg.fructus.io.SourceAccess
+import de.wg.fructus.io.Targets
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
+import de.wg.fructus.ui.ExportSheetState
+import de.wg.fructus.ui.ReplaceState
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.Executors
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,6 +89,27 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** A message for the snackbar, as a string resource; null when there is none. */
     var message by mutableStateOf<Int?>(null)
 
+    /** The export sheet; null while it is closed. */
+    var exportSheet by mutableStateOf<ExportSheetState?>(null)
+        private set
+
+    /** A system prompt (write or trash request) for the activity to launch; null when none waits. */
+    var systemRequest by mutableStateOf<SystemRequest?>(null)
+        private set
+
+    /** A share sheet intent for the activity to start; null when none waits. */
+    var shareRequest by mutableStateOf<Intent?>(null)
+        private set
+
+    /** The URI the last save or replace wrote, for the result of an EDIT request. */
+    var lastSaved by mutableStateOf<Uri?>(null)
+        private set
+
+    private var exportJob: Deferred<ExportedFile?>? = null
+    private var exportKey: Pair<Any, ExportOptions>? = null
+    private var options = ExportOptions()
+    private val exporter = Exporter(app.cacheDir, "Fructus " + versionName(app))
+
     private var originalBitmap: Bitmap? = null
 
     init {
@@ -84,10 +126,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
-    /** Copies the image at [uri] into the session folder and opens it; the old draft is replaced. */
-    fun open(uri: Uri) {
+    /**
+     * Copies the image at [uri] into the session folder and opens it; the old draft is replaced.
+     * [write] and [persistable] are the grants that came with it (PLAN 8.2).
+     */
+    fun open(uri: Uri, via: Via = Via.PICKER, write: Boolean = false, persistable: Boolean = false) {
         // Drop the old session first, so nothing edited meanwhile lands in the new draft.
+        val previous = draft?.source
         draft = null
+        closeExport()
         controller.replace(History())
         show(Screen.EDITOR)
         original = null
@@ -98,9 +145,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             var imported = false
             val result = withContext(io) {
                 try {
-                    val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment ?: ""
-                    val d = Draft(name, app.contentResolver.getType(uri) ?: "", System.currentTimeMillis())
+                    val persisted = persistable && via == Via.DOCUMENT && SourceAccess.persist(app, uri, write)
+                    val info = SourceAccess.describe(app, uri, persisted)
+                    val d = Draft(info.displayName, info.mimeType, System.currentTimeMillis(), source = info.ref,
+                        session = UUID.randomUUID().toString())
                     val input = app.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
                     imported = true // importSource replaces the old session from its first step on
                     input.use { store.importSource(it, d) }
@@ -115,6 +163,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 }
             }
             if (result is Pair<*, *>) {
+                if (previous?.uri != (result.first as Draft).source?.uri) SourceAccess.release(app, previous)
                 draft = result.first as Draft
                 controller.replace(History())
                 showSource(result.second as Bitmap)
@@ -150,6 +199,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** Back to the start view; the draft stays. */
     fun close() {
+        closeExport()
         controller.commitPending()
         show(Screen.START)
         refreshCard()
@@ -179,10 +229,38 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         draft = d
         viewModelScope.launch(io) {
             try {
-                store.save(d)
+                if (!store.save(d)) withContext(Dispatchers.Main) { replacedElsewhere() }
             } catch (e: IOException) {
                 Log.w(TAG, "cannot save the draft", e)
             }
+        }
+    }
+
+    /**
+     * Checks that no other Fructus window opened an image meanwhile (the activity calls it in
+     * onStart); if one did, this window's session is gone and it returns to the start view.
+     */
+    fun checkSession() {
+        val mine = draft?.session ?: return
+        viewModelScope.launch {
+            val stored = withContext(io) { store.storedSession() }
+            if (stored != mine && draft?.session == mine) replacedElsewhere()
+        }
+    }
+
+    private fun replacedElsewhere() {
+        if (draft == null) return
+        draft = null
+        closeExport()
+        controller.replace(History())
+        originalBitmap = null
+        original = null
+        preview = null
+        message = R.string.error_replaced_elsewhere
+        viewModelScope.launch {
+            draft = withContext(io) { store.load() }
+            show(Screen.START)
+            refreshCard()
         }
     }
 
@@ -206,12 +284,224 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         withContext(gl) {
             try {
                 val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
-                r.renderPreview(source, params).asImageBitmap()
+                r.renderPreview(source, params).also { it.tagLike(source) }.asImageBitmap()
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
                 source.asImageBitmap()
             }
         }
+
+    /** Opens the export sheet and starts the export in the background. */
+    fun openExport() {
+        val d = draft ?: return
+        controller.commitPending()
+        val format = withFormat()
+        exportSheet = ExportSheetState(
+            format = format,
+            options = options,
+            sizeText = null,
+            failed = false,
+            replace = ReplaceState.Checking,
+            copyAndDelete = false,
+            busy = false,
+            originalSizeText = Formatter.formatShortFileSize(getApplication(), store.sourceFile.length()),
+        )
+        startExport()
+        val ref = d.source
+        viewModelScope.launch {
+            val state = withContext(io) {
+                ref?.let { SourceAccess.state(getApplication(), it, sameFormat = format != ImageFormat.HEIF) }
+            }
+            val replace = if (state == null) ReplaceState.Unavailable(null) else when (val a = TargetPolicy.replace(state)) {
+                SourceAction.Direct -> ReplaceState.Direct
+                SourceAction.AfterPrompt -> ReplaceState.AfterPrompt
+                is SourceAction.Unavailable -> ReplaceState.Unavailable(a.reason)
+            }
+            val copyAndDelete = state != null && TargetPolicy.offersCopyAndDelete(state)
+            exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete)
+        }
+    }
+
+    fun closeExport() {
+        exportSheet = null
+    }
+
+    /** Changes quality, HDR or location for the next export. */
+    fun setOptions(next: ExportOptions) {
+        options = next
+        exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false)
+        startExport()
+    }
+
+    /** "Save as copy": a new image in Pictures/Fructus. */
+    fun saveCopy() = action { file ->
+        val uri = withContext(io) { Targets.saveCopy(getApplication(), file.file, file.name, file.mimeType) }
+        lastSaved = uri
+        done(R.string.export_saved)
+    }
+
+    /** "Replace original": directly, or after Android's prompt (PLAN 6.7, 8.3). */
+    fun replaceOriginal() {
+        val uri = draft?.source?.uri?.let(Uri::parse) ?: return
+        when (exportSheet?.replace) {
+            ReplaceState.Direct -> action { file -> replace(uri, file) }
+            ReplaceState.AfterPrompt -> request(SystemRequest.Purpose.WRITE) { Targets.writeRequest(getApplication(), uri).intentSender }
+            else -> Unit
+        }
+    }
+
+    /** "Share": the system share sheet with the export. */
+    fun share() = action { file ->
+        val app = getApplication<Application>()
+        shareRequest = withContext(io) { Targets.shareIntent(app, file.file, file.name, file.mimeType, app.getString(R.string.export_share)) }
+        exportSheet = null
+    }
+
+    fun shareStarted() {
+        shareRequest = null
+    }
+
+    /** "Copy to clipboard". Android shows its own confirmation with a preview. */
+    fun copyToClipboard() = action { file ->
+        withContext(io) { Targets.copyToClipboard(getApplication(), file.file, file.name) }
+        exportSheet = null
+    }
+
+    /** "Copy and delete screenshot" (PLAN 8.5): copy first; the screenshot goes only after that worked. */
+    fun copyAndDeleteScreenshot() = action { file ->
+        val app = getApplication<Application>()
+        withContext(io) { Targets.copyToClipboard(app, file.file, file.name) }
+        val uri = Uri.parse(draft?.source?.uri ?: return@action)
+        val trashed = withContext(io) { SourceAccess.hasGrant(app, uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) && Targets.trashDirect(app, uri) }
+        if (trashed) done(R.string.export_screenshot_trashed)
+        else request(SystemRequest.Purpose.TRASH) { Targets.trashRequest(app, uri).intentSender }
+    }
+
+    /** Result of a [systemRequest]: [granted] is RESULT_OK. */
+    fun onSystemResult(granted: Boolean) {
+        val r = systemRequest ?: return
+        systemRequest = null
+        when (r.purpose) {
+            SystemRequest.Purpose.WRITE -> if (granted) {
+                val uri = draft?.source?.uri?.let(Uri::parse) ?: return
+                action { file -> replace(uri, file) }
+            } else exportSheet = exportSheet?.copy(busy = false)
+            SystemRequest.Purpose.TRASH -> done(if (granted) R.string.export_screenshot_trashed else R.string.export_screenshot_kept)
+        }
+    }
+
+    private suspend fun replace(uri: Uri, file: ExportedFile) {
+        val app = getApplication<Application>()
+        val result = withContext(io) {
+            val backup = File(file.file.parentFile, "backup")
+            // The source as it is now; after an earlier replace it differs from the session copy.
+            val copied = try {
+                app.contentResolver.openInputStream(uri)?.use { input -> backup.outputStream().use { input.copyTo(it) } } != null
+            } catch (e: Exception) {
+                false
+            }
+            if (!copied) store.sourceFile.copyTo(backup, overwrite = true)
+            try {
+                SafeReplace(Exporter::decodes).replace(file.file, backup, SourceAccess.Target(app.contentResolver, uri))
+            } finally {
+                backup.delete()
+            }
+        }
+        when (result) {
+            ReplaceResult.Replaced -> {
+                lastSaved = uri
+                done(R.string.export_replaced)
+            }
+            is ReplaceResult.NotWritten, is ReplaceResult.RolledBack -> {
+                Log.w(TAG, "replace failed: $result")
+                done(R.string.export_replace_failed)
+            }
+            is ReplaceResult.Damaged -> {
+                Log.e(TAG, "replace failed and the original could not be restored: $result")
+                done(R.string.export_replace_damaged)
+            }
+        }
+    }
+
+    /** Runs [block] with the finished export; one action at a time, the sheet shows it is busy. */
+    private fun action(block: suspend (ExportedFile) -> Unit) {
+        val sheet = exportSheet ?: return
+        if (sheet.busy) return
+        exportSheet = sheet.copy(busy = true)
+        viewModelScope.launch {
+            val file = exportJob?.await()
+            if (file == null) {
+                exportSheet = exportSheet?.copy(busy = false)
+                return@launch
+            }
+            try {
+                block(file)
+            } catch (e: Exception) {
+                Log.w(TAG, "export action failed", e)
+                done(if (getApplication<Application>().cacheDir.usableSpace < 64L shl 20) R.string.error_space else R.string.export_action_failed)
+            }
+        }
+    }
+
+    private fun request(purpose: SystemRequest.Purpose, sender: () -> IntentSender) {
+        try {
+            systemRequest = SystemRequest(sender(), purpose)
+        } catch (e: Exception) {
+            Log.w(TAG, "system request failed", e)
+            done(if (purpose == SystemRequest.Purpose.TRASH) R.string.export_screenshot_kept else R.string.export_replace_failed)
+        }
+    }
+
+    private fun done(@StringRes text: Int) {
+        exportSheet = null
+        message = text
+    }
+
+    private fun withFormat(): ImageFormat? = try {
+        store.sourceFile.inputStream().use { ImageFormat.detect(it) }
+    } catch (e: IOException) {
+        null
+    }
+
+    private fun startExport() {
+        val d = draft ?: return
+        val params = controller.live.toRenderParams()
+        val key = controller.live to options
+        if (exportKey == key && exportJob?.isCancelled == false) {
+            exportJob?.let { job -> if (job.isCompleted) viewModelScope.launch { showExport(job.await()) } }
+            return
+        }
+        exportJob?.cancel()
+        exportKey = key
+        val opts = options
+        val job = viewModelScope.async(io) {
+            try {
+                exporter.export(store.sourceFile, d.sourceName, params, opts) { bitmap, p ->
+                    withContext(gl) {
+                        val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
+                        r.render(BitmapTileSource(bitmap), p).output
+                    }
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "export failed", e)
+                null
+            } catch (e: RenderException) {
+                Log.e(TAG, "export render failed", e)
+                null
+            } catch (e: OutOfMemoryError) {
+                Log.e(TAG, "export ran out of memory", e)
+                null
+            }
+        }
+        exportJob = job
+        viewModelScope.launch { showExport(job.await()) }
+    }
+
+    private fun showExport(file: ExportedFile?) {
+        val sheet = exportSheet ?: return
+        exportSheet = if (file == null) sheet.copy(failed = true, sizeText = null)
+        else sheet.copy(failed = false, sizeText = Formatter.formatShortFileSize(getApplication(), file.bytes), canKeepHdr = file.canKeepHdr)
+    }
 
     override fun onCleared() {
         glThread.execute { renderer?.close() }
@@ -220,6 +510,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private companion object {
         const val TAG = "Fructus"
+
+        fun versionName(app: Application): String =
+            runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
+
+        /** Gives [this] the colour space of [source]: the shaders keep the source's encoding. */
+        fun Bitmap.tagLike(source: Bitmap) {
+            val space = source.colorSpace
+            if (space is ColorSpace.Rgb && !space.isSrgb && colorSpace != space) setColorSpace(space)
+        }
         const val KEY_EDITOR = "editor_open"
         const val THUMB_EDGE = 192
 
@@ -242,4 +541,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 if (f < 1f) decoder.setTargetSize(maxOf(1, (w * f).toInt()), maxOf(1, (h * f).toInt()))
             }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
     }
+}
+
+/** A system prompt the activity launches with StartIntentSenderForResult. */
+class SystemRequest(val sender: IntentSender, val purpose: Purpose) {
+    enum class Purpose { WRITE, TRASH }
 }

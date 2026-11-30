@@ -6,7 +6,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import de.wg.fructus.core.codec.ImageFormat
+import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.History
@@ -77,6 +83,50 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
     fun editorLandscapeFont200() = shoot("editor-quer-schrift200-800", dark = false, fontScale = 2f) { editor() }
+
+    /** The export sheet over the editor; a sheet is its own window, so the whole screen is captured. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootSheet(name: String, dark: Boolean, fontScale: Float = 1f, screenshot: Boolean = false, formatPage: Boolean = false) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        val state = ExportSheetState(
+            format = if (screenshot) ImageFormat.PNG else ImageFormat.JPEG,
+            options = ExportOptions(),
+            sizeText = if (screenshot) "1,4 MB" else "4,2 MB",
+            failed = false,
+            replace = if (screenshot) ReplaceState.Direct else ReplaceState.AfterPrompt,
+            copyAndDelete = screenshot,
+            busy = false,
+            originalSizeText = if (screenshot) "1,1 MB" else "3,8 MB",
+            canKeepHdr = !screenshot,
+        )
+        compose.setContent {
+            FructusTheme(dark = dark) {
+                editor()
+                ExportSheet(state, ExportActions())
+            }
+        }
+        if (formatPage) compose.onNodeWithText("Format und Größe").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun exportLight448() = shootSheet("export-hell-448", dark = false)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun exportScreenshotDark448() = shootSheet("export-screenshot-dunkel-448", dark = true, screenshot = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun exportFont200at360() = shootSheet("export-schrift200-360", dark = false, fontScale = 2f)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun formatLight448() = shootSheet("format-hell-448", dark = false, formatPage = true)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun formatDark448() = shootSheet("format-dunkel-448", dark = true, formatPage = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun formatFont200at360() = shootSheet("format-schrift200-360", dark = false, fontScale = 2f, formatPage = true)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun startLight448() = shoot("start-hell-448", dark = false) { start(withDraft = true) }

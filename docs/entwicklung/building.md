@@ -68,17 +68,20 @@ sources as tarballs with fixed versions, checks their SHA-256 and unpacks them i
 `native/.deps/`; later builds work offline. Versions and checksums are in
 `native/CMakeLists.txt`.
 
-## Codec tests on the phone
+## Device tests on the phone
 
-Formats, alpha, EXIF orientation, colour profiles, metadata and encode times. Connect the
-phone by adb, unlocked, then:
+Codec tests (formats, alpha, EXIF orientation, colour profiles, metadata, encode times) and
+export tests (full-size export, copy in Pictures/Fructus, safe replace, trash, share). Connect
+the phone by adb, unlocked, then:
 
 ```sh
 make test-device
 adb pull /sdcard/Android/data/de.wg.fructus.core.codec.test/cache/fructus-codec
 ```
 
-The pulled folder holds the encoded test files and `encode-times.csv`.
+The pulled folder holds the encoded test files and `encode-times.csv`. Gradle uninstalls the
+app after the run, which removes its draft. To keep it, install both APKs with `adb install -r`
+and run `adb shell am instrument -w de.wg.fructus.test/androidx.test.runner.AndroidJUnitRunner`.
 
 ## Encoder benchmark
 
@@ -101,10 +104,11 @@ go to `bench/out/`. The decision is recorded in `docs/entwicklung/entscheidungen
 | `core/edit` | edit state, undo, drafts; plain Kotlin |
 | `core/render` | GLES pipeline, shaders ([rendering.md](rendering.md)) |
 | `core/codec` | decode, encode, metadata; JNI to `native/` |
-| `core/io` | URIs, grants, MediaStore, SAF, clipboard |
+| `core/io` | intent parsing, source kinds, the replace and trash decision table, safe replace; plain logic, JVM tests |
 | `native` | CMake build of bundled codecs |
 
-`core/io` is a placeholder until the milestone that fills it.
+The Android side of `core/io` (ContentResolver, MediaStore, FileProvider, clipboard) is in
+`app/src/main/kotlin/de/wg/fructus/io/`.
 
 ## Troubleshooting
 

@@ -18,7 +18,7 @@ help:
 	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test and lint"
 	@echo "make probe   run the device probe on the connected phone"
-	@echo "make test-device  run the codec device tests on the connected phone"
+	@echo "make test-device  run the codec and export device tests on the connected phone"
 	@echo "make bench   run the encoder benchmark on this machine"
 	@echo "make probe-render  compare the phone's GPU with the Mesa references"
 
@@ -45,7 +45,7 @@ probe:
 	tools/probe.sh run
 
 test-device:
-	$(GRADLE) :core:codec:connectedDebugAndroidTest
+	$(GRADLE) :core:codec:connectedDebugAndroidTest :app:connectedDebugAndroidTest
 
 bench: build
 	JOBS=$(JOBS) bench/build-tools.sh

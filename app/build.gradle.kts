@@ -17,6 +17,7 @@ android {
         targetSdk = 37
         versionName = fructusVersion
         versionCode = fructusVersion.replace(".", "").toInt()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
         compose = true
@@ -58,6 +59,9 @@ dependencies {
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.junit)
 }
 
 // Robolectric needs Java 21 or newer for API 37; the build itself stays on JDK 17.

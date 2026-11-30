@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -14,8 +19,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import de.wg.fructus.core.io.IncomingIntent
+import de.wg.fructus.core.io.Via
+import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.ui.EditorScreen
+import de.wg.fructus.ui.ExportActions
+import de.wg.fructus.ui.ExportSheet
 import de.wg.fructus.ui.FructusTheme
 import de.wg.fructus.ui.StartScreen
 
@@ -26,7 +37,33 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { FructusTheme { FructusApp(model) } }
+        // A recreated activity (rotation, process death) already holds its image in the draft.
+        if (savedInstanceState == null) openFrom(intent)
+        setContent { FructusTheme { FructusApp(model, ::returnResult) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.checkSession()
+    }
+
+    /** Opens the image of a VIEW, EDIT or SEND intent from another app (PLAN 8.1). */
+    private fun openFrom(intent: Intent) {
+        val incoming = SourceAccess.incoming(this, intent) ?: return
+        model.open(Uri.parse(incoming.uri), incoming.via, incoming.write, incoming.persistable)
+    }
+
+    /** An app that asked to EDIT gets the saved or replaced image back when Fructus closes. */
+    private fun returnResult(uri: Uri) {
+        if (intent?.action == IncomingIntent.ACTION_EDIT) {
+            setResult(Activity.RESULT_OK, Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
     }
 
     override fun onStop() {
@@ -36,14 +73,36 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FructusApp(model: EditorViewModel) {
+private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) model.open(uri)
+        if (uri != null) model.open(uri, Via.PICKER)
     }
+    // The storage access framework grants reading and, where the provider allows, writing.
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) model.open(uri)
+        if (uri != null) model.open(uri, Via.DOCUMENT, write = true, persistable = true)
     }
+    val systemPrompt = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        model.onSystemResult(result.resultCode == Activity.RESULT_OK)
+    }
+    val context = LocalContext.current
+    val request = model.systemRequest
+    LaunchedEffect(request) {
+        if (request != null) systemPrompt.launch(IntentSenderRequest.Builder(request.sender).build())
+    }
+    val share = model.shareRequest
+    LaunchedEffect(share) {
+        if (share != null) {
+            model.shareStarted()
+            try {
+                context.startActivity(share)
+            } catch (e: ActivityNotFoundException) {
+                model.message = R.string.export_action_failed
+            }
+        }
+    }
+    val saved = model.lastSaved
+    LaunchedEffect(saved) { if (saved != null) onSaved(saved) }
     val message = model.message
     val text = message?.let { stringResource(it) }
     LaunchedEffect(message) {
@@ -67,9 +126,23 @@ private fun FructusApp(model: EditorViewModel) {
                 original = model.original,
                 preview = model.preview,
                 onClose = model::close,
-                onDone = { model.message = R.string.editor_done_later },
+                onDone = model::openExport,
                 snackbar = snackbar,
             )
+            model.exportSheet?.let { sheet ->
+                ExportSheet(
+                    sheet,
+                    ExportActions(
+                        onDismiss = model::closeExport,
+                        onSaveCopy = model::saveCopy,
+                        onReplace = model::replaceOriginal,
+                        onShare = model::share,
+                        onCopy = model::copyToClipboard,
+                        onCopyAndDelete = model::copyAndDeleteScreenshot,
+                        onOptions = model::setOptions,
+                    ),
+                )
+            }
         }
     }
 }

@@ -6,6 +6,9 @@
 - New editor: 15 sliders and Auto with − and + for single steps, undo, redo, compare and reset. Exposure and contrast already change the image; the other sliders follow.
 - The draft keeps the whole history and survives closing the app.
 - In landscape the editor shows the image on the left and the controls on the right.
+- Open images from galleries, file managers and the screenshot preview ("Edit", "Open with", "Share").
+- "Done" opens a sheet: save as a copy in Pictures/Fructus, replace the original, share, or copy to the clipboard. Screenshots can be copied and moved to the trash in one step.
+- "Format and size" offers a smaller file, keeps or drops HDR and can remove the location.
 
 ## 20261130.01 (2026-11-30)
 

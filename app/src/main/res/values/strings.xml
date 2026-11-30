@@ -17,7 +17,53 @@
     <string name="editor_image">Edited image</string>
     <string name="editor_original">Original</string>
     <string name="editor_loading">Opening image…</string>
-    <string name="editor_done_later">Saving and sharing come in a later version. Your edits stay in the draft.</string>
+
+    <string name="export_title">Save and share</string>
+    <string name="export_format_row">Format and size</string>
+    <string name="export_format_line">%1$s · %2$s · %3$s</string>
+    <string name="export_no_location">no location</string>
+    <string name="export_size_calculating">calculating size…</string>
+    <string name="export_failed_line">Couldn\'t create the image. Close and try again.</string>
+    <string name="export_quality_optimal">Optimal</string>
+    <string name="export_quality_lossless">lossless</string>
+    <string name="export_quality_smaller">Smaller %1$d</string>
+    <string name="export_save">Save as copy</string>
+    <string name="export_save_detail">in Pictures/Fructus</string>
+    <string name="export_replace">Replace original</string>
+    <string name="export_replace_direct">Without a prompt</string>
+    <string name="export_replace_prompt">Android asks once</string>
+    <string name="export_replace_checking">Checking access…</string>
+    <string name="export_replace_heic">HEIC is saved as JPEG</string>
+    <string name="export_replace_picker">The photo picker only allows reading</string>
+    <string name="export_replace_read_only">The app it came from only allows reading</string>
+    <string name="export_replace_revoked">Access to the file was revoked</string>
+    <string name="export_replace_gone">The original was deleted or moved</string>
+    <string name="export_replace_unknown">Source unknown, open the image again</string>
+    <string name="export_share">Share</string>
+    <string name="export_copy">Copy to clipboard</string>
+    <string name="export_copy_delete">Copy and delete screenshot</string>
+    <string name="export_copy_delete_detail">Image to the clipboard, screenshot to the trash</string>
+    <string name="export_saved">Saved as a copy in Pictures/Fructus.</string>
+    <string name="export_replaced">Original replaced.</string>
+    <string name="export_replace_failed">Couldn\'t replace the original; it is unchanged. Save a copy instead.</string>
+    <string name="export_replace_damaged">Replacing failed and the original couldn\'t be written back. Fructus keeps the unedited image in the draft.</string>
+    <string name="export_screenshot_trashed">Copied. Screenshot moved to the trash.</string>
+    <string name="export_screenshot_kept">Copied. Screenshot not deleted.</string>
+    <string name="export_action_failed">Couldn\'t save the image. Try again.</string>
+
+    <string name="format_back">Back</string>
+    <string name="format_same">%1$s like the original</string>
+    <string name="format_heic">JPEG, because HEIC can\'t be saved</string>
+    <string name="format_optimal_detail">Looks like before</string>
+    <string name="format_smaller">Smaller</string>
+    <string name="format_smaller_detail">Saves space, may cost fine detail</string>
+    <string name="format_smaller_png">PNG is always saved lossless</string>
+    <string name="format_quality">Quality</string>
+    <string name="format_size">%1$s instead of %2$s in the original.</string>
+    <string name="format_hdr">Keep HDR</string>
+    <string name="format_hdr_detail">Bright areas glow on HDR screens</string>
+    <string name="format_location">Remove location</string>
+    <string name="format_location_detail">Otherwise the place it was taken stays in the image</string>
 
     <string name="area_adjust">Adjust</string>
     <string name="area_filter">Filters</string>
@@ -50,4 +96,5 @@
     <string name="error_format">Can\'t open the image: the format is not supported. Open a JPEG, PNG, WebP or HEIC file.</string>
     <string name="error_read">Can\'t open the image: the app it came from no longer allows reading it. Open it from there again.</string>
     <string name="error_space">Can\'t copy the image: the phone is low on free space. Free some space and try again.</string>
+    <string name="error_replaced_elsewhere">Another image was opened in Fructus, so this edit was closed.</string>
 </resources>

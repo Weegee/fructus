@@ -15,7 +15,53 @@
     <string name="editor_image">Bearbeitetes Bild</string>
     <string name="editor_original">Original</string>
     <string name="editor_loading">Bild wird geöffnet …</string>
-    <string name="editor_done_later">Speichern und Teilen kommen in einer späteren Version. Deine Änderungen bleiben im Entwurf.</string>
+
+    <string name="export_title">Speichern und teilen</string>
+    <string name="export_format_row">Format und Größe</string>
+    <string name="export_format_line">%1$s · %2$s · %3$s</string>
+    <string name="export_no_location">ohne Standort</string>
+    <string name="export_size_calculating">Größe wird berechnet …</string>
+    <string name="export_failed_line">Bild ließ sich nicht erzeugen. Schließen und erneut versuchen.</string>
+    <string name="export_quality_optimal">Optimal</string>
+    <string name="export_quality_lossless">verlustfrei</string>
+    <string name="export_quality_smaller">Kleiner %1$d</string>
+    <string name="export_save">Als Kopie speichern</string>
+    <string name="export_save_detail">in Pictures/Fructus</string>
+    <string name="export_replace">Original ersetzen</string>
+    <string name="export_replace_direct">ohne Rückfrage</string>
+    <string name="export_replace_prompt">Android fragt einmal nach</string>
+    <string name="export_replace_checking">Zugriff wird geprüft …</string>
+    <string name="export_replace_heic">HEIC wird als JPEG gespeichert</string>
+    <string name="export_replace_picker">Die Fotoauswahl erlaubt nur Lesen</string>
+    <string name="export_replace_read_only">Die Quell-App erlaubt nur Lesen</string>
+    <string name="export_replace_revoked">Zugriff auf die Datei wurde entzogen</string>
+    <string name="export_replace_gone">Das Original wurde gelöscht oder verschoben</string>
+    <string name="export_replace_unknown">Quelle unbekannt, Bild neu öffnen</string>
+    <string name="export_share">Teilen</string>
+    <string name="export_copy">In Zwischenablage kopieren</string>
+    <string name="export_copy_delete">Kopieren und Screenshot löschen</string>
+    <string name="export_copy_delete_detail">Bild in die Zwischenablage, Screenshot in den Papierkorb</string>
+    <string name="export_saved">Als Kopie in Pictures/Fructus gespeichert.</string>
+    <string name="export_replaced">Original ersetzt.</string>
+    <string name="export_replace_failed">Original nicht ersetzt, es ist unverändert. Speichere stattdessen eine Kopie.</string>
+    <string name="export_replace_damaged">Ersetzen gescheitert, das Original ließ sich nicht zurückschreiben. Fructus behält das unbearbeitete Bild im Entwurf.</string>
+    <string name="export_screenshot_trashed">Kopiert. Screenshot ist im Papierkorb.</string>
+    <string name="export_screenshot_kept">Kopiert. Screenshot nicht gelöscht.</string>
+    <string name="export_action_failed">Bild nicht gespeichert. Versuche es noch einmal.</string>
+
+    <string name="format_back">Zurück</string>
+    <string name="format_same">%1$s wie das Original</string>
+    <string name="format_heic">JPEG, weil sich HEIC nicht speichern lässt</string>
+    <string name="format_optimal_detail">Sieht aus wie vorher</string>
+    <string name="format_smaller">Kleiner</string>
+    <string name="format_smaller_detail">Spart Platz, kann feine Details kosten</string>
+    <string name="format_smaller_png">PNG wird immer verlustfrei gespeichert</string>
+    <string name="format_quality">Qualität</string>
+    <string name="format_size">%1$s statt %2$s im Original.</string>
+    <string name="format_hdr">HDR behalten</string>
+    <string name="format_hdr_detail">Helle Stellen leuchten auf HDR-Bildschirmen</string>
+    <string name="format_location">Standort entfernen</string>
+    <string name="format_location_detail">Sonst bleibt der Aufnahmeort im Bild</string>
 
     <string name="area_adjust">Anpassen</string>
     <string name="area_filter">Filter</string>
@@ -48,4 +94,5 @@
     <string name="error_format">Bild lässt sich nicht öffnen: Das Format wird nicht unterstützt. Öffne ein JPEG, PNG, WebP oder HEIC.</string>
     <string name="error_read">Bild lässt sich nicht öffnen: Die Quell-App erlaubt das Lesen nicht mehr. Öffne es dort noch einmal.</string>
     <string name="error_space">Bild lässt sich nicht kopieren: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
+    <string name="error_replaced_elsewhere">In Fructus wurde ein anderes Bild geöffnet, diese Bearbeitung ist geschlossen.</string>
 </resources>

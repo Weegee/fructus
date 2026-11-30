@@ -74,4 +74,25 @@ class EditorViewModelTest {
         assertNull(DraftStore(dir).load())
         assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
     }
+
+    /** A second window that opens another image ends this window's session instead of mixing them. */
+    @Test
+    fun secondWindowEndsTheFirstSession() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = DraftStore(File(app.filesDir, "session"))
+        store.importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("first.jpg", "image/jpeg", 1L, session = "one"))
+        val model = EditorViewModel(app, SavedStateHandle())
+        waitFor("draft card") { model.draftCard != null }
+        model.openDraft()
+        assertEquals(Screen.EDITOR, model.screen)
+
+        store.importSource(ByteArrayInputStream(byteArrayOf(4, 5, 6)), Draft("second.jpg", "image/jpeg", 2L, session = "two"))
+        model.checkSession()
+        waitFor("message") { model.message != null }
+        waitFor("start view with the new draft") { model.screen == Screen.START && model.draftCard?.name == "second.jpg" }
+
+        assertEquals(R.string.error_replaced_elsewhere, model.message)
+        assertEquals("second.jpg", model.draftCard?.name)
+        assertEquals("two", store.storedSession())
+    }
 }
