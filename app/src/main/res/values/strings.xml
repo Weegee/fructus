@@ -1,5 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Fructus</string>
-    <string name="placeholder_body">The editor is not built yet. This build only checks that the app starts.</string>
+
+    <string name="start_empty">No image open yet.</string>
+    <string name="start_pick_photo">Choose photo</string>
+    <string name="start_open_file">Open file</string>
+    <string name="start_continue_draft">Continue draft</string>
+    <string name="start_draft_detail">%1$s, %2$s</string>
+
+    <string name="editor_close">Close</string>
+    <string name="editor_done">Done</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_compare">Compare</string>
+    <string name="editor_reset">Reset</string>
+    <string name="editor_image">Edited image</string>
+    <string name="editor_original">Original</string>
+    <string name="editor_loading">Opening image…</string>
+    <string name="editor_done_later">Saving and sharing come in a later build. Your edits stay in the draft.</string>
+
+    <string name="area_adjust">Adjust</string>
+    <string name="area_filter">Filters</string>
+    <string name="area_crop">Crop</string>
+    <string name="area_later">Comes in a later version.</string>
+
+    <string name="tool_auto">Auto</string>
+    <string name="tool_exposure">Exposure</string>
+    <string name="tool_brilliance">Brilliance</string>
+    <string name="tool_highlights">Highlights</string>
+    <string name="tool_shadows">Shadows</string>
+    <string name="tool_contrast">Contrast</string>
+    <string name="tool_brightness">Brightness</string>
+    <string name="tool_black_point">Black point</string>
+    <string name="tool_saturation">Saturation</string>
+    <string name="tool_vibrance">Vibrance</string>
+    <string name="tool_warmth">Warmth</string>
+    <string name="tool_tint">Tint</string>
+    <string name="tool_sharpness">Sharpness</string>
+    <string name="tool_clarity">Clarity</string>
+    <string name="tool_noise">Noise</string>
+    <string name="tool_vignette">Vignette</string>
+
+    <string name="slider_less">Less</string>
+    <string name="slider_more">More</string>
+    <string name="slider_value_reset">%1$s, tap to set to 0</string>
+    <string name="auto_on">On</string>
+    <string name="auto_off">Off</string>
+
+    <string name="error_format">Can\'t open the image: the format is not supported. Open a JPEG, PNG, WebP or HEIC file.</string>
+    <string name="error_read">Can\'t open the image: the app it came from no longer allows reading it. Open it from there again.</string>
+    <string name="error_space">Can\'t copy the image: the phone is low on free space. Free some space and try again.</string>
 </resources>

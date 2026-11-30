@@ -3,52 +3,73 @@ package de.wg.fructus
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import de.wg.fructus.ui.EditorScreen
+import de.wg.fructus.ui.FructusTheme
+import de.wg.fructus.ui.StartScreen
 
-/** Placeholder start screen until M5 replaces it with the picked editor variant. */
+/** The only activity: start view and editor. */
 class MainActivity : ComponentActivity() {
+    private val model: EditorViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { PlaceholderScreen() }
+        setContent { FructusTheme { FructusApp(model) } }
+    }
+
+    override fun onStop() {
+        model.commitPending()
+        super.onStop()
     }
 }
 
 @Composable
-private fun PlaceholderScreen() {
-    val context = LocalContext.current
-    val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    MaterialTheme(colorScheme = colors) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.placeholder_body), style = MaterialTheme.typography.bodyLarge)
-            }
+private fun FructusApp(model: EditorViewModel) {
+    val snackbar = remember { SnackbarHostState() }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.open(uri)
+    }
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.open(uri)
+    }
+    val message = model.message
+    val text = message?.let { stringResource(it) }
+    LaunchedEffect(message) {
+        if (text != null) {
+            model.message = null
+            snackbar.showSnackbar(text)
+        }
+    }
+    when (model.screen) {
+        Screen.START -> StartScreen(
+            draft = model.draftCard,
+            onPickPhoto = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onOpenFile = { openFile.launch(arrayOf("image/*")) },
+            onContinue = model::openDraft,
+            snackbar = snackbar,
+        )
+        Screen.EDITOR -> {
+            BackHandler(onBack = model::close)
+            EditorScreen(
+                controller = model.controller,
+                original = model.original,
+                preview = model.preview,
+                onClose = model::close,
+                onDone = { model.message = R.string.editor_done_later },
+                snackbar = snackbar,
+            )
         }
     }
 }

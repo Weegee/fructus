@@ -22,7 +22,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: |
+            21
+            17
       - uses: gradle/actions/setup-gradle@v6
       - name: Install Android SDK packages
         run: tools/setup-android-sdk.sh --accept-licenses
@@ -37,5 +39,6 @@ jobs:
         run: make test
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+          FRUCTUS_TEST_JDK: ${{ env.JAVA_HOME_21_X64 }}
       - name: Lint
         run: make lint

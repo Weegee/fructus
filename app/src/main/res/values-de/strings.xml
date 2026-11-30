@@ -1,4 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="placeholder_body">Der Editor ist noch nicht gebaut. Diese Fassung prüft nur, ob die App startet.</string>
+    <string name="start_empty">Noch kein Bild geöffnet.</string>
+    <string name="start_pick_photo">Foto auswählen</string>
+    <string name="start_open_file">Datei öffnen</string>
+    <string name="start_continue_draft">Entwurf fortsetzen</string>
+    <string name="start_draft_detail">%1$s, %2$s</string>
+
+    <string name="editor_close">Schließen</string>
+    <string name="editor_done">Fertig</string>
+    <string name="editor_undo">Rückgängig</string>
+    <string name="editor_redo">Wiederholen</string>
+    <string name="editor_compare">Vergleichen</string>
+    <string name="editor_reset">Zurücksetzen</string>
+    <string name="editor_image">Bearbeitetes Bild</string>
+    <string name="editor_original">Original</string>
+    <string name="editor_loading">Bild wird geöffnet …</string>
+    <string name="editor_done_later">Speichern und Teilen kommen in einem späteren Build. Deine Änderungen bleiben im Entwurf.</string>
+
+    <string name="area_adjust">Anpassen</string>
+    <string name="area_filter">Filter</string>
+    <string name="area_crop">Zuschneiden</string>
+    <string name="area_later">Kommt in einer späteren Version.</string>
+
+    <string name="tool_auto">Auto</string>
+    <string name="tool_exposure">Belichtung</string>
+    <string name="tool_brilliance">Brillanz</string>
+    <string name="tool_highlights">Glanzlichter</string>
+    <string name="tool_shadows">Schatten</string>
+    <string name="tool_contrast">Kontrast</string>
+    <string name="tool_brightness">Helligkeit</string>
+    <string name="tool_black_point">Schwarzpunkt</string>
+    <string name="tool_saturation">Sättigung</string>
+    <string name="tool_vibrance">Lebendigkeit</string>
+    <string name="tool_warmth">Wärme</string>
+    <string name="tool_tint">Farbton</string>
+    <string name="tool_sharpness">Schärfe</string>
+    <string name="tool_clarity">Klarheit</string>
+    <string name="tool_noise">Rauschen</string>
+    <string name="tool_vignette">Vignette</string>
+
+    <string name="slider_less">Weniger</string>
+    <string name="slider_more">Mehr</string>
+    <string name="slider_value_reset">%1$s, tippen setzt auf 0</string>
+    <string name="auto_on">An</string>
+    <string name="auto_off">Aus</string>
+
+    <string name="error_format">Bild lässt sich nicht öffnen: Das Format wird nicht unterstützt. Öffne ein JPEG, PNG, WebP oder HEIC.</string>
+    <string name="error_read">Bild lässt sich nicht öffnen: Die Quell-App erlaubt das Lesen nicht mehr. Öffne es dort noch einmal.</string>
+    <string name="error_space">Bild lässt sich nicht kopieren: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
 </resources>

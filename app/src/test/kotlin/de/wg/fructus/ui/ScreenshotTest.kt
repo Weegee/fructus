@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package de.wg.fructus.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import de.wg.fructus.core.edit.Adjustment
+import de.wg.fructus.core.edit.EditState
+import de.wg.fructus.core.edit.History
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders the views for the render check: 448 and 360 dp wide, light, dark and text at 200 %.
+ * Files land in app/build/screenshots/; docs/entwicklung/ui.md says how to look at them.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun editedController(): EditorController {
+        val s = EditState.DEFAULT.with(Adjustment.EXPOSURE, 26).with(Adjustment.BRILLIANCE, 12)
+            .with(Adjustment.HIGHLIGHTS, -30).with(Adjustment.SHADOWS, 18).with(Adjustment.VIBRANCE, 15)
+        return EditorController(History().commit(s))
+    }
+
+    private fun shoot(name: String, dark: Boolean, fontScale: Float = 1f, content: @Composable () -> Unit) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        compose.setContent { FructusTheme(dark = dark) { content() } }
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    @Composable
+    private fun editor() {
+        val photo = remember { samplePhoto().asImageBitmap() }
+        val c = remember { editedController() }
+        EditorScreen(c, photo, photo, onClose = {}, onDone = {})
+    }
+
+    @Composable
+    private fun start(withDraft: Boolean) {
+        val card = if (withDraft) DraftCard("PXL_20261128_090712.jpg", "28. Nov., 09:14", samplePhoto(192, 144).asImageBitmap()) else null
+        StartScreen(card, onPickPhoto = {}, onOpenFile = {}, onContinue = {})
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun editorLight448() = shoot("editor-hell-448", dark = false) { editor() }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun editorDark448() = shoot("editor-dunkel-448", dark = true) { editor() }
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun editorFont200at360() = shoot("editor-schrift200-360", dark = false, fontScale = 2f) { editor() }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun editorFont200at448() = shoot("editor-schrift200-448", dark = false, fontScale = 2f) { editor() }
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun editorEnglishDark360() = shoot("editor-en-dunkel-360", dark = true) { editor() }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun startLight448() = shoot("start-hell-448", dark = false) { start(withDraft = true) }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun startDark448() = shoot("start-dunkel-448", dark = true) { start(withDraft = true) }
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun startFont200at360() = shoot("start-schrift200-360", dark = false, fontScale = 2f) { start(withDraft = true) }
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun startEmptyEnglish360() = shoot("start-en-leer-360", dark = false) { start(withDraft = false) }
+}

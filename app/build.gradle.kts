@@ -25,6 +25,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // Screenshots of the views for the render check (house HIG); see docs/entwicklung/ui.md.
+                it.systemProperty("roborazzi.test.record", "true")
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            }
+        }
+    }
     lint {
         abortOnError = true
         warningsAsErrors = false
@@ -41,4 +51,16 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
     testImplementation(libs.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Robolectric needs Java 21 or newer for API 37; the build itself stays on JDK 17.
+providers.environmentVariable("FRUCTUS_TEST_JDK").orNull?.let { jdk ->
+    tasks.withType<Test>().configureEach { executable = "$jdk/bin/java" }
+}
+

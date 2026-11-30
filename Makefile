@@ -2,7 +2,9 @@
 JOBS := $(or $(JOBS),$(shell claude-jobs 2>/dev/null || nproc 2>/dev/null || echo 1))
 JAVA_HOME ?= /usr/lib/jvm/java-17-openjdk
 ANDROID_HOME ?= $(HOME)/Android/Sdk
-export JAVA_HOME ANDROID_HOME
+# Robolectric runs the Compose tests on API 37 and needs Java 21 or newer.
+FRUCTUS_TEST_JDK ?= $(lastword $(sort $(wildcard /usr/lib/jvm/java-2[1-9]-openjdk /usr/lib/jvm/java-[3-9][0-9]-openjdk)))
+export JAVA_HOME ANDROID_HOME FRUCTUS_TEST_JDK
 GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 
@@ -11,7 +13,7 @@ APK := app/build/outputs/apk/debug/app-debug.apk
 
 help:
 	@echo "make build   build the debug APKs"
-	@echo "make test    run the unit tests, the manifest check and the shader references"
+	@echo "make test    run the unit and Compose tests, the manifest check and the shader references"
 	@echo "make lint    run Android lint and shellcheck"
 	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test and lint"
@@ -24,6 +26,7 @@ build:
 	$(GRADLE) assembleDebug
 
 test: build
+	@test -n "$(FRUCTUS_TEST_JDK)" || { echo "make: error: no JDK 21 or newer found for the Compose tests. Install one or set FRUCTUS_TEST_JDK." >&2; exit 1; }
 	$(GRADLE) :core:edit:test testDebugUnitTest
 	tools/check-manifest.sh $(APK)
 	python3 -I -m unittest discover -s tools/tests -t tools
