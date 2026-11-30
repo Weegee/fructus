@@ -68,7 +68,9 @@ fun AdjustSlider(
                     val h = 6.dp.toPx()
                     val y = (size.height - h) / 2
                     val r = CornerRadius(h / 2)
-                    drawRoundRect(colors.secondaryContainer, Offset(0f, y), Size(size.width, h), r)
+                    // The outline role keeps the track at 3:1 against the surface (T-UI-3).
+                    val t = 2.dp.toPx()
+                    drawRoundRect(colors.outline, Offset(0f, (size.height - t) / 2), Size(size.width, t), CornerRadius(t / 2))
                     val a = minOf(zero, pos) * size.width
                     val b = maxOf(zero, pos) * size.width
                     drawRoundRect(colors.primary, Offset(a, y), Size(b - a, h), r)
