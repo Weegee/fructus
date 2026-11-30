@@ -3,8 +3,8 @@
 Fructus is a lean photo editor for Android that works offline.
 
 It is in early development: there is no release to install yet. The debug build opens a
-photo from the picker, a file or another app, adjusts it with undo, keeps the draft, and
-saves, replaces, shares or copies the result.
+photo from the picker, a file or another app, adjusts, crops and straightens it with undo,
+keeps the draft, and saves, replaces, shares or copies the result.
 
 ## Build from source
 
