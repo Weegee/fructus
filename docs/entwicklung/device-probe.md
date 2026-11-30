@@ -1,6 +1,6 @@
 # Device probe results
 
-Result: 16 of 22 points verified, 1 refuted, 5 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-11-30.
+Result: 17 of 22 points verified, 1 refuted, 4 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-11-30.
 
 | Point | Claim | Result | Evidence |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ Result: 16 of 22 points verified, 1 refuted, 5 open. Measured on Pixel 8 Pro, AP
 | 10.4-3 | Platform encoders embed the ICC profile in JPEG, PNG and WebP | VERIFIED | jpeg_icc=true jpeg_p3=true png_icc=true png_p3=true webp_icc=true webp_p3=true |
 | M1-CLIP | The app can put an image URI on the clipboard and read it back | VERIFIED | focused=true uri_equal=true mime_png=true |
 | M1-RECV | VIEW, EDIT and SEND from Aves, Ente and the screenshot preview reach the probe | VERIFIED | action=android.intent.action.VIEW intent_type=image/jpeg flags_hex=0x10000001 authority=media uri_kind=media resolver... |
-| 10.4-4 | What Ente hands over for Live Photos | UNVERIFIED (SKIP: left out in the acceptance test) |  |
+| 10.4-4 | What Ente hands over for Live Photos | VERIFIED (by hand: see Acceptance test) |  |
 | 10.4-5 | A temporary read grant survives the end of the process | REFUTED | error=java.lang.SecurityException |
 | 10.4-6 | The screenshot write grant allows replace and trash without a prompt | VERIFIED | write_ok=true sha_equal=true error=null direct=true |
 | M1-REPLACE | Replacing an Aves image works after one system prompt | VERIFIED | write_ok=true sha_equal=true error=null prompts=1 |
@@ -43,10 +43,34 @@ Steps that need the phone's screen, test hqmqz6 on 2026-11-30, round 2: PASS. St
 | 8 Photo picker and file picker | PASS |
 | 9 Both pickers with Storage Scopes, only Pictures/Screenshots allowed | PASS |
 
+Steps of the M6 acceptance test kgn-xqa on 2026-11-30 with the Fructus app, all run by adb and uiautomator:
+
+| Step | Result |
+| --- | --- |
+| Aves: JPEG, PNG, WebP and HEIC by Edit, Open with and Share (12 ways) | PASS |
+| Ente: a local image, a cloud-only image and a cloud-only Live Photo by Share | PASS |
+| Photo picker and file picker list only images | PASS |
+| Save a copy, seen in the running gallery app | PASS |
+| Replace an Aves image after one system prompt, then Undo | PASS, bytes restored exactly |
+| Replace a screenshot from its preview | PASS, no system prompt |
+| Copy and delete a screenshot, prompt denied | PASS, screenshot kept, message shown |
+| Source app force-stopped while editing | PASS |
+| Source file deleted while editing | PASS, Replace disabled with a reason |
+
+- 10.4-4: Ente hands over a Live Photo as one still JPEG (`ACTION_SEND`, `image/jpeg`, a UUID file name from Ente's cache), without the video and without Motion Photo metadata. Cloud-only images arrive the same way; local images keep their file name.
+
+Pasting the clipboard image (T-CLIP-2), with HeliBoard:
+
+| App | Result |
+| --- | --- |
+| WhatsApp | works: Paste opens the media preview with the image |
+| Thunderbird | does not work: Paste inserts nothing, no attachment |
+| Signal | not tested: not installed on the phone |
+| Threema | not tested: not installed on the phone |
+
 ## Open points
 
 - 10.4-1b: SKIP: measured in M4b
-- 10.4-4: SKIP: left out in the acceptance test
 - 10.4-9: SKIP: measured in M4
 - 10.4-10: SKIP: measured in M3
 - 10.4-12: SKIP: measured in M3b

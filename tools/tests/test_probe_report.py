@@ -66,6 +66,18 @@ class ProbeReportTest(unittest.TestCase):
             self.assertIn("10.4-4: SKIP: left out in the acceptance test", text)
             self.assertIn("Result: 1 of 22 points verified", text)
 
+    def test_left_out_point_measured_by_hand(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text(line("P14-clip-set", "VERIFIED", "2026-11-30T10:00:00+01:00") + "\n")
+            out = Path(tmp, "report.md")
+            out.write_text("# Old\n\n## Acceptance test\n\n- 10.4-4: Ente hands over a still JPEG.\n\n## Open points\n")
+            argv = [str(results), "--out", str(out), "--evidence", str(Path(tmp, "e.jsonl"))]
+            self.assertEqual(self.run_main(argv), 0)
+            text = out.read_text()
+            self.assertIn("| VERIFIED (by hand: see Acceptance test) |", text)
+            self.assertNotIn("10.4-4: SKIP", text)
+
     def test_broken_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp, "results.jsonl")

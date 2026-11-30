@@ -86,6 +86,8 @@ def judge(key: str, sources: list[str], kind: str, stage: str, lines: list[dict]
             return "VERIFIED (per app: see Acceptance test)", latest
         return "UNVERIFIED (result per app in the acceptance test)", latest
     if not found_all:
+        if kind == "left-out" and accepted:
+            return "VERIFIED (by hand: see Acceptance test)", latest
         if kind == "left-out":
             return "UNVERIFIED (SKIP: left out in the acceptance test)", latest
         if kind == "skip":
@@ -165,7 +167,9 @@ def report(lines: list[dict], acceptance: str = "") -> str:
     open_points = []
     counts = {"VERIFIED": 0, "REFUTED": 0, "OPEN": 0}
     for key, claim, sources, kind, stage in POINTS:
-        result, latest = judge(key, sources, kind, stage, lines, accepted=bool(acceptance))
+        # A left-out point counts as measured once the acceptance section has a line "- <key>: ...".
+        accepted = f"\n- {key}:" in "\n" + acceptance if kind == "left-out" else bool(acceptance)
+        result, latest = judge(key, sources, kind, stage, lines, accepted=accepted)
         word = result.split()[0]
         if word in ("VERIFIED", "REFUTED"):
             counts[word] += 1
