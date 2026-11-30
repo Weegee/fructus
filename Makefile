@@ -6,13 +6,14 @@ export JAVA_HOME ANDROID_HOME
 GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 
-.PHONY: help build test lint check clean
+.PHONY: help build test lint lint-workflows check clean
 .NOTPARALLEL:
 
 help:
 	@echo "make build   build the debug APKs"
 	@echo "make test    run the unit tests and the manifest check"
 	@echo "make lint    run Android lint and shellcheck"
+	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test and lint"
 
 build:
@@ -26,7 +27,10 @@ lint:
 	$(GRADLE) lintDebug
 	shellcheck tools/*.sh
 
-check: build test lint
+lint-workflows:
+	actionlint
+
+check: build test lint lint-workflows
 
 clean:
 	$(GRADLE) clean

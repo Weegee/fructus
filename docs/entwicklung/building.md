@@ -33,7 +33,13 @@ when they are not set; the system's default Java stays as it is.
 | `make build` | debug APKs of all apps |
 | `make test` | JVM unit tests of all modules; manifest check: no network or storage permission |
 | `make lint` | Android lint, shellcheck |
+| `make lint-workflows` | GitHub Actions workflow (actionlint) |
 | `make check` | all of the above |
+
+## CI
+
+`.github/workflows/build.yml` runs `make build`, `make test` and `make lint` on every push to
+`master` and every pull request. It installs the SDK packages with the same setup script.
 
 ## Modules
 
