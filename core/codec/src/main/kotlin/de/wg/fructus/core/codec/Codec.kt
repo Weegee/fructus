@@ -3,6 +3,7 @@ package de.wg.fructus.core.codec
 
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import android.graphics.Gainmap
 import android.graphics.ImageDecoder
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
@@ -22,6 +23,11 @@ class DecodedImage(
     val icc: ByteArray?,
     /** XMP packet of the source, if any. */
     val xmp: ByteArray?,
+    /**
+     * HDR gainmap of an Ultra HDR source, if any. After an edit it must already carry the same
+     * geometry (core/render `GainmapCarry`); export writes it as it is.
+     */
+    val gainmap: Gainmap? = null,
 )
 
 /** Thrown for files that are not one of the four formats or exceed [Codec.MAX_PIXELS]. */
@@ -54,12 +60,14 @@ object Codec {
                 decoder.setTargetSize((fullWidth * scale).roundToInt(), (fullHeight * scale).roundToInt())
             }
         }
+        // Taken before the copy below, which need not keep it.
+        val gainmap = bitmap.gainmap
         val argb = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else
             bitmap.copy(Bitmap.Config.ARGB_8888, false).also { bitmap.recycle() }
         val xmp = runCatching {
             ExifInterface(bytes.inputStream()).getAttributeBytes(ExifInterface.TAG_XMP)
         }.getOrNull()
-        return DecodedImage(argb, format, fullWidth, fullHeight, IccProfiles.extract(bytes), xmp)
+        return DecodedImage(argb, format, fullWidth, fullHeight, IccProfiles.extract(bytes), xmp, gainmap)
     }
 
     /**
@@ -86,8 +94,8 @@ object Codec {
     }
 
     /**
-     * XMP to carry over. Packets that describe a gainmap are dropped until the gainmap path
-     * (M4b) writes them anew; otherwise the file would claim a gainmap it does not have.
+     * XMP to carry over. Packets that describe a gainmap are dropped: the gainmap path writes
+     * its own, and without a gainmap the file would claim one it does not have.
      */
     fun xmpToKeep(xmp: ByteArray?): ByteArray? {
         if (xmp == null) return null
@@ -104,6 +112,31 @@ object Codec {
         // The platform PNG encoder embeds the bitmap's colour space itself.
         ImageFormat.PNG -> ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         ImageFormat.HEIF -> throw UnsupportedImageException("HEIF export is not supported")
+    }
+
+    /**
+     * Whether an export of [format] with [hasGainmap] writes the gainmap: only for JPEG and only
+     * while "Keep HDR" ([keepHdr]) is on. WebP and PNG have no gainmap in Android's encoders.
+     */
+    fun writesGainmap(format: ImageFormat, hasGainmap: Boolean, keepHdr: Boolean): Boolean =
+        hasGainmap && keepHdr && format == ImageFormat.JPEG
+
+    /**
+     * Ultra HDR JPEG through the platform: `Bitmap.compress` writes the main image, the gainmap
+     * and their metadata (XMP hdrgm and ISO 21496-1). The main image then comes from the
+     * platform encoder (4:2:0) instead of jpegli; docs/entwicklung/hdr-gainmap.md says why.
+     */
+    fun encodeUltraHdr(bitmap: Bitmap, gainmap: Gainmap, quality: Int): ByteArray {
+        // Set on the bitmap only for this call; a copy would double the memory at 50 MP.
+        val before = bitmap.gainmap
+        bitmap.gainmap = gainmap
+        try {
+            val out = ByteArrayOutputStream()
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) { "the platform JPEG encoder failed" }
+            return out.toByteArray()
+        } finally {
+            bitmap.gainmap = before
+        }
     }
 
     /** EXIF tags that export sets anew or drops instead of copying. */
@@ -154,11 +187,26 @@ object Codec {
 
     /**
      * Full export of [image] (already edited pixels) to [target]: encode, then EXIF from
-     * [source]. Returns the number of bytes written.
+     * [source]. [keepHdr] writes the gainmap of an Ultra HDR JPEG ([writesGainmap]); off, the
+     * export is SDR only. Returns the number of bytes written.
      */
-    fun export(source: ByteArray, image: DecodedImage, quality: ExportQuality, target: File, software: String, removeLocation: Boolean = false): Long {
+    fun export(
+        source: ByteArray,
+        image: DecodedImage,
+        quality: ExportQuality,
+        target: File,
+        software: String,
+        removeLocation: Boolean = false,
+        keepHdr: Boolean = true,
+    ): Long {
         val spec = EncodeSpec.forExport(image.format, quality)
-        val bytes = encode(image.bitmap, spec, iccFor(image.bitmap, image.icc), xmpToKeep(image.xmp))
+        val gainmap = image.gainmap
+        val bytes = if (gainmap != null && writesGainmap(spec.format, true, keepHdr)) {
+            // The platform embeds the colour space and writes its own gainmap XMP.
+            encodeUltraHdr(image.bitmap, gainmap, spec.quality)
+        } else {
+            encode(image.bitmap, spec, iccFor(image.bitmap, image.icc), xmpToKeep(image.xmp))
+        }
         target.writeBytes(bytes)
         copyExif(source, target, image.bitmap.width, image.bitmap.height, software, removeLocation)
         return target.length()
