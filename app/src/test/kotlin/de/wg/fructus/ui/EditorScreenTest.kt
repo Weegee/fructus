@@ -4,6 +4,7 @@ package de.wg.fructus.ui
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -65,15 +66,23 @@ class EditorScreenTest {
         assertEquals(v, controller.history.present[Adjustment.EXPOSURE])
     }
 
-    /** T-CMP-1: holding Compare shows the original in the same place; releasing shows the edit. */
+    /** T-CMP-1: holding Compare shows the original at the same zoom and place; releasing shows the edit. */
     @Test
-    fun holdingCompareShowsTheOriginal() {
+    fun holdingCompareShowsTheOriginalAtTheSameZoom() {
         compose.onNodeWithTag("more").performClick()
+        fun zoom() = compose.onNodeWithTag("image").fetchSemanticsNode().config[ImageZoom]
+        val unzoomed = zoom()
+        compose.onNodeWithTag("image").performTouchInput { doubleClick() }
+        compose.waitForIdle()
+        val zoomed = zoom()
+        assertTrue("double tap zooms: $unzoomed -> $zoomed", zoomed.startsWith("2.5@"))
         compose.onNodeWithTag("compare").performTouchInput { down(center) }
         compose.onNodeWithTag("image").assertContentDescriptionEquals("Original")
+        assertEquals(zoomed, zoom())
         assertTrue(controller.comparing)
         compose.onNodeWithTag("compare").performTouchInput { up() }
         compose.onNodeWithTag("image").assertContentDescriptionEquals("Edited image")
+        assertEquals(zoomed, zoom())
         assertFalse(controller.comparing)
     }
 

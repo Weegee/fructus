@@ -29,7 +29,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                // Screenshots of the views for the render check (house HIG); see docs/entwicklung/ui.md.
+                // Screenshots of the views for the render check (house HIG); see "Screenshots of the views" in docs/entwicklung/building.md.
                 it.systemProperty("roborazzi.test.record", "true")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             }

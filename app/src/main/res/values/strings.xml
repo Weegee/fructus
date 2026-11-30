@@ -17,7 +17,7 @@
     <string name="editor_image">Edited image</string>
     <string name="editor_original">Original</string>
     <string name="editor_loading">Opening image…</string>
-    <string name="editor_done_later">Saving and sharing come in a later build. Your edits stay in the draft.</string>
+    <string name="editor_done_later">Saving and sharing come in a later version. Your edits stay in the draft.</string>
 
     <string name="area_adjust">Adjust</string>
     <string name="area_filter">Filters</string>

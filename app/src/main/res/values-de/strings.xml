@@ -15,7 +15,7 @@
     <string name="editor_image">Bearbeitetes Bild</string>
     <string name="editor_original">Original</string>
     <string name="editor_loading">Bild wird geöffnet …</string>
-    <string name="editor_done_later">Speichern und Teilen kommen in einem späteren Build. Deine Änderungen bleiben im Entwurf.</string>
+    <string name="editor_done_later">Speichern und Teilen kommen in einer späteren Version. Deine Änderungen bleiben im Entwurf.</string>
 
     <string name="area_adjust">Anpassen</string>
     <string name="area_filter">Filter</string>

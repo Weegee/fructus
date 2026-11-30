@@ -86,6 +86,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** Copies the image at [uri] into the session folder and opens it; the old draft is replaced. */
     fun open(uri: Uri) {
+        // Drop the old session first, so nothing edited meanwhile lands in the new draft.
+        draft = null
+        controller.replace(History())
         show(Screen.EDITOR)
         original = null
         preview = null

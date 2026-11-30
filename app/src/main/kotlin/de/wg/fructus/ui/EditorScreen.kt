@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -129,6 +131,10 @@ private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onDone: () -> Un
     }
 }
 
+/** Zoom and offset of the image, for tests of T-CMP-1. */
+internal val ImageZoom = SemanticsPropertyKey<String>("ImageZoom")
+private var SemanticsPropertyReceiver.imageZoom by ImageZoom
+
 /**
  * The image on a neutral surface. Two fingers zoom and move, a double tap toggles 2.5 times. The
  * zoom lives here, so the original shown during Compare sits in the same place (T-CMP-1).
@@ -162,7 +168,7 @@ private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: 
                 bitmap = shown,
                 contentDescription = stringResource(if (comparing) R.string.editor_original else R.string.editor_image),
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().testTag("image").graphicsLayer {
+                modifier = Modifier.fillMaxSize().testTag("image").semantics { imageZoom = "$scale@$offset" }.graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     translationX = offset.x
