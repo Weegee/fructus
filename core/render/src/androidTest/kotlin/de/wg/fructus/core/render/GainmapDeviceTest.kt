@@ -7,6 +7,7 @@ import android.graphics.Gainmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -59,5 +60,41 @@ class GainmapDeviceTest {
         assertArrayEquals(floatArrayOf(4f, 4f, 4f), carried.ratioMax, 0f)
         assertEquals(4f, carried.displayRatioForFullHdr, 0f)
         assertEquals(1.5f, carried.minDisplayRatioForHdrTransition, 0f)
+    }
+
+    @Test
+    fun straightenedTransformKeepsConfigSizeAndAFlatMap() { // T-HDR-1
+        for (config in listOf(Bitmap.Config.ALPHA_8, Bitmap.Config.ARGB_8888)) {
+            val flat = Bitmap.createBitmap(40, 30, config)
+            flat.setPixels(IntArray(40 * 30) { Color.argb(255, 90, 90, 90) }, 0, 40, 0, 0, 40, 30)
+            val g = Geometry(1, true, PixelRect(-1, 2, 31, 38), 12.0)
+            val out = GainmapCarry.transform(flat, g)
+            assertEquals(config, out.config)
+            assertEquals(PixelSize(31, 38), PixelSize(out.width, out.height))
+            val before = pixels(flat)[0]
+            assertTrue(pixels(out).all { it == before })
+        }
+    }
+
+    @Test
+    fun aQuarterTurnByAngleEqualsTheExactTransform() {
+        for (config in listOf(Bitmap.Config.ALPHA_8, Bitmap.Config.ARGB_8888)) {
+            val src = contents(23, 23, config)
+            assertArrayEquals("$config", pixels(GainmapCarry.transform(src, Geometry(1))), pixels(GainmapCarry.transform(src, Geometry(0, false, null, 90.0))))
+        }
+    }
+
+    @Test
+    fun carryWithAStraightenedCropKeepsMetadataAndSizesTheGainmap() { // T-HDR-1
+        val gainmap = Gainmap(contents(100, 75, Bitmap.Config.ALPHA_8)).apply {
+            setRatioMax(4f, 4f, 4f)
+            setDisplayRatioForFullHdr(4f)
+        }
+        val params = RenderParams(geometry = Geometry(0, false, PixelRect(20, 10, 300, 200), 5.0))
+        val carried = GainmapCarry.carry(gainmap, PixelSize(400, 300), params)
+        // The crop in gainmap pixels: 5 .. 80 and 2 .. 53, widened to whole pixels.
+        assertEquals(PixelSize(75, 51), PixelSize(carried.gainmapContents.width, carried.gainmapContents.height))
+        assertArrayEquals(floatArrayOf(4f, 4f, 4f), carried.ratioMax, 0f)
+        assertEquals(4f, carried.displayRatioForFullHdr, 0f)
     }
 }

@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /** T-RES-1 and tiled export on the device. */
 @RunWith(AndroidJUnit4::class)
@@ -62,6 +63,74 @@ class ExportDeviceTest {
             val whole = renderer.render(BitmapTileSource(source), params, tile = 4096).output
             val tiled = renderer.render(BitmapTileSource(source), params, tile = 16).output
             assertTrue(whole.sameAs(tiled))
+        }
+    }
+
+    @Test
+    fun cropAndAngleGiveExactlyTheCropSizeAt12And50Mp() { // T-RES-1
+        val flat = Color.rgb(120, 140, 160)
+        GlesRenderer(assets).use { renderer ->
+            for ((w, h) in listOf(4000 to 3000, 8160 to 6120)) {
+                val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(flat) }
+                val geometries = listOf(
+                    Geometry(0, false, PixelRect(100, 50, 2999, 2001)),
+                    Geometry(1, true, PixelRect(7, 9, 2001, 2777)),
+                    Geometry(3, false, PixelRect(40, 30, 2400, 2999), -4.2), // several tiles, turned
+                    Geometry(0, false, PixelRect(-1, 0, w + 1, h), 1.5), // pokes out by a pixel: edge clamped
+                )
+                for (g in geometries) {
+                    val out = renderer.render(BitmapTileSource(source), RenderParams(geometry = g)).output
+                    val expected = g.outputSize(PixelSize(w, h))
+                    assertEquals("$g", expected, PixelSize(out.width, out.height))
+                    // a flat picture stays flat, also in the corners of a straightened export
+                    for ((x, y) in listOf(0 to 0, out.width - 1 to 0, 0 to out.height - 1, out.width / 2 to out.height / 2, out.width - 1 to out.height - 1)) {
+                        val c = out.getPixel(x, y)
+                        assertTrue("$g at $x,$y", abs(Color.red(c) - 120) <= 1 && abs(Color.green(c) - 140) <= 1 && abs(Color.blue(c) - 160) <= 1)
+                    }
+                    out.recycle()
+                }
+                source.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun aPositiveAngleTurnsTheExportClockwise() {
+        // Left half red, right half blue: a vertical line. Clockwise, its top end moves right.
+        val source = Bitmap.createBitmap(200, 150, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 150) for (x in 0 until 200) source.setPixel(x, y, if (x < 100) Color.RED else Color.BLUE)
+        GlesRenderer(assets).use { renderer ->
+            val out = renderer.render(BitmapTileSource(source), RenderParams(geometry = Geometry(angle = 10.0))).output
+            fun boundary(y: Int): Int = (0 until out.width).first { Color.blue(out.getPixel(it, y)) > 128 }
+            assertTrue("top ${boundary(20)} bottom ${boundary(130)}", boundary(20) > boundary(130) + 15)
+            // 110 rows at 10 degrees move the line by about 19 pixels
+            assertEquals(110 * Math.tan(Math.toRadians(10.0)), (boundary(20) - boundary(130)).toDouble(), 2.0)
+        }
+    }
+
+    @Test
+    fun straightenedTiledExportEqualsASinglePass() {
+        val source = Bitmap.createBitmap(97, 61, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 61) for (x in 0 until 97) source.setPixel(x, y, Color.argb(255, x * 2, y * 4, (x + y) % 256))
+        GlesRenderer(assets).use { renderer ->
+            val params = RenderParams(exposureEv = 0.3f, contrast = 1.2f, geometry = Geometry(3, true, PixelRect(4, 6, 50, 80), -6.5))
+            val whole = renderer.render(BitmapTileSource(source), params, tile = 4096).output
+            val tiled = renderer.render(BitmapTileSource(source), params, tile = 16).output
+            assertTrue(whole.sameAs(tiled))
+        }
+    }
+
+    @Test
+    fun previewKeepsCropAndAngleInProportion() {
+        val source = Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(90, 90, 90)) }
+        GlesRenderer(assets).use { renderer ->
+            val geometry = Geometry(0, false, PixelRect(400, 300, 2000, 1500), 3.0)
+            val preview = renderer.renderPreview(source, RenderParams(geometry = geometry))
+            // 2048 / 4000 = 0.512
+            assertEquals(PixelSize(1024, 768), PixelSize(preview.width, preview.height))
+            assertTrue(preview.isPremultiplied)
+            val turned = renderer.renderPreview(source, RenderParams(geometry = Geometry(1, false, PixelRect(300, 400, 1500, 2000), -3.0)))
+            assertEquals(PixelSize(768, 1024), PixelSize(turned.width, turned.height))
         }
     }
 }

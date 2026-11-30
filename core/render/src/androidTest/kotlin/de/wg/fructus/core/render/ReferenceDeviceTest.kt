@@ -29,8 +29,7 @@ class ReferenceDeviceTest {
     @Test
     fun deviceDriverMatchesMesaWithinHalfFloatPrecision() {
         val cases = JSONObject(assets.open("cases.json").use { it.readBytes().decodeToString() })
-        val maxOutput = cases.getJSONObject("tolerance").getInt("output8")
-        val maxUlp = cases.getJSONObject("tolerance").getInt("linearF16Ulp")
+        val tolerance = cases.getJSONObject("tolerance")
         val failures = mutableListOf<String>()
         var worstOutput = 0
         var worstUlp = 0
@@ -49,12 +48,18 @@ class ReferenceDeviceTest {
                     val result = renderer.render(BitmapTileSource(source), params(case), keepLinear = true)
                     val expected = decode("expected/$image--$name.png")
                     val output8 = maxDifference(result.output, expected)
-                    val ulp = maxUlp(result.linear!!, readHalf("expected/$image--$name.lin.f16"))
+                    val expectedLinear = readHalf("expected/$image--$name.lin.f16")
+                    val ulp = maxUlp(result.linear!!, expectedLinear)
+                    val absolute = maxAbsolute(result.linear, expectedLinear)
+                    // A case may loosen the tolerance: with an angle every pixel is resampled.
+                    val own = case.optJSONObject("tolerance")
+                    val maxOutput = own?.optInt("output8", tolerance.getInt("output8")) ?: tolerance.getInt("output8")
+                    val maxUlp = own?.optInt("linearF16Ulp", tolerance.getInt("linearF16Ulp")) ?: tolerance.getInt("linearF16Ulp")
                     val ok = output8 <= maxOutput && ulp <= maxUlp
                     val line = JSONObject()
                         .put("probe", "10.4-11").put("image", image).put("case", name)
                         .put("renderer", renderer.rendererName).put("output8", output8)
-                        .put("linearF16Ulp", ulp).put("ok", ok).toString()
+                        .put("linearF16Ulp", ulp).put("linearAbs", absolute.toDouble()).put("ok", ok).toString()
                     Log.i("FructusRender", line)
                     if (!ok) failures += line
                     worstOutput = maxOf(worstOutput, output8)
@@ -91,7 +96,8 @@ class ReferenceDeviceTest {
         return RenderParams(
             exposureEv = case.optDouble("exposureEv", 0.0).toFloat(),
             contrast = case.optDouble("contrast", 1.0).toFloat(),
-            geometry = Geometry(g?.optInt("quarterTurns", 0) ?: 0, g?.optBoolean("mirror", false) ?: false, crop),
+            geometry = Geometry(g?.optInt("quarterTurns", 0) ?: 0, g?.optBoolean("mirror", false) ?: false, crop,
+                g?.optDouble("angle", 0.0) ?: 0.0),
         )
     }
 
@@ -103,6 +109,14 @@ class ReferenceDeviceTest {
         for (i in pa.indices) for (shift in intArrayOf(0, 8, 16, 24)) {
             max = maxOf(max, abs((pa[i] ushr shift and 0xff) - (pb[i] ushr shift and 0xff)))
         }
+        return max
+    }
+
+    /** Largest absolute difference of the linear values: ulps overstate errors on dark values. */
+    private fun maxAbsolute(linear: FloatArray, expected: ShortArray): Float {
+        if (linear.size != expected.size) return Float.MAX_VALUE
+        var max = 0f
+        for (i in linear.indices) max = maxOf(max, abs(linear[i] - Half.toFloat(expected[i])))
         return max
     }
 

@@ -94,6 +94,7 @@ def compare(renderer: fr.Renderer) -> list[dict]:
         for case in cases["cases"]:
             params = fr.Params.from_json(case)
             linear, out = renderer.render(source, params)
+            tolerance = {**cases["tolerance"], **case.get("tolerance", {})}
             stem = REF_DIR / "expected" / f"{image}--{case['name']}"
             expected = read_png(stem.with_suffix(".png"))
             expected_linear = read_f16(stem.with_suffix(".lin.f16.gz"), (expected.shape[1], expected.shape[0]))
@@ -101,7 +102,7 @@ def compare(renderer: fr.Renderer) -> list[dict]:
             linear_ulp = int(fr.f16_ulp_distance(linear, expected_linear).max()) if linear.shape == expected_linear.shape else 999
             results.append({
                 "image": image, "case": case["name"], "output8": output_diff, "linearF16Ulp": linear_ulp,
-                "ok": output_diff <= cases["tolerance"]["output8"] and linear_ulp <= cases["tolerance"]["linearF16Ulp"],
+                "ok": output_diff <= tolerance["output8"] and linear_ulp <= tolerance["linearF16Ulp"],
             })
     return results
 

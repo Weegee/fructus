@@ -93,7 +93,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         // setPixels takes unpremultiplied colours and premultiplies them for a premultiplied bitmap.
         output.isPremultiplied = premultiplied
         val linear = if (keepLinear) FloatArray(size.width * size.height * 4) else null
-        for (t in tiles(size, minOf(tile, maxTextureSize))) {
+        for (t in tiles(size, tileLimit(params.geometry, minOf(tile, maxTextureSize)))) {
             val (rgba, lin) = renderTile(source, params, t, keepLinear)
             output.setPixels(rgbaToArgb(rgba, t.width * t.height), 0, t.width, t.left, t.top, t.width, t.height)
             if (linear != null && lin != null) {
@@ -105,22 +105,16 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         return RenderResult(output, linear)
     }
 
-    /** Renders the preview: [source] scaled to [previewSize] and drawn in one pass, premultiplied for the screen. */
+    /**
+     * Renders the preview: [source] scaled to [previewSize] and drawn in one pass, premultiplied for the
+     * screen. The geometry is scaled with the picture ([Geometry.scaled]), so crop and angle show the
+     * same part as the export does.
+     */
     fun renderPreview(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): Bitmap {
-        val target = previewSize(PixelSize(source.width, source.height), longEdge)
-        val scaled = if (target.width == source.width && target.height == source.height) source
-        else Bitmap.createScaledBitmap(source, target.width, target.height, true)
-        val geometry = params.geometry
-        val previewParams = if (geometry.crop == null || scaled === source) params else {
-            val f = target.width.toDouble() / source.width
-            val c = geometry.crop
-            val left = (c.left * f).toInt()
-            val top = (c.top * f).toInt()
-            val upright = geometry.uprightSize(target)
-            params.copy(geometry = geometry.copy(crop = PixelRect(left, top,
-                ((c.width * f).toInt()).coerceIn(1, upright.width - left),
-                ((c.height * f).toInt()).coerceIn(1, upright.height - top))))
-        }
+        val full = PixelSize(source.width, source.height)
+        val target = previewSize(full, longEdge)
+        val scaled = if (target == full) source else Bitmap.createScaledBitmap(source, target.width, target.height, true)
+        val previewParams = params.copy(geometry = params.geometry.scaled(full, target))
         return render(BitmapTileSource(scaled), previewParams, tile = maxOf(target.width, target.height), premultiplied = true).output
     }
 
@@ -128,9 +122,15 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val geo = params.geometry
         val region = geo.sourceRegion(source.size, t)
         val src = texture(region.width, region.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(region))
-        val (_, axisX, axisY) = geo.affine(source.size)
-        val mapped = geo.sourceTexel(source.size, t.left, t.top)
-        val made = mutableListOf(src)
+        // Exact path: the source texel of the tile's first output texel and the axes of the output.
+        // With an angle: the source texel of upright texel (0, 0) and the axes of the upright image.
+        val (first, axisX, axisY) = if (geo.isStraight) geo.uprightAffine(source.size) else geo.affine(source.size)
+        val mapped = if (geo.isStraight) first else geo.sourceTexel(source.size, t.left, t.top)
+        // The exact path reads relative to the texture; with an angle the shader subtracts u_region itself.
+        val relative = if (geo.isStraight) Texel(0, 0) else Texel(region.left, region.top)
+        val absolute = if (geo.isStraight) Texel(region.left, region.top) else Texel(0, 0)
+        val upright = geo.uprightSize(source.size)
+        val crop = geo.crop
         var current = src
         var w = region.width
         var h = region.height
@@ -146,24 +146,32 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             } else {
                 texture(w, h, GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT, null)
             }
-            made += target
             draw(program, current, target, w, h) {
                 uniform1i(program, "u_transfer", params.transfer.uniform)
                 uniform1f(program, "u_ev", params.exposureEv)
                 uniform1f(program, "u_contrast", params.contrast)
                 uniform1f(program, "u_ditherAmount", params.dither)
                 location(program, "u_luma")?.let { GLES30.glUniform3fv(it, 1, LUMA_SRGB, 0) }
-                uniform2i(program, "u_offset", mapped.x - region.left, mapped.y - region.top)
+                uniform2i(program, "u_offset", mapped.x - relative.x, mapped.y - relative.y)
+                uniform2i(program, "u_region", absolute.x, absolute.y)
                 uniform2i(program, "u_axisX", axisX.x, axisX.y)
                 uniform2i(program, "u_axisY", axisY.x, axisY.y)
                 uniform2i(program, "u_origin", t.left, t.top)
+                uniform1i(program, "u_straight", if (geo.isStraight) 1 else 0)
+                uniform2f(program, "u_rot", geo.angleCos.toFloat(), geo.angleSin.toFloat())
+                uniform2f(program, "u_shift",
+                    ((crop?.left ?: 0) + 0.5 - upright.width / 2.0).toFloat(), ((crop?.top ?: 0) + 0.5 - upright.height / 2.0).toFloat())
+                uniform2f(program, "u_centre", (upright.width / 2.0 - 0.5).toFloat(), (upright.height / 2.0 - 0.5).toFloat())
+                uniform2f(program, "u_max", (upright.width - 1).toFloat(), (upright.height - 1).toFloat())
             }
+            // Each pass reads only the one before: free that one now, as a 50 MP export renders many tiles.
+            GLES30.glDeleteTextures(1, intArrayOf(current), 0)
             current = target
         }
         val out = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
         GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
         GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
-        GLES30.glDeleteTextures(made.size, made.toIntArray(), 0)
+        GLES30.glDeleteTextures(1, intArrayOf(current), 0)
         checkError("render")
         return out to linear
     }
@@ -226,6 +234,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     private fun uniform1i(program: Int, name: String, v: Int) { location(program, name)?.let { GLES30.glUniform1i(it, v) } }
     private fun uniform1f(program: Int, name: String, v: Float) { location(program, name)?.let { GLES30.glUniform1f(it, v) } }
+    private fun uniform2f(program: Int, name: String, x: Float, y: Float) { location(program, name)?.let { GLES30.glUniform2f(it, x, y) } }
     private fun uniform2i(program: Int, name: String, x: Int, y: Int) { location(program, name)?.let { GLES30.glUniform2i(it, x, y) } }
 
     private fun checkError(what: String) {

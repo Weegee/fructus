@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,13 +31,33 @@ class RenderError(Exception):
     pass
 
 
+# Taps of the Lanczos-3 kernel before and after the sample position (geometry.frag reads 6 per axis).
+KERNEL_BEFORE = 2
+KERNEL_AFTER = 3
+
+
 @dataclass(frozen=True)
 class Geometry:
-    """Quarter turns clockwise, then a horizontal mirror, then a crop in the upright frame."""
+    """Quarter turns clockwise, a horizontal mirror, straightening by an angle, then a crop.
+
+    The same maths as Geometry.kt. Without an angle every output texel is one source texel (exact).
+    With an angle (degrees, clockwise, y down) the upright image is turned about its centre and
+    geometry.frag resamples it with Lanczos-3; the crop may poke out of the image, the edge is clamped.
+    """
 
     quarter_turns: int = 0
     mirror: bool = False
     crop: tuple[int, int, int, int] | None = None  # left, top, width, height
+    angle: float = 0.0
+
+    @property
+    def is_straight(self) -> bool:
+        return self.angle != 0.0
+
+    @property
+    def cos_sin(self) -> tuple[float, float]:
+        radians = self.angle * math.pi / 180
+        return math.cos(radians), math.sin(radians)
 
     def upright_size(self, width: int, height: int) -> tuple[int, int]:
         return (height, width) if self.quarter_turns % 2 else (width, height)
@@ -47,7 +68,7 @@ class Geometry:
         return self.upright_size(width, height)
 
     def source_texel(self, width: int, height: int, x: int, y: int) -> tuple[int, int]:
-        """Maps a texel of the output to the source texel it shows."""
+        """Maps a texel of the output to the source texel it shows (without an angle)."""
         uw, _ = self.upright_size(width, height)
         if self.crop is not None:
             x, y = x + self.crop[0], y + self.crop[1]
@@ -69,6 +90,45 @@ class Geometry:
         py = self.source_texel(width, height, 0, 1)
         return o, (px[0] - o[0], px[1] - o[1]), (py[0] - o[0], py[1] - o[1])
 
+    def upright_affine(self, width: int, height: int) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+        """The same map from texels of the upright image, without crop and angle."""
+        return Geometry(self.quarter_turns, self.mirror).affine(width, height)
+
+    def upright_sample(self, width: int, height: int, x: int, y: int) -> tuple[float, float]:
+        """The upright point (texel centres at whole numbers) that output texel (x, y) samples, clamped."""
+        uw, uh = self.upright_size(width, height)
+        left, top = (self.crop[0], self.crop[1]) if self.crop is not None else (0, 0)
+        c, s = self.cos_sin
+        vx, vy = left + x + 0.5 - uw / 2, top + y + 0.5 - uh / 2
+        px = c * vx + s * vy + uw / 2 - 0.5
+        py = -s * vx + c * vy + uh / 2 - 0.5
+        return min(max(px, 0.0), uw - 1.0), min(max(py, 0.0), uh - 1.0)
+
+    def _to_source(self, width: int, height: int, p: tuple[float, float]) -> tuple[float, float]:
+        o, ax, ay = self.upright_affine(width, height)
+        return o[0] + p[0] * ax[0] + p[1] * ay[0], o[1] + p[0] * ax[1] + p[1] * ay[1]
+
+    def source_position(self, width: int, height: int, x: int, y: int) -> tuple[float, float]:
+        """The source position (texel centres at whole numbers) that output texel (x, y) samples."""
+        return self._to_source(width, height, self.upright_sample(width, height, x, y))
+
+    def source_region(self, width: int, height: int, tx: int, ty: int, tw: int, th: int) -> tuple[int, int, int, int]:
+        """Left, top, width and height of the source rectangle that the tile reads, with kernel taps."""
+        if not self.is_straight:
+            corners = [self.source_texel(width, height, x, y) for x in (tx, tx + tw - 1) for y in (ty, ty + th - 1)]
+            x0, y0 = min(c[0] for c in corners), min(c[1] for c in corners)
+            return x0, y0, max(c[0] for c in corners) - x0 + 1, max(c[1] for c in corners) - y0 + 1
+        up = [self.upright_sample(width, height, x, y) for x in (tx, tx + tw - 1) for y in (ty, ty + th - 1)]
+        box = [self._to_source(width, height, (ux, uy))
+               for ux in (min(p[0] for p in up), max(p[0] for p in up))
+               for uy in (min(p[1] for p in up), max(p[1] for p in up))]
+        # One more texel than the taps need, against rounding on the GPU.
+        x0 = max(0, math.floor(min(p[0] for p in box)) - KERNEL_BEFORE - 1)
+        y0 = max(0, math.floor(min(p[1] for p in box)) - KERNEL_BEFORE - 1)
+        x1 = min(width - 1, math.floor(max(p[0] for p in box)) + KERNEL_AFTER + 1)
+        y1 = min(height - 1, math.floor(max(p[1] for p in box)) + KERNEL_AFTER + 1)
+        return x0, y0, x1 - x0 + 1, y1 - y0 + 1
+
 
 @dataclass(frozen=True)
 class Params:
@@ -86,7 +146,7 @@ class Params:
             exposure_ev=float(data.get("exposureEv", 0.0)),
             contrast=float(data.get("contrast", 1.0)),
             geometry=Geometry(int(g.get("quarterTurns", 0)), bool(g.get("mirror", False)),
-                              tuple(crop) if crop else None),
+                              tuple(crop) if crop else None, float(g.get("angle", 0.0))),
         )
 
 
@@ -172,6 +232,8 @@ class Renderer:
                 gl.glUniform1f(loc, value)
             elif isinstance(value, int):
                 gl.glUniform1i(loc, value)
+            elif len(value) == 2 and isinstance(value[0], float):
+                gl.glUniform2f(loc, *value)
             elif len(value) == 2:
                 gl.glUniform2i(loc, *value)
             else:
@@ -194,20 +256,25 @@ class Renderer:
     def _render_tile(self, source: np.ndarray, params: Params, tx: int, ty: int, tw: int, th: int):
         height, width = source.shape[:2]
         geo = params.geometry
-        corners = [geo.source_texel(width, height, x, y) for x in (tx, tx + tw - 1) for y in (ty, ty + th - 1)]
-        sx0, sy0 = min(c[0] for c in corners), min(c[1] for c in corners)
-        sx1, sy1 = max(c[0] for c in corners), max(c[1] for c in corners)
-        sw, sh = sx1 - sx0 + 1, sy1 - sy0 + 1
-        region = np.ascontiguousarray(source[sy0:sy1 + 1, sx0:sx1 + 1])
+        sx0, sy0, sw, sh = geo.source_region(width, height, tx, ty, tw, th)
+        region = np.ascontiguousarray(source[sy0:sy0 + sh, sx0:sx0 + sw])
         if region.dtype == np.uint8:
             src = self._texture(sw, sh, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, region)
         else:
             src = self._texture(sw, sh, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT, region.astype(np.float32))
-        _, axis_x, axis_y = geo.affine(width, height)
-        mapped = geo.source_texel(width, height, tx, ty)
+        # With an angle the offset and axes are those of the upright image (see geometry.frag).
+        first, axis_x, axis_y = geo.upright_affine(width, height) if geo.is_straight else geo.affine(width, height)
+        mapped = first if geo.is_straight else geo.source_texel(width, height, tx, ty)
+        uw, uh = geo.upright_size(width, height)
+        left, top = (geo.crop[0], geo.crop[1]) if geo.crop is not None else (0, 0)
+        rel = (0, 0) if geo.is_straight else (sx0, sy0)
         uniforms = {
+            "u_straight": int(geo.is_straight), "u_rot": tuple(float(v) for v in geo.cos_sin),
+            "u_shift": (float(left + 0.5 - uw / 2), float(top + 0.5 - uh / 2)),
+            "u_centre": (float(uw / 2 - 0.5), float(uh / 2 - 0.5)), "u_max": (float(uw - 1), float(uh - 1)),
+            "u_region": (sx0, sy0) if geo.is_straight else (0, 0),  # see geometry.frag
             "u_transfer": params.transfer, "u_ev": float(params.exposure_ev), "u_contrast": float(params.contrast),
-            "u_luma": LUMA_SRGB, "u_offset": (mapped[0] - sx0, mapped[1] - sy0), "u_axisX": axis_x, "u_axisY": axis_y,
+            "u_luma": LUMA_SRGB, "u_offset": (mapped[0] - rel[0], mapped[1] - rel[1]), "u_axisX": axis_x, "u_axisY": axis_y,
             "u_origin": (tx, ty), "u_ditherAmount": float(params.dither),
         }
         made = [src]
