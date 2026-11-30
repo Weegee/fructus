@@ -34,13 +34,19 @@ class CodecDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val outDir = File(context.externalCacheDir, "fructus-codec").apply { mkdirs() }
 
-    private fun pattern(w: Int, h: Int, space: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB), alpha: Boolean = false): Bitmap {
+    private fun pattern(
+        w: Int,
+        h: Int,
+        space: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB),
+        alpha: Boolean = false,
+        noise: Int = 12,
+    ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, alpha, space)
         val rnd = Random(7)
         val px = IntArray(w * h) { i ->
             val x = i % w; val y = i / w
-            val r = (x * 255 / w + rnd.nextInt(-12, 13)).coerceIn(0, 255)
-            val g = (y * 255 / h + rnd.nextInt(-12, 13)).coerceIn(0, 255)
+            val r = (x * 255 / w + rnd.nextInt(-noise, noise + 1)).coerceIn(0, 255)
+            val g = (y * 255 / h + rnd.nextInt(-noise, noise + 1)).coerceIn(0, 255)
             val b = ((x xor y) and 0xFF)
             val a = if (alpha) listOf(0, 64, 128, 255)[(x / 16 + y / 16) % 4] else 255
             Color.argb(a, r, g, b)
@@ -144,7 +150,10 @@ class CodecDeviceTest {
     fun displayP3KeepsColourSpaceAndProfile() {  // T-COL-2
         val p3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
         val linear = ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
-        val src = pattern(256, 256, p3)
+        // Without per-pixel noise: noise measures the JPEG compression loss, not the colour
+        // handling. At quality 97 the noisy pattern loses 0.47 to 0.51 even as sRGB without any
+        // profile, while the noise-free one stays near 0.2 in both colour spaces.
+        val src = pattern(256, 256, p3, noise = 0)
         val toLinear = ColorSpace.connect(p3, linear)
         for (format in listOf(ImageFormat.JPEG, ImageFormat.WEBP, ImageFormat.PNG)) {
             val bytes = Codec.encode(src, EncodeSpec.forExport(format, ExportQuality.Optimal), Codec.iccFor(src, null), null)
