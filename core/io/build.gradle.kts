@@ -16,5 +16,6 @@ android {
     }
 }
 dependencies {
+    api(project(":core:edit"))
     testImplementation(libs.junit)
 }

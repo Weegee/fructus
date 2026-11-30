@@ -13,12 +13,29 @@ data class Draft(
     /** Milliseconds since the epoch of the last change. */
     val savedAt: Long,
     val history: History = History(),
+    /** The source URI and what is known about it; null for drafts written before version 2. */
+    val source: SourceRef? = null,
+    /**
+     * Identifies the session: a new one starts with each opened image. A second Fructus window
+     * (opened from another app) must not overwrite a newer session ([DraftStore.save]).
+     */
+    val session: String = "",
 ) {
     fun toJson(): String = Json.write(
         mapOf(
             "version" to VERSION,
-            "source" to mapOf("name" to sourceName, "mime" to mimeType),
+            "source" to buildMap {
+                put("name", sourceName)
+                put("mime", mimeType)
+                source?.let {
+                    put("uri", it.uri)
+                    put("kind", it.kind.key)
+                    put("screenshot", it.screenshot)
+                    put("persisted", it.persisted)
+                }
+            },
             "saved_at" to savedAt,
+            "session" to session,
             "present" to stateMap(history.present),
             "past" to history.past.map(::stateMap),
             "future" to history.future.map(::stateMap),
@@ -27,7 +44,7 @@ data class Draft(
 
     companion object {
         /** Bump when the meaning of a field changes; [fromJson] refuses newer versions. */
-        const val VERSION = 1
+        const val VERSION = 2
 
         /** Reads a draft written by [toJson]; throws [IllegalArgumentException] if it cannot. */
         fun fromJson(text: String): Draft {
@@ -39,6 +56,15 @@ data class Draft(
                 sourceName = source["name"] as? String ?: "",
                 mimeType = source["mime"] as? String ?: "",
                 savedAt = root["saved_at"] as? Long ?: 0L,
+                session = root["session"] as? String ?: "",
+                source = (source["uri"] as? String)?.let { uri ->
+                    SourceRef(
+                        uri = uri,
+                        kind = SourceKind.ofKey(source["kind"] as? String),
+                        screenshot = source["screenshot"] == true,
+                        persisted = source["persisted"] == true,
+                    )
+                },
                 history = History(
                     present = state(root["present"]),
                     past = (root["past"] as? List<*>).orEmpty().map(::state).takeLast(History.LIMIT),

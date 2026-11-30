@@ -31,6 +31,43 @@ class DraftTest {
     }
 
     @Test
+    fun jsonRoundTripKeepsTheSource() {
+        val source = SourceRef("content://media/external/images/media/42", SourceKind.MEDIA_STORE, screenshot = true)
+        val d = Draft("Screenshot_20261130.png", "image/png", 9L, sampleHistory(), source, session = "s1")
+        assertEquals(d, Draft.fromJson(d.toJson()))
+        val saf = d.copy(source = SourceRef("content://x.documents/document/1", SourceKind.DOCUMENT, persisted = true))
+        assertEquals(saf, Draft.fromJson(saf.toJson()))
+    }
+
+    @Test
+    fun anotherSessionIsNotOverwritten() {
+        val store = DraftStore(tmp.newFolder("session"))
+        val first = Draft("a.jpg", "image/jpeg", 1L, session = "one")
+        store.importSource(ByteArrayInputStream(byteArrayOf(1)), first)
+        assertTrue(store.save(first.copy(savedAt = 2L)))
+        // A second window opens another image: a new session.
+        val second = Draft("b.jpg", "image/jpeg", 3L, session = "two")
+        store.importSource(ByteArrayInputStream(byteArrayOf(2)), second)
+        assertFalse(store.save(first.copy(savedAt = 4L)))
+        assertEquals(second, store.load())
+        assertEquals("two", store.storedSession())
+    }
+
+    @Test
+    fun version1DraftHasNoSource() {
+        val json = """{"version":1,"source":{"name":"a.png","mime":"image/png"},"saved_at":5,
+            "present":{"auto":false,"values":{}},"past":[],"future":[]}"""
+        assertNull(Draft.fromJson(json).source)
+    }
+
+    @Test
+    fun unknownSourceKindReadsAsOther() {
+        val json = """{"version":2,"source":{"name":"a.png","mime":"image/png","uri":"content://a/1","kind":"cloud"},
+            "saved_at":5,"present":{"auto":false,"values":{}},"past":[],"future":[]}"""
+        assertEquals(SourceKind.OTHER, Draft.fromJson(json).source?.kind)
+    }
+
+    @Test
     fun unknownToolsAreSkipped() {
         val json = """{"version":1,"source":{"name":"a.png","mime":"image/png"},"saved_at":5,
             "present":{"auto":true,"values":{"exposure":-26,"glow":40}},"past":[],"future":[]}"""

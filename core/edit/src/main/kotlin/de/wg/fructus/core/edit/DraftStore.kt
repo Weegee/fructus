@@ -16,18 +16,32 @@ class DraftStore(private val dir: File) {
 
     /** Replaces the session with a copy of [input]; the old draft is gone afterwards. */
     @Throws(IOException::class)
-    fun importSource(input: InputStream, draft: Draft) {
+    fun importSource(input: InputStream, draft: Draft): Unit = synchronized(LOCK) {
         clear()
         dir.mkdirs()
         val tmp = File(dir, "source.part")
         tmp.outputStream().use { input.copyTo(it) }
         if (!tmp.renameTo(sourceFile)) throw IOException("cannot move $tmp to $sourceFile")
-        save(draft)
+        write(draft)
     }
 
-    /** Writes [draft] atomically, so a kill mid-write leaves the previous draft intact. */
+    /**
+     * Writes [draft] atomically, so a kill mid-write leaves the previous draft intact. Returns
+     * false and writes nothing when the stored draft belongs to another session: an image opened
+     * in a second window replaced this one.
+     */
     @Throws(IOException::class)
-    fun save(draft: Draft) {
+    fun save(draft: Draft): Boolean = synchronized(LOCK) {
+        val stored = load()
+        if (stored != null && stored.session != draft.session) return false
+        write(draft)
+        true
+    }
+
+    /** The session of the stored draft, or null when there is none. */
+    fun storedSession(): String? = load()?.session
+
+    private fun write(draft: Draft) {
         dir.mkdirs()
         val tmp = File(dir, "draft.json.part")
         tmp.writeText(draft.toJson())
@@ -48,6 +62,11 @@ class DraftStore(private val dir: File) {
 
     /** Removes the source copy and the draft. */
     fun clear() {
-        dir.listFiles()?.forEach { it.delete() }
+        synchronized(LOCK) { dir.listFiles()?.forEach { it.delete() } }
+    }
+
+    private companion object {
+        /** All windows of the app share one process and one session folder. */
+        val LOCK = Any()
     }
 }
