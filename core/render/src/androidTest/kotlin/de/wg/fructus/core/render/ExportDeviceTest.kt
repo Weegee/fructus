@@ -2,6 +2,7 @@
 package de.wg.fructus.core.render
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,6 +30,25 @@ class ExportDeviceTest {
                 assertEquals(w, turned.height)
                 turned.recycle()
                 source.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun previewCanBeDrawnOnACanvas() {
+        // A Canvas throws for unpremultiplied bitmaps with alpha; the editor draws the preview.
+        val source = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.argb(128, 200, 100, 50)) }
+        GlesRenderer(assets).use { renderer ->
+            val preview = renderer.renderPreview(source, RenderParams(exposureEv = 0.5f))
+            assertTrue(preview.isPremultiplied)
+            Canvas(Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888)).drawBitmap(preview, 0f, 0f, null)
+            val export = renderer.render(BitmapTileSource(source), RenderParams(exposureEv = 0.5f)).output
+            // Same colour; premultiplying at alpha 128 and back may move a channel by one step.
+            val e = export.getPixel(10, 10)
+            val p = preview.getPixel(10, 10)
+            assertEquals(Color.alpha(e), Color.alpha(p))
+            for (channel in listOf(Color::red, Color::green, Color::blue)) {
+                assertTrue(kotlin.math.abs(channel(e) - channel(p)) <= 1)
             }
         }
     }

@@ -76,13 +76,22 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     }
 
     /**
-     * Renders [source] with [params] tile by tile into a new unpremultiplied ARGB_8888 bitmap of
-     * exactly [Geometry.outputSize]. [keepLinear] also returns the linear values (for tests).
+     * Renders [source] with [params] tile by tile into a new ARGB_8888 bitmap of exactly
+     * [Geometry.outputSize]: unpremultiplied for the encoders, or [premultiplied] for drawing on a
+     * Canvas, which refuses unpremultiplied bitmaps with alpha. [keepLinear] also returns the
+     * linear values (for tests).
      */
-    fun render(source: TileSource, params: RenderParams, tile: Int = EXPORT_TILE, keepLinear: Boolean = false): RenderResult {
+    fun render(
+        source: TileSource,
+        params: RenderParams,
+        tile: Int = EXPORT_TILE,
+        keepLinear: Boolean = false,
+        premultiplied: Boolean = false,
+    ): RenderResult {
         val size = params.geometry.outputSize(source.size)
         val output = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-        output.isPremultiplied = false
+        // setPixels takes unpremultiplied colours and premultiplies them for a premultiplied bitmap.
+        output.isPremultiplied = premultiplied
         val linear = if (keepLinear) FloatArray(size.width * size.height * 4) else null
         for (t in tiles(size, minOf(tile, maxTextureSize))) {
             val (rgba, lin) = renderTile(source, params, t, keepLinear)
@@ -96,7 +105,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         return RenderResult(output, linear)
     }
 
-    /** Renders the preview: [source] scaled to [previewSize] and drawn in one pass. */
+    /** Renders the preview: [source] scaled to [previewSize] and drawn in one pass, premultiplied for the screen. */
     fun renderPreview(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): Bitmap {
         val target = previewSize(PixelSize(source.width, source.height), longEdge)
         val scaled = if (target.width == source.width && target.height == source.height) source
@@ -112,7 +121,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 ((c.width * f).toInt()).coerceIn(1, upright.width - left),
                 ((c.height * f).toInt()).coerceIn(1, upright.height - top))))
         }
-        return render(BitmapTileSource(scaled), previewParams, tile = maxOf(target.width, target.height)).output
+        return render(BitmapTileSource(scaled), previewParams, tile = maxOf(target.width, target.height), premultiplied = true).output
     }
 
     private fun renderTile(source: TileSource, params: RenderParams, t: PixelRect, keepLinear: Boolean): Pair<ByteBuffer, FloatArray?> {

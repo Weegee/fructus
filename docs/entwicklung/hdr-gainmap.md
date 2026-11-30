@@ -76,8 +76,8 @@ If Fructus takes this path, build with `UHDR_WRITE_XMP=1`: older readers know on
 | --- | --- | --- |
 | Crop scaling for all turns and mirror, odd gainmap sizes | `GainmapGeometryTest` (JVM, `make test`) | passes |
 | Format rule and XMP filter | `GainmapExportTest` (JVM, `make test`) | passes |
-| Pixel mapping of turns, mirror and crop on ALPHA_8 and ARGB_8888 | `GainmapDeviceTest` (core/render, `./gradlew :core:render:connectedDebugAndroidTest`) | not run yet |
-| T-HDR-1 on the phone: decode keeps the gainmap; cropped export with EXIF stays Ultra HDR; "Keep HDR" off writes SDR | `UltraHdrDeviceTest` (core/codec, `make test-device`) | not run yet |
+| Pixel mapping of turns, mirror and crop on ALPHA_8 and ARGB_8888 | `GainmapDeviceTest` (core/render, `./gradlew :core:render:connectedDebugAndroidTest`) | passes on the test device |
+| T-HDR-1 on the phone: decode keeps the gainmap; cropped export with EXIF stays Ultra HDR; "Keep HDR" off writes SDR | `UltraHdrDeviceTest` (core/codec, `make test-device`) | passes on the test device |
 | T-HDR-1 with an independent reader | `ultrahdr_app` on the build machine, below | not run yet |
 | T-HDR-2: visual check on the phone's HDR display | the owner | not run yet |
 

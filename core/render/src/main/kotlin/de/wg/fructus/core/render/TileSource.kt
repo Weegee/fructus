@@ -27,16 +27,13 @@ class BitmapTileSource(private val bitmap: Bitmap) : TileSource {
     }
 }
 
-/** Packs unpremultiplied ARGB colour ints into RGBA bytes. */
+/**
+ * Packs unpremultiplied ARGB colour ints into RGBA bytes. Swaps red and blue in an int array and
+ * copies it in one bulk put: byte by byte, a 12 MP preview took seconds.
+ */
 internal fun argbToRgba(argb: IntArray): ByteBuffer {
-    val buffer = ByteBuffer.allocateDirect(argb.size * 4).order(ByteOrder.nativeOrder())
-    for (c in argb) {
-        buffer.put((c ushr 16 and 0xff).toByte())
-        buffer.put((c ushr 8 and 0xff).toByte())
-        buffer.put((c and 0xff).toByte())
-        buffer.put((c ushr 24 and 0xff).toByte())
-    }
-    buffer.flip()
+    val buffer = ByteBuffer.allocateDirect(argb.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+    buffer.asIntBuffer().put(IntArray(argb.size) { swapRedBlue(argb[it]) })
     return buffer
 }
 
@@ -44,12 +41,10 @@ internal fun argbToRgba(argb: IntArray): ByteBuffer {
 internal fun rgbaToArgb(rgba: ByteBuffer, count: Int): IntArray {
     val out = IntArray(count)
     rgba.rewind()
-    for (i in 0 until count) {
-        val r = rgba.get().toInt() and 0xff
-        val g = rgba.get().toInt() and 0xff
-        val b = rgba.get().toInt() and 0xff
-        val a = rgba.get().toInt() and 0xff
-        out[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
-    }
+    rgba.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(out)
+    for (i in out.indices) out[i] = swapRedBlue(out[i])
     return out
 }
+
+/** ARGB as an int and RGBA bytes read as a little-endian int (ABGR) differ only in red and blue. */
+private fun swapRedBlue(c: Int): Int = (c and 0xff00ff00.toInt()) or (c ushr 16 and 0xff) or (c and 0xff shl 16)
