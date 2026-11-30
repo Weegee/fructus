@@ -1,0 +1,57 @@
+# Build and test Fructus
+
+This page shows how to set up a Linux machine, build the APKs and run the gates.
+
+## Set up
+
+1. Install JDK 17 and actionlint (Arch and CachyOS; on other systems take JDK 17 from the
+   distribution):
+
+   ```sh
+   sudo pacman -S --needed jdk17-openjdk actionlint
+   ```
+
+2. Install the Android SDK packages into `~/Android/Sdk`, without root:
+
+   ```sh
+   tools/setup-android-sdk.sh --accept-licenses
+   ```
+
+3. Build the debug APKs:
+
+   ```sh
+   make build
+   ```
+
+The Makefile sets `JAVA_HOME=/usr/lib/jvm/java-17-openjdk` and `ANDROID_HOME=~/Android/Sdk`
+when they are not set; the system's default Java stays as it is.
+
+## Gates
+
+| Command | What it checks |
+| --- | --- |
+| `make build` | debug APKs of all apps |
+| `make test` | JVM unit tests of all modules; manifest check: no network or storage permission |
+| `make lint` | Android lint, shellcheck |
+| `make check` | all of the above |
+
+## Modules
+
+| Module | Holds |
+| --- | --- |
+| `app` | screens, activities, intent filters |
+| `core/edit` | edit state, undo, drafts; plain Kotlin |
+| `core/render` | GLES pipeline, shaders |
+| `core/codec` | decode, encode, metadata; JNI to `native/` |
+| `core/io` | URIs, grants, MediaStore, SAF, clipboard |
+| `native` | CMake build of bundled codecs |
+
+The modules are placeholders until the milestones that fill them.
+
+## Troubleshooting
+
+| If | Then |
+| --- | --- |
+| `JDK 17 not found` | `sudo pacman -S jdk17-openjdk` |
+| Gradle cannot find the SDK | `tools/setup-android-sdk.sh --accept-licenses` or set `ANDROID_HOME` |
+| `check-manifest.sh` reports a permission | remove the permission or the dependency that adds it |

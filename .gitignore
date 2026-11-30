@@ -1,0 +1,25 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+captures/
+*.apk
+*.aab
+# IDE
+.idea/
+*.iml
+# Reference material and working papers of the owner: never commit
+/reference-video.mp4
+/frames/
+/screenshots/
+/contact-sheet.jpg
+/PLAN.md
+/PROMPT-CLAUDE-CODE.md
+/STARTPROMPT.md
+/CHECKPOINT.md
+# Claude Code working state
+/.claude/worktrees/
+/.claude/create/
+/.claude/settings.local.json

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Fructus</string>
+    <string name="placeholder_body">The editor is not built yet. This build only checks that the app starts.</string>
+</resources>

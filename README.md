@@ -1,0 +1,23 @@
+# Fructus
+
+Fructus is a lean photo editor for Android that works offline.
+
+It is in early development: there is no app to install yet. This repository holds the
+project skeleton and a probe that measures what the target phone supports.
+
+## Build from source
+
+You need Linux, JDK 17 and GNU Make. The setup script installs the Android SDK
+packages into `~/Android/Sdk` without root.
+
+```sh
+tools/setup-android-sdk.sh --accept-licenses
+make build
+```
+
+The debug APK is then in `app/build/outputs/apk/debug/app-debug.apk`.
+
+## More
+
+- Building and testing: [docs/entwicklung/building.md](docs/entwicklung/building.md)
+- License: GPL-3.0-or-later, see [LICENSE](LICENSE)
