@@ -1,0 +1,7 @@
+# Android SDK packages for Fructus, one sdkmanager id per line.
+# tools/setup-android-sdk.sh installs them; CI runs the same script.
+platform-tools
+platforms;android-37.0
+build-tools;36.0.0
+ndk;30.0.16248370
+cmake;3.31.5
