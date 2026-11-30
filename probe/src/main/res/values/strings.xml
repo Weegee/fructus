@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_name" translatable="false">Fructus Probe</string>
+    <string name="results_title">Measurements</string>
+    <string name="results_empty">No measurements yet. Run tools/probe.sh run on the computer.</string>
+</resources>
