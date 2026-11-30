@@ -68,6 +68,12 @@ class SeriesTest(unittest.TestCase):
             self.assertEqual(len(values), len(set(values)), key)
         self.assertEqual([r["index"] for r in records], list(range(1, len(records) + 1)))
 
+    def test_ids_have_one_letter_and_two_digits_and_are_printed_first(self):
+        for r in self.manifest["images"]:
+            self.assertRegex(r["id"], r"^[A-D]\d\d$")
+            self.assertTrue(r["label"].startswith(r["id"] + "  "), r["id"])
+            self.assertTrue(r["file"].startswith(r["id"] + "_"), r["id"])
+
     def test_values_are_inside_the_slider_ranges(self):
         for r in self.manifest["images"]:
             for e in r["edits"]:
@@ -186,7 +192,7 @@ class ProfileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             tb.generate(out, "jpeg", set("C"), False, lambda _: None)
-            name = next((out / "images").glob("C1_*.jpg"))
+            name = next((out / "images").glob("C01_*.jpg"))
             with Image.open(name) as image:
                 icc = image.info["icc_profile"]
             self.assertEqual(icc, tb.icc_profile("Display P3"))

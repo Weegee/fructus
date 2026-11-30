@@ -98,7 +98,7 @@ FILTERS = [
     ("DRW", "Dramatic Warm", "Dramatisch (warm)"),
     ("DRC", "Dramatic Cool", "Dramatisch (kühl)"),
     ("MON", "Mono", "Mono"),
-    ("SIL", "Silvertone", "Tonwert"),
+    ("SIL", "Silvertone", "Silberton"),
     ("NOI", "Noir", "Noir"),
 ]
 
@@ -113,7 +113,7 @@ def plan() -> list[dict]:
 
     def add(block: str, label: str, layout: str, profile: str, edits: list[dict], stem: str):
         n = sum(1 for c in cells if c["block"] == block) + 1
-        cell_id = f"{block}{n:02d}" if block in "AD" else f"{block}{n}"
+        cell_id = f"{block}{n:02d}"
         cells.append({
             "index": len(cells) + 1,
             "id": cell_id,
