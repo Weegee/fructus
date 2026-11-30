@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <title>Fructus logo B: heavy frame, outlined wedge lying on its skin, solid pencil cutting the corner</title>
+  <defs>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="108" height="108">
+      <rect width="108" height="108" fill="#fff"/>
+      <g transform="translate(63 63) rotate(45)" fill="#000" stroke="#000" stroke-width="7" stroke-linejoin="round">
+        <path d="M-3.5,-13 H3.5 V7 L0,14 L-3.5,7 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <g id="fit" transform="translate(54 54) scale(0.972) translate(-49.60 -50.70)">
+  <g fill="none" stroke="#1C1B1F" stroke-linejoin="round" stroke-linecap="round">
+    <g mask="url(#cut)">
+      <rect x="27" y="31" width="34" height="34" rx="4" stroke-width="5"/>
+      <g transform="translate(45 51) rotate(-62) translate(0 -9.7) scale(1.05)">
+        <path d="M-1.62,2.6 Q0,5 1.62,2.6 L9,14.4 A17 17 0 0 1 -9,14.4 Z" stroke-width="2.4"/>
+        <path d="M0,9 h0.01" stroke-width="2.4"/>
+      </g>
+    </g>
+    <g transform="translate(63 63) rotate(45)" fill="#1C1B1F" stroke="none">
+      <path d="M-3.5,-13 H3.5 V7 L0,14 L-3.5,7 Z"/>
+    </g>
+  </g>
+  </g>
+</svg>

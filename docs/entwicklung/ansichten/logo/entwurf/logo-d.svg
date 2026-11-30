@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <title>Fructus logo D: matted photo, wedge as negative space, tip-up pencil</title>
+  <defs>
+    <mask id="neg" maskUnits="userSpaceOnUse" x="0" y="0" width="108" height="108">
+      <rect width="108" height="108" fill="#fff"/>
+      <g transform="translate(43.5 55.5) rotate(-28) translate(0 -9.7) scale(0.9)" fill="#000" stroke="#000" stroke-width="0.8" stroke-linejoin="round">
+        <path d="M-1.62,2.6 Q0,5 1.62,2.6 L7.4,11.9 A14 14 0 0 1 -7.4,11.9 Z"/>
+        <path d="M-8.2,13.1 L-9,14.4 A17 17 0 0 0 9,14.4 L8.2,13.1 A15.5 15.5 0 0 1 -8.2,13.1 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <g id="fit" transform="translate(54 54) scale(0.961) translate(-51.80 -55.00)">
+  <g fill="#1C1B1F" stroke="#1C1B1F" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="25" y="39" width="32" height="32" rx="3" fill="none" stroke-width="2.2"/>
+    <rect x="29" y="43" width="24" height="24" rx="1" stroke="none" mask="url(#neg)"/>
+    <g transform="translate(73 55) rotate(195)" stroke="none">
+      <path d="M-4.5,-14 H4.5 V6 H-4.5 Z"/>
+      <path d="M-4.5,9 H4.5 L0,17 Z"/>
+    </g>
+  </g>
+  </g>
+</svg>

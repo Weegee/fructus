@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <title>Fructus logo E: viewfinder corner brackets, organic wedge lying on its side, single-stroke pencil</title>
+  <g id="fit" transform="translate(54 54) scale(0.931) translate(-53.00 -54.00)">
+  <g fill="none" stroke="#1C1B1F" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M26,45 V40.5 Q26,38 28.5,38 H33 M51,38 H55.5 Q58,38 58,40.5 V45 M58,63 V67.5 Q58,70 55.5,70 H51 M33,70 H28.5 Q26,70 26,67.5 V63" stroke-width="3.2"/>
+    <g transform="translate(42 54) rotate(-75) translate(0 -9.7) scale(1)" fill="#1C1B1F" stroke="none">
+      <path d="M-1.62,2.6 Q-5.6,7.4 -9,14.4 A17 17 0 0 0 9,14.4 Q5.6,7.4 1.62,2.6 Q0,5 -1.62,2.6 Z M-1.7,8.4 m-0.9,0 a0.9,1.4 0 1 0 1.8,0 a0.9,1.4 0 1 0 -1.8,0 Z M1.7,8.4 m-0.9,0 a0.9,1.4 0 1 0 1.8,0 a0.9,1.4 0 1 0 -1.8,0 Z" fill-rule="evenodd"/>
+    </g>
+    <g transform="translate(73 54) rotate(24)">
+      <path d="M0,-13 V6" stroke-width="6.5"/>
+      <path d="M-3.2,10 L0,16 L3.2,10 Z" fill="#1C1B1F" stroke-width="1.5"/>
+    </g>
+  </g>
+  </g>
+</svg>

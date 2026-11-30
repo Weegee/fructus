@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <title>B2 construction guides</title>
+  <circle cx="54" cy="54" r="33" fill="none" stroke="#C0392B" stroke-width="0.35"/>
+  <circle cx="54" cy="54" r="31" fill="none" stroke="#C0392B" stroke-width="0.25" stroke-dasharray="1 1"/>
+  <line x1="54.00" y1="4.00" x2="54.00" y2="104.00" stroke="#2E86C1" stroke-width="0.3" />
+  <line x1="4.00" y1="54.00" x2="104.00" y2="54.00" stroke="#2E86C1" stroke-width="0.3" />
+  <rect x="34.77" y="37.04" width="30.00" height="30.00" fill="none" stroke="#27AE60" stroke-width="0.3"/>
+  <line x1="53.31" y1="37.04" x2="53.31" y2="67.04" stroke="#27AE60" stroke-width="0.3" stroke-dasharray="1 0.8"/>
+  <line x1="34.77" y1="55.58" x2="64.77" y2="55.58" stroke="#27AE60" stroke-width="0.3" stroke-dasharray="1 0.8"/>
+  <line x1="46.23" y1="37.04" x2="46.23" y2="67.04" stroke="#27AE60" stroke-width="0.3" stroke-dasharray="1 0.8"/>
+  <line x1="34.77" y1="48.50" x2="64.77" y2="48.50" stroke="#27AE60" stroke-width="0.3" stroke-dasharray="1 0.8"/>
+  <rect x="41.02" y="40.42" width="17.60" height="21.20" fill="none" stroke="#E67E22" stroke-width="0.3"/>
+  <line x1="43.27" y1="93.54" x2="91.27" y2="45.54" stroke="#8E44AD" stroke-width="0.3" />
+  <line x1="25.77" y1="28.04" x2="73.27" y2="75.54" stroke="#8E44AD" stroke-width="0.3" stroke-dasharray="1 0.8"/>
+  <circle cx="67.27" cy="69.54" r="0.9" fill="#8E44AD"/>
+  <rect x="29.70" y="32.00" width="52.20" height="45.70" fill="none" stroke="#555" stroke-width="0.25" stroke-dasharray="0.8 0.8"/>
+  <circle cx="52.18" cy="53.15" r="1.1" fill="none" stroke="#000" stroke-width="0.4"/>
+  <circle cx="55.80" cy="54.85" r="0.8" fill="#555"/>
+</svg>
