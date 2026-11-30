@@ -2,11 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Step 4: exposure in linear light, rgb * 2^ev.
 precision highp float;
+precision highp int;
 uniform highp sampler2D u_src;
 uniform float u_ev;
 out vec4 o_color;
 
+// Round to the nearest half float, ties to even, before the RGBA16F target stores the value.
+// GPUs convert to half floats in different ways (to nearest, or toward zero), so without this
+// the same shader gives results a few half-float steps apart on different drivers.
+vec4 roundToHalf(vec4 v) {
+    uvec4 u = floatBitsToUint(v);
+    vec4 normal = uintBitsToFloat((u + 0xfffu + ((u >> 13) & 1u)) & 0xffffe000u);
+    vec4 subnormal = roundEven(v * 16777216.0) / 16777216.0; // multiples of 2^-24
+    return mix(subnormal, normal, greaterThanEqual((u >> 23) & 0xffu, uvec4(113u)));
+}
+
 void main() {
     vec4 c = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0);
-    o_color = vec4(c.rgb * exp2(u_ev), c.a);
+    o_color = roundToHalf(vec4(c.rgb * exp2(u_ev), c.a));
 }
