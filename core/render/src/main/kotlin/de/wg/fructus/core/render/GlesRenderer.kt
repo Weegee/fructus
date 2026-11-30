@@ -3,6 +3,7 @@ package de.wg.fructus.core.render
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -108,14 +109,18 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     /**
      * Renders the preview: [source] scaled to [previewSize] and drawn in one pass, premultiplied for the
      * screen. The geometry is scaled with the picture ([Geometry.scaled]), so crop and angle show the
-     * same part as the export does.
+     * same part as the export does. The result is tagged with the colour space of [source].
      */
     fun renderPreview(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): Bitmap {
         val full = PixelSize(source.width, source.height)
         val target = previewSize(full, longEdge)
         val scaled = if (target == full) source else Bitmap.createScaledBitmap(source, target.width, target.height, true)
         val previewParams = params.copy(geometry = params.geometry.scaled(full, target))
-        return render(BitmapTileSource(scaled), previewParams, tile = maxOf(target.width, target.height), premultiplied = true).output
+        val output = render(BitmapTileSource(scaled), previewParams, tile = maxOf(target.width, target.height), premultiplied = true).output
+        // The shaders keep the source's encoding, so the preview is in the source's colour space too.
+        val space = source.colorSpace
+        if (space is ColorSpace.Rgb && !space.isSrgb) output.setColorSpace(space)
+        return output
     }
 
     private fun renderTile(source: TileSource, params: RenderParams, t: PixelRect, keepLinear: Boolean): Pair<ByteBuffer, FloatArray?> {

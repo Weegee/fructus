@@ -5,7 +5,6 @@ import android.app.Application
 import android.content.Intent
 import android.content.IntentSender
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.text.format.DateUtils
@@ -311,7 +310,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         withContext(gl) {
             try {
                 val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
-                r.renderPreview(source, params).also { it.tagLike(source) }.asImageBitmap()
+                r.renderPreview(source, params).asImageBitmap()
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
                 source.asImageBitmap()
@@ -623,11 +622,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         fun versionName(app: Application): String =
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
 
-        /** Gives [this] the colour space of [source]: the shaders keep the source's encoding. */
-        fun Bitmap.tagLike(source: Bitmap) {
-            val space = source.colorSpace
-            if (space is ColorSpace.Rgb && !space.isSrgb && colorSpace != space) setColorSpace(space)
-        }
         const val KEY_EDITOR = "editor_open"
         const val THUMB_EDGE = 192
 

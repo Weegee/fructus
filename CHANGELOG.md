@@ -10,6 +10,7 @@
 - "Done" opens a sheet: save as a copy in Pictures/Fructus, replace the original, share, or copy to the clipboard. Screenshots can be copied and moved to the trash in one step.
 - "Format and size" offers a smaller file, keeps or drops HDR and can remove the location.
 - New crop area: rotate by 90°, mirror, straighten up to 45° and crop with a frame, free or in a fixed aspect ratio (original, square, 4:3, 3:2, 16:9, 5:4, 7:5, portrait or landscape). HDR photos keep their HDR.
+- Edited photos with a wide colour profile (Display P3, as Pixel cameras take) keep their colours when saved; they no longer look oversaturated.
 
 ## 20261130.01 (2026-11-30)
 

@@ -4,6 +4,7 @@ package de.wg.fructus.core.render
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -131,6 +132,57 @@ class ExportDeviceTest {
             assertTrue(preview.isPremultiplied)
             val turned = renderer.renderPreview(source, RenderParams(geometry = Geometry(1, false, PixelRect(300, 400, 1500, 2000), -3.0)))
             assertEquals(PixelSize(768, 1024), PixelSize(turned.width, turned.height))
+        }
+    }
+
+    /** The stored RGBA bytes of an ARGB_8888 bitmap, not converted to any colour space. */
+    private fun stored(bitmap: Bitmap): ByteArray {
+        val buffer = java.nio.ByteBuffer.allocate(bitmap.byteCount)
+        bitmap.copyPixelsToBuffer(buffer)
+        return buffer.array()
+    }
+
+    private fun worstStep(a: ByteArray, b: ByteArray): Int = a.indices.maxOf { kotlin.math.abs((a[it].toInt() and 0xff) - (b[it].toInt() and 0xff)) }
+
+    @Test
+    fun displayP3SourceKeepsItsStoredValues() {
+        // T-COL-1: the shaders keep the encoding, so what goes in comes out, whatever the colour space.
+        val p3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+        val source = Bitmap.createBitmap(97, 61, Bitmap.Config.ARGB_8888, false, p3)
+        for (y in 0 until 61) for (x in 0 until 97) source.setPixel(x, y, Color.argb(255, x * 2, y * 4, (x + y) % 256))
+        GlesRenderer(assets).use { renderer ->
+            val out = renderer.render(BitmapTileSource(source), RenderParams()).output
+            assertTrue("deviation ${worstStep(stored(source), stored(out))}", worstStep(stored(source), stored(out)) <= 1)
+            val preview = renderer.renderPreview(source, RenderParams())
+            assertEquals(p3, preview.colorSpace)
+        }
+    }
+
+    @Test
+    fun otherConfigsAndPremultipliedAlphaReadTheSameValues() {
+        val p3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+        val plain = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888, true, p3)
+        for (y in 0 until 24) for (x in 0 until 32) plain.setPixel(x, y, Color.argb(255, 40 + x * 5, 200 - y * 6, 90))
+        val half = plain.copy(Bitmap.Config.RGBA_F16, false)
+        val region = PixelRect(5, 4, 20, 10)
+        val expected = BitmapTileSource(plain).readRgba8(region)
+        val fromF16 = BitmapTileSource(half).readRgba8(region)
+        for (i in 0 until 20 * 10 * 4) {
+            assertTrue("F16 byte $i", kotlin.math.abs((expected.get(i).toInt() and 0xff) - (fromF16.get(i).toInt() and 0xff)) <= 1)
+        }
+        // Premultiplied alpha comes back unpremultiplied, as Bitmap.getPixels gave it.
+        val translucent = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888, true).apply { eraseColor(Color.argb(128, 200, 100, 50)) }
+        assertTrue(translucent.isPremultiplied)
+        val rgba = BitmapTileSource(translucent).readRgba8(PixelRect(0, 0, 8, 8))
+        val wanted = intArrayOf(200, 100, 50, 128)
+        for (c in 0..3) assertTrue("channel $c: ${rgba.get(c).toInt() and 0xff}", kotlin.math.abs((rgba.get(c).toInt() and 0xff) - wanted[c]) <= 2)
+        // Unpremultiplied alpha in Display P3 is read as stored, region by region.
+        val loose = Bitmap.createBitmap(16, 12, Bitmap.Config.ARGB_8888, true, p3).apply { isPremultiplied = false }
+        for (y in 0 until 12) for (x in 0 until 16) loose.setPixel(x, y, Color.argb(100 + x, 30 + x * 9, 200 - y * 9, 60))
+        val all = stored(loose)
+        val part = BitmapTileSource(loose).readRgba8(PixelRect(3, 2, 8, 6))
+        for (row in 0 until 6) for (col in 0 until 32) {
+            assertEquals("row $row byte $col", all[((2 + row) * 16 + 3) * 4 + col], part.get(row * 32 + col))
         }
     }
 }
