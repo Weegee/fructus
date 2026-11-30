@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y shellcheck libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
-            python3-opengl python3-numpy python3-pil
+            python3-opengl python3-numpy python3-pil python3-matplotlib
       - name: Build
         run: make build
       - name: Test
