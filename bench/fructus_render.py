@@ -203,14 +203,13 @@ class Renderer:
             src = self._texture(sw, sh, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, region)
         else:
             src = self._texture(sw, sh, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT, region.astype(np.float32))
-        offset, axis_x, axis_y = geo.affine(width, height)
+        _, axis_x, axis_y = geo.affine(width, height)
         mapped = geo.source_texel(width, height, tx, ty)
         uniforms = {
             "u_transfer": params.transfer, "u_ev": float(params.exposure_ev), "u_contrast": float(params.contrast),
             "u_luma": LUMA_SRGB, "u_offset": (mapped[0] - sx0, mapped[1] - sy0), "u_axisX": axis_x, "u_axisY": axis_y,
             "u_origin": (tx, ty), "u_ditherAmount": float(params.dither),
         }
-        del offset
         made = [src]
         current, cw, ch = src, sw, sh
         linear = None
