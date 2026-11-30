@@ -11,7 +11,7 @@ APK := app/build/outputs/apk/debug/app-debug.apk
 
 help:
 	@echo "make build   build the debug APKs"
-	@echo "make test    run the unit tests and the manifest check"
+	@echo "make test    run the unit tests, the manifest check and the shader references"
 	@echo "make lint    run Android lint and shellcheck"
 	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test and lint"
@@ -26,6 +26,7 @@ test: build
 	$(GRADLE) :core:edit:test testDebugUnitTest
 	tools/check-manifest.sh $(APK)
 	python3 -I -m unittest discover -s tools/tests -t tools
+	python3 -m unittest discover -s bench/tests -t bench
 
 lint:
 	$(GRADLE) lintDebug

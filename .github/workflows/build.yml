@@ -26,11 +26,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Install Android SDK packages
         run: tools/setup-android-sdk.sh --accept-licenses
-      - name: Install shellcheck
-        run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+      - name: Install shellcheck, Mesa and Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
+            python3-opengl python3-numpy python3-pil
       - name: Build
         run: make build
       - name: Test
         run: make test
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
       - name: Lint
         run: make lint
