@@ -5,7 +5,9 @@ import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.ColorSpace
+import android.graphics.Gainmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.MediaStore
@@ -16,12 +18,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import de.wg.fructus.MainActivity
 import de.wg.fructus.core.codec.Codec
 import de.wg.fructus.core.codec.ExportQuality
+import de.wg.fructus.core.edit.Crop
+import de.wg.fructus.core.edit.EditState
+import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.io.ExportNames
 import de.wg.fructus.core.io.ReplaceResult
 import de.wg.fructus.core.io.SafeReplace
 import de.wg.fructus.core.render.BitmapTileSource
+import de.wg.fructus.core.render.Geometry
 import de.wg.fructus.core.render.GlesRenderer
+import de.wg.fructus.core.render.PixelRect
+import de.wg.fructus.core.render.PixelSize
 import de.wg.fructus.core.render.RenderParams
+import de.wg.fructus.toRenderParams
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -118,6 +127,51 @@ class TargetsDeviceTest {
         val optimal = export(source, RenderParams()).bytes
         val smaller = export(source, RenderParams(), ExportOptions(quality = ExportQuality.Smaller(50))).bytes
         assertTrue("$smaller < $optimal", smaller < optimal)
+    }
+
+    @Test
+    fun editedCropAndAngleExportExactlyTheCropPixels() { // T-RES-1, from the edit state to the file
+        val source = jpeg(4000, 3000)
+        for (crop in listOf(
+            Crop(quarterTurns = 1, mirror = true, centerX = 50_000, centerY = -30_000, width = 400_000, height = 600_000),
+            Crop(quarterTurns = 3, angleTenths = -42, width = 500_000, height = 500_000),
+        )) {
+            val state = EditState().withCrop(crop)
+            val out = runBlocking {
+                GlesRenderer(context.assets).use { renderer ->
+                    Exporter(dir, "Fructus device test").export(source, "PXL_test.jpg", { size -> state.toRenderParams(size) }, ExportOptions()) { bitmap, p ->
+                        renderer.render(BitmapTileSource(bitmap), p).output
+                    }
+                }
+            }
+            val expected = crop.pixels(crop.upright(ImageSize(4000, 3000)))
+            val info = ImageDecoder.decodeBitmap(ImageDecoder.createSource(out.file))
+            assertEquals(expected.width, info.width)
+            assertEquals(expected.height, info.height)
+        }
+    }
+
+    @Test
+    fun straightenedCropKeepsAndSizesTheGainmap() { // T-HDR-1
+        val image = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+        image.setPixels(IntArray(1200 * 900) { i -> Color.rgb(i % 1200 * 255 / 1200, i / 1200 * 255 / 900, 128) }, 0, 1200, 0, 0, 1200, 900)
+        val contents = Bitmap.createBitmap(300, 225, Bitmap.Config.ALPHA_8)
+        contents.setPixels(IntArray(300 * 225) { i -> Color.argb(i % 300 * 255 / 300, 0, 0, 0) }, 0, 300, 0, 0, 300, 225)
+        image.gainmap = Gainmap(contents).apply {
+            setRatioMax(4f, 4f, 4f)
+            setDisplayRatioForFullHdr(4f)
+        }
+        val source = File(dir, "hdr-source.jpg").apply { outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 95, it)) } }
+        val geometry = Geometry(0, false, PixelRect(100, 50, 800, 600), 4.0)
+        val out = export(source, RenderParams(geometry = geometry))
+        assertTrue(out.canKeepHdr)
+        assertTrue(out.hasGainmap)
+        val back = ImageDecoder.decodeBitmap(ImageDecoder.createSource(out.file)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+        assertEquals(800, back.width)
+        assertEquals(600, back.height)
+        // Quarter resolution: 100..900 / 4 = 25..225 and 50..650 / 4 = 12.5..162.5, widened to 25..225 and 12..163.
+        val gainmap = back.gainmap!!.gainmapContents
+        assertEquals(PixelSize(200, 151), PixelSize(gainmap.width, gainmap.height))
     }
 
     @Test

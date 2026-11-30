@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package de.wg.fructus
+
+import de.wg.fructus.core.edit.Crop
+import de.wg.fructus.core.edit.EditState
+import de.wg.fructus.core.edit.ImageSize
+import de.wg.fructus.core.render.PixelRect
+import de.wg.fructus.core.render.PixelSize
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RenderMappingTest {
+    private val sizes = listOf(ImageSize(4000, 3000), ImageSize(8160, 6120)) // 12 and 50 MP
+
+    @Test
+    fun anUntouchedEditKeepsTheExactPath() {
+        for (s in sizes) {
+            val g = EditState().toRenderParams(s).geometry
+            assertNull(g.crop)
+            assertEquals(0.0, g.angle, 0.0)
+            assertEquals(0, g.quarterTurns)
+        }
+    }
+
+    @Test
+    fun theExportHasThePixelSizeOfTheCrop() { // T-RES-1
+        for (s in sizes) for (turns in 0..3) {
+            val crop = Crop(quarterTurns = turns, mirror = turns % 2 == 0, angleTenths = if (turns == 3) -35 else 0,
+                centerX = 20_000, centerY = -10_000, width = 600_000, height = 450_000)
+            val params = EditState().withCrop(crop).toRenderParams(s)
+            val expected = crop.pixels(crop.upright(s))
+            assertEquals(PixelSize(expected.width, expected.height), params.geometry.outputSize(PixelSize(s.width, s.height)))
+            assertEquals(PixelRect(expected.left, expected.top, expected.width, expected.height), params.geometry.crop)
+            assertEquals(crop.angleDegrees, params.geometry.angle, 0.0)
+            assertEquals(turns, params.geometry.quarterTurns)
+        }
+    }
+
+    @Test
+    fun aTurnWithoutCropKeepsTheUprightSize() {
+        val params = EditState().withCrop(Crop(quarterTurns = 1)).toRenderParams(ImageSize(4000, 3000))
+        assertNull(params.geometry.crop)
+        assertEquals(PixelSize(3000, 4000), params.geometry.outputSize(PixelSize(4000, 3000)))
+    }
+
+    @Test
+    fun theCropViewGetsOnlyTurnsAndMirror() {
+        val crop = Crop(quarterTurns = 2, mirror = true, angleTenths = 120, centerX = 10_000, width = 500_000, height = 500_000)
+        val g = EditState().withCrop(crop).toRenderParams(ImageSize(4000, 3000), angleAndCrop = false).geometry
+        assertEquals(2, g.quarterTurns)
+        assertEquals(true, g.mirror)
+        assertNull(g.crop)
+        assertEquals(0.0, g.angle, 0.0)
+    }
+}

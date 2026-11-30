@@ -27,6 +27,7 @@ import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.edit.History
+import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SourceRef
 import de.wg.fructus.core.io.ReplaceResult
 import de.wg.fructus.core.io.SafeReplace
@@ -140,7 +141,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             snapshotFlow { controller.live to originalBitmap }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { (state, source) -> if (source != null) preview = render(source, state.toRenderParams()) }
+                .collect { (state, source) -> if (source != null) preview = render(source, state.toRenderParams(ImageSize(source.width, source.height))) }
         }
     }
 
@@ -357,7 +358,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val d = draft ?: return
         val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER) else ExportQuality.Optimal
         val opts = options.copy(quality = other)
-        val params = controller.live.toRenderParams()
+        val live = controller.live
+        val params = { size: ImageSize -> live.toRenderParams(size) }
         otherJob?.cancel()
         val job = viewModelScope.async(io) { runExport(d, params, opts, "other") }
         otherJob = job
@@ -565,7 +567,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private fun startExport() {
         val d = draft ?: return
-        val params = controller.live.toRenderParams()
+        val live = controller.live
+        val params = { size: ImageSize -> live.toRenderParams(size) }
         val key = Triple(d.session, controller.live, options)
         if (exportKey == key && exportJob?.isCancelled == false) {
             exportJob?.let { job -> if (job.isCompleted) viewModelScope.launch { showExport(job.await()) } }
@@ -579,7 +582,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         viewModelScope.launch { showExport(job.await()) }
     }
 
-    private suspend fun runExport(d: Draft, params: RenderParams, opts: ExportOptions, name: String): ExportedFile? = try {
+    private suspend fun runExport(d: Draft, params: (ImageSize) -> RenderParams, opts: ExportOptions, name: String): ExportedFile? = try {
         exporter.export(store.sourceFile, d.sourceName, params, opts, name) { bitmap, p ->
             withContext(gl) {
                 val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }

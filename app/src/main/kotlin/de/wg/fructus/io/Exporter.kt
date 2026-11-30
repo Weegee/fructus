@@ -9,6 +9,7 @@ import de.wg.fructus.core.codec.Codec
 import de.wg.fructus.core.codec.DecodedImage
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
+import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.io.ExportNames
 import de.wg.fructus.core.render.GainmapCarry
 import de.wg.fructus.core.render.PixelSize
@@ -48,13 +49,14 @@ data class ExportedFile(
  */
 class Exporter(private val cacheDir: File, private val software: String) {
     /**
-     * [render] runs [RenderParams] on the GL thread and returns the full-size output. Throws
+     * [paramsFor] gives the render parameters for the decoded source size: the crop is whole pixels of it.
+     * [render] runs them on the GL thread and returns the full-size output. Throws
      * [IOException] for anything that is not the person's fault to fix in the editor.
      */
     suspend fun export(
         sourceFile: File,
         sourceName: String,
-        params: RenderParams,
+        paramsFor: (ImageSize) -> RenderParams,
         options: ExportOptions,
         /** Base name of the file in the cache; a second export (size of the other choice) uses its own. */
         fileName: String = "export",
@@ -66,6 +68,7 @@ class Exporter(private val cacheDir: File, private val software: String) {
         } catch (e: Exception) {
             throw IOException("cannot decode the session copy", e)
         }
+        val params = paramsFor(ImageSize(decoded.width, decoded.height))
         val space = decoded.bitmap.colorSpace
         val output = try {
             render(decoded.bitmap, params)
@@ -95,6 +98,16 @@ class Exporter(private val cacheDir: File, private val software: String) {
             output.recycle()
         }
     }
+
+    /** [export] for parameters that do not depend on the source size. */
+    suspend fun export(
+        sourceFile: File,
+        sourceName: String,
+        params: RenderParams,
+        options: ExportOptions,
+        fileName: String = "export",
+        render: suspend (Bitmap, RenderParams) -> Bitmap,
+    ): ExportedFile = export(sourceFile, sourceName, { params }, options, fileName, render)
 
     companion object {
         /** The check of safe replace: the export decodes. */
