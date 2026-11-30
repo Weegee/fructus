@@ -124,9 +124,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private var originalBitmap: Bitmap? = null
 
+    /** Counts calls to [open]; a draft loaded before the latest one is stale. */
+    private var opens = 0
+
     init {
         viewModelScope.launch {
             val found = withContext(io) { store.load() }
+            // An image arrived (cold start from a share or edit intent) while the old draft was
+            // loading: that load is stale, and its draft is gone or about to be replaced.
+            if (opens > 0) return@launch
             draft = found
             if (found != null && saved.get<Boolean>(KEY_EDITOR) == true) openDraft() else refreshCard()
         }
@@ -143,8 +149,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      * [write] and [persistable] are the grants that came with it (PLAN 8.2).
      */
     fun open(uri: Uri, via: Via = Via.PICKER, write: Boolean = false, persistable: Boolean = false) {
+        opens++
         // Drop the old session first, so nothing edited meanwhile lands in the new draft.
-        val previous = draft?.source
+        var previous = draft?.source
         draft = null
         closeExport()
         forgetExport()
@@ -158,17 +165,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         originalBitmap = null
         viewModelScope.launch {
             val app = getApplication<Application>()
-            var imported = false
             val result = withContext(io) {
                 try {
+                    // On a cold start the draft may not be loaded yet; its grant still needs releasing.
+                    if (previous == null) previous = store.load()?.source
                     val persisted = persistable && via == Via.DOCUMENT && SourceAccess.persist(app, uri, write)
                     val info = SourceAccess.describe(app, uri, persisted)
                     val d = Draft(info.displayName, info.mimeType, System.currentTimeMillis(), source = info.ref,
                         session = UUID.randomUUID().toString())
                     val input = app.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
-                    imported = true // importSource replaces the old session from its first step on
-                    input.use { store.importSource(it, d) }
-                    d to decode(store.sourceFile, PREVIEW_LONG_EDGE)
+                    // The test decode runs on the staged copy: an unsupported file keeps the old draft.
+                    d to input.use { store.importSource(it, d) { file -> decode(file, PREVIEW_LONG_EDGE) } }
                 } catch (e: IOException) {
                     Log.w(TAG, "cannot open $uri", e)
                     if (e is FileNotFoundException) R.string.error_read
@@ -184,12 +191,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 controller.replace(History())
                 showSource(result.second as Bitmap)
             } else {
-                // Failed before the copy began: the old draft is intact, offer it again.
-                // Failed during or after the copy: remove what is left of the new session.
-                draft = withContext(io) {
-                    if (imported) store.clear()
-                    store.load() ?: null.also { store.clear() }
-                }
+                // The session is replaced only after a successful test decode, so the old draft
+                // is intact: offer it again.
+                draft = withContext(io) { store.load() ?: null.also { store.clear() } }
                 fail(result as Int)
             }
         }

@@ -110,4 +110,31 @@ class DraftTest {
         assertFalse(store.sourceFile.exists())
         assertNull(store.load())
     }
+
+    @Test
+    fun failedVerifyKeepsTheOldSession() {
+        val dir = tmp.newFolder("session")
+        val store = DraftStore(dir)
+        val old = Draft("a.jpg", "image/jpeg", 1L, session = "one")
+        store.importSource(ByteArrayInputStream(byteArrayOf(1)), old)
+        val thrown = runCatching {
+            store.importSource(ByteArrayInputStream(byteArrayOf(2)), Draft("b.heic", "image/heic", 2L)) { file ->
+                assertEquals(listOf<Byte>(2), file.readBytes().toList())
+                throw java.io.IOException("unsupported")
+            }
+        }.exceptionOrNull()
+        assertTrue(thrown is java.io.IOException)
+        assertEquals(old, store.load())
+        assertEquals(listOf<Byte>(1), store.sourceFile.readBytes().toList())
+        assertEquals(listOf("draft.json", "source"), dir.list().orEmpty().sorted())
+    }
+
+    @Test
+    fun verifyResultComesBackAfterTheSwap() {
+        val store = DraftStore(tmp.newFolder("session"))
+        val d = Draft("b.png", "image/png", 2L)
+        val size = store.importSource(ByteArrayInputStream(byteArrayOf(7, 8)), d) { it.length() }
+        assertEquals(2L, size)
+        assertEquals(d, store.load())
+    }
 }

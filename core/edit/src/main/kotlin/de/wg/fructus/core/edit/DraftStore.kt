@@ -14,16 +14,31 @@ class DraftStore(private val dir: File) {
     val sourceFile: File get() = File(dir, "source")
     private val draftFile: File get() = File(dir, "draft.json")
 
-    /** Replaces the session with a copy of [input]; the old draft is gone afterwards. */
+    /**
+     * Copies [input] next to the session and hands the copy to [verify] (for example a test
+     * decode); only when both succeed does the copy replace the session, so a broken or
+     * unsupported file leaves the old draft intact. Returns what [verify] returned.
+     */
     @Throws(IOException::class)
-    fun importSource(input: InputStream, draft: Draft): Unit = synchronized(LOCK) {
-        clear()
+    fun <T> importSource(input: InputStream, draft: Draft, verify: (File) -> T): T = synchronized(LOCK) {
         dir.mkdirs()
         val tmp = File(dir, "source.part")
-        tmp.outputStream().use { input.copyTo(it) }
-        if (!tmp.renameTo(sourceFile)) throw IOException("cannot move $tmp to $sourceFile")
-        write(draft)
+        try {
+            tmp.outputStream().use { input.copyTo(it) }
+            val result = verify(tmp)
+            // Drop the old draft first: a kill before write() leaves no draft, never a mismatched pair.
+            draftFile.delete()
+            if (!tmp.renameTo(sourceFile)) throw IOException("cannot move $tmp to $sourceFile")
+            write(draft)
+            result
+        } finally {
+            tmp.delete()
+        }
     }
+
+    /** Replaces the session with a copy of [input] without checking it. */
+    @Throws(IOException::class)
+    fun importSource(input: InputStream, draft: Draft): Unit = importSource(input, draft) { }
 
     /**
      * Writes [draft] atomically, so a kill mid-write leaves the previous draft intact. Returns

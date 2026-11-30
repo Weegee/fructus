@@ -2,6 +2,7 @@
 package de.wg.fructus
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
@@ -15,7 +16,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -53,9 +56,9 @@ class EditorViewModelTest {
         assertNotNull(store.load())
     }
 
-    /** A copy that breaks off leaves no draft and no part of the new source behind. */
+    /** A copy that breaks off keeps the old draft and leaves no part of the new source behind. */
     @Test
-    fun brokenCopyLeavesNothingBehind() {
+    fun brokenCopyKeepsTheOldDraft() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dir = File(app.filesDir, "session")
         DraftStore(dir).importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("old.jpg", "image/jpeg", 1L))
@@ -68,11 +71,42 @@ class EditorViewModelTest {
         })
         model.open(uri)
         waitFor("error message") { model.message != null }
-        waitFor("no draft card") { model.draftCard == null }
+        waitFor("draft card again") { model.draftCard != null }
 
         assertEquals(Screen.START, model.screen)
-        assertNull(DraftStore(dir).load())
-        assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
+        assertEquals("old.jpg", DraftStore(dir).load()?.sourceName)
+        assertEquals("old.jpg", model.draftCard?.name)
+        assertEquals(listOf("draft.json", "source"), dir.list().orEmpty().sorted())
+    }
+
+    /**
+     * An image that arrives on a cold start while the old draft is still loading wins: the stale
+     * load neither reopens the old draft nor overrides the error of the new image.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun coldStartOpenBeatsTheStaleDraftLoad() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = DraftStore(File(app.filesDir, "session"))
+        // A decodable old image: if the stale load reopened it, the editor would show it.
+        val png = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        store.importSource(ByteArrayInputStream(png), Draft("old.png", "image/png", 1L))
+        val uri = Uri.parse("content://de.wg.fructus.test/new.jpg")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { throw SecurityException("grant revoked") }
+
+        // The editor was open when the process died, and the activity opens the intent at once.
+        val model = EditorViewModel(app, SavedStateHandle(mapOf("editor_open" to true)))
+        model.open(uri)
+        waitFor("error message") { model.message != null }
+        waitFor("draft card") { model.draftCard != null }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+
+        assertEquals(Screen.START, model.screen)
+        assertEquals(R.string.error_read, model.message)
+        assertEquals("old.png", model.draftCard?.name)
+        assertNull("the stale load reopened the old draft", model.original)
     }
 
     /** A second window that opens another image ends this window's session instead of mixing them. */
