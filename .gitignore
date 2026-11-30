@@ -5,6 +5,7 @@ build/
 .cxx/
 local.properties
 captures/
+__pycache__/
 *.apk
 *.aab
 # IDE

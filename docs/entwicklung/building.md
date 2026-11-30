@@ -41,6 +41,19 @@ when they are not set; the system's default Java stays as it is.
 `.github/workflows/build.yml` runs `make build`, `make test` and `make lint` on every push to
 `master` and every pull request. It installs the SDK packages with the same setup script.
 
+## Device probe
+
+The probe measures on the phone what the plan could not check by adb. It needs the phone
+connected by adb, unlocked, with USB debugging allowed.
+
+```sh
+make probe
+tools/probe.sh report
+```
+
+The result is in `docs/entwicklung/device-probe.md`. The probe never copies photos to the
+computer; result lines hold no file names or URIs.
+
 ## Modules
 
 | Module | Holds |

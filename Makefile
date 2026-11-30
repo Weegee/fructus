@@ -6,7 +6,7 @@ export JAVA_HOME ANDROID_HOME
 GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 
-.PHONY: help build test lint lint-workflows check clean
+.PHONY: help build test lint lint-workflows check probe clean
 .NOTPARALLEL:
 
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "make lint    run Android lint and shellcheck"
 	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test and lint"
+	@echo "make probe   run the device probe on the connected phone"
 
 build:
 	$(GRADLE) assembleDebug
@@ -22,6 +23,7 @@ build:
 test: build
 	$(GRADLE) :core:edit:test testDebugUnitTest
 	tools/check-manifest.sh $(APK)
+	python3 -I -m unittest discover -s tools/tests -t tools
 
 lint:
 	$(GRADLE) lintDebug
@@ -31,6 +33,9 @@ lint-workflows:
 	actionlint
 
 check: build test lint lint-workflows
+
+probe:
+	tools/probe.sh run
 
 clean:
 	$(GRADLE) clean

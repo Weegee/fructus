@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for tools/probe_report.py."""
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import probe_report  # noqa: E402
+
+
+def line(point, outcome, time, detail=None, note=None):
+    return json.dumps({"point": point, "outcome": outcome, "time": time, "detail": detail or {}, "note": note})
+
+
+class ProbeReportTest(unittest.TestCase):
+    def run_main(self, argv):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return probe_report.main(argv)
+
+    def test_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text("\n".join([
+                line("P00", "VERIFIED", "2026-11-30T10:00:00+01:00",
+                     {"version": "fructus-native 1", "model": "Pixel 8 Pro", "sdk": 37, "build_id": "TEST.1"}),
+                line("P06", "REFUTED", "2026-11-30T10:01:00+01:00", {"fbo_complete": False}),
+                line("P03", "BLOCKED", "2026-11-30T10:02:00+01:00", note="no camera image on the phone"),
+                line("P09-received", "VERIFIED", "2026-11-30T10:03:00+01:00"),
+                "",
+                line("P09-recheck", "VERIFIED", "2026-11-30T10:04:00+01:00", {"bytes": 16}),
+            ]) + "\n")
+            out = Path(tmp, "report.md")
+            evidence = Path(tmp, "evidence.jsonl")
+            code = self.run_main([str(results), "--out", str(out), "--evidence", str(evidence)])
+            self.assertEqual(code, 0)
+            text = out.read_text()
+            rows = {r.split("|")[1].strip(): r for r in text.splitlines() if r.startswith("| ") and "---" not in r}
+            self.assertIn("REFUTED", rows["10.4-2"])
+            self.assertIn("UNVERIFIED (BLOCKED:", rows["M1-GAINMAP"])
+            self.assertIn("| VERIFIED |", rows["10.4-5"])
+            self.assertIn("SKIP: measured in M3b", rows["10.4-12"])
+            self.assertIn("Result: 2 of 22 points verified, 1 refuted, 19 open.", text)
+            self.assertIn("Measured on Pixel 8 Pro, API 37, build TEST.1, 2026-11-30.", text)
+            self.assertEqual(len(rows) - 1, 22)
+            self.assertEqual(len(evidence.read_text().splitlines()), 5)
+
+    def test_broken_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text(line("P00", "VERIFIED", "2026-11-30T10:00:00+01:00") + "\n{broken\n")
+            code = self.run_main([str(results), "--out", str(Path(tmp, "r.md")), "--evidence", str(Path(tmp, "e.jsonl"))])
+            self.assertEqual(code, 1)
+
+    def test_missing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = self.run_main([str(Path(tmp, "none.jsonl")), "--out", str(Path(tmp, "r.md")),
+                                  "--evidence", str(Path(tmp, "e.jsonl"))])
+            self.assertEqual(code, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
