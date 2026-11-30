@@ -225,7 +225,7 @@ Real photos check that the synthetic results carry over. Your photos stay on you
 ## For Claude: how the set is built
 
 - **Rebuild:** `python3 -I bench/messreihe/testbilder.py OUTDIR`. The PC keeps `manifest.json` in the folder `fructus-messreihe` under Pictures (Bilder); the zip holds only the images in `bilder/` and this guide as `ANLEITUNG.md`. `base/` (unlabelled copies of the two layouts as PNG and JPEG) stays on the PC.
-- **Unpack results:** `messreihe-ergebnis.zip` goes to `export/` in that folder; the reader matches results to originals by the ID code, not by file name. Own photos stay in `photos/` there, outside the repository.
+- **Unpack results:** `messreihe-ergebnis.zip` goes to `export/` in that folder; `bench/messreihe/auswertung.py measure` matches results to originals by the ID code, not by file name, and `fit` writes the curves (see `messreihe-ergebnis.md`). Own photos stay in `photos/` there, outside the repository.
 - **One image per value.** The `master` image holds a 21-step wedge, a 64-step wedge, smooth ramps, a 24-patch colour chart, saturated patches, a HaldCLUT level 8, edge and halo targets, a dark and a bright region, noise patches and contrast steps. No second image per value is needed.
 - **Global sliders** (Exposure, Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint) read the HaldCLUT, wedge and chart. If the HaldCLUT grey diagonal and the wedge disagree, the slider reacts to image content.
 - **Local sliders** (Brilliance, Highlights, Shadows, Definition, Sharpness, Noise Reduction) read the edge targets, regions and noise patches. Vignette reads the flat background.

@@ -1,6 +1,6 @@
 # Device probe results
 
-Result: 17 of 22 points verified, 1 refuted, 4 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-11-30.
+Result: 18 of 22 points verified, 1 refuted, 3 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-11-30.
 
 | Point | Claim | Result | Evidence |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@ Result: 17 of 22 points verified, 1 refuted, 4 open. Measured on Pixel 8 Pro, AP
 | 10.4-7 | Which apps accept an image from the clipboard | VERIFIED (per app: see Acceptance test) |  |
 | 10.4-8 | Photo picker and SAF work with Storage Scopes | VERIFIED | action=android.intent.action.VIEW intent_type=null flags_hex=0x0 authority=media uri_kind=picker resolver_type=image/... |
 | 10.4-9 | jpegli builds with the NDK; encode times on ARM | UNVERIFIED (SKIP: measured in M4) |  |
-| 10.4-10 | Curves, order and working space of the iOS sliders | UNVERIFIED (SKIP: measured in M3) |  |
+| 10.4-10 | Curves, order and working space of the iOS sliders | VERIFIED (measured in M3: see messreihe-ergebnis.md) |  |
 | 10.4-11 | The same GLSL files give the same images on Mesa and Mali | VERIFIED | renderer=Mali-G715 renders=12 worst_output8=1 worst_linear_f16_ulp=1 |
 | 10.4-12 | Legal assessment of the binary analysis | UNVERIFIED (SKIP: measured in M3b) |  |
 
@@ -72,7 +72,6 @@ Pasting the clipboard image (T-CLIP-2), with HeliBoard:
 
 - 10.4-1b: SKIP: measured in M4b
 - 10.4-9: SKIP: measured in M4
-- 10.4-10: SKIP: measured in M3
 - 10.4-12: SKIP: measured in M3b
 
 ## Repeat
