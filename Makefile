@@ -6,7 +6,7 @@ export JAVA_HOME ANDROID_HOME
 GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 
-.PHONY: help build test lint lint-workflows check probe test-device bench clean
+.PHONY: help build test lint lint-workflows check probe probe-render test-device bench clean
 .NOTPARALLEL:
 
 help:
@@ -18,6 +18,7 @@ help:
 	@echo "make probe   run the device probe on the connected phone"
 	@echo "make test-device  run the codec device tests on the connected phone"
 	@echo "make bench   run the encoder benchmark on this machine"
+	@echo "make probe-render  compare the phone's GPU with the Mesa references"
 
 build:
 	$(GRADLE) assembleDebug
@@ -46,6 +47,13 @@ test-device:
 bench: build
 	JOBS=$(JOBS) bench/build-tools.sh
 	python3 -I bench/encoder_bench.py bench/encoder.toml --jobs $(JOBS)
+
+probe-render:
+	-$(GRADLE) :core:render:connectedDebugAndroidTest
+	mkdir -p build/probe
+	$(ANDROID_HOME)/platform-tools/adb logcat -d -v raw -s FructusProbe:I | grep '^{' | tail -n 1 > build/probe/render.jsonl
+	python3 -I tools/probe_report.py docs/entwicklung/device-probe-evidence.jsonl build/probe/render.jsonl \
+	  --out docs/entwicklung/device-probe.md --evidence docs/entwicklung/device-probe-evidence.jsonl
 
 clean:
 	$(GRADLE) clean

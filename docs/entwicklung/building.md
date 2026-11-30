@@ -4,11 +4,11 @@ This page shows how to set up a Linux machine, build the APKs and run the gates.
 
 ## Set up
 
-1. Install JDK 17 and actionlint (Arch and CachyOS; on other systems take JDK 17 from the
-   distribution):
+1. Install JDK 17, actionlint, and Mesa with Python packages for the shader tests (Arch and
+   CachyOS; on other systems take the same packages from the distribution):
 
    ```sh
-   sudo pacman -S --needed jdk17-openjdk actionlint
+   sudo pacman -S --needed jdk17-openjdk actionlint mesa python-opengl python-numpy python-pillow
    ```
 
 2. Install the Android SDK packages into `~/Android/Sdk`, without root:
@@ -31,7 +31,7 @@ when they are not set; the system's default Java stays as it is.
 | Command | What it checks |
 | --- | --- |
 | `make build` | debug APKs of all apps |
-| `make test` | JVM unit tests of all modules; manifest check: no network or storage permission |
+| `make test` | JVM unit tests of all modules; manifest check: no network or storage permission; shaders against the reference images on Mesa |
 | `make lint` | Android lint, shellcheck |
 | `make lint-workflows` | GitHub Actions workflow (actionlint) |
 | `make check` | all of the above |
@@ -92,7 +92,7 @@ go to `bench/out/`. The decision is recorded in `docs/entwicklung/entscheidungen
 | --- | --- |
 | `app` | screens, activities, intent filters |
 | `core/edit` | edit state, undo, drafts; plain Kotlin |
-| `core/render` | GLES pipeline, shaders |
+| `core/render` | GLES pipeline, shaders ([rendering.md](rendering.md)) |
 | `core/codec` | decode, encode, metadata; JNI to `native/` |
 | `core/io` | URIs, grants, MediaStore, SAF, clipboard |
 | `native` | CMake build of bundled codecs |
@@ -106,3 +106,4 @@ Modules without code yet are placeholders until the milestones that fill them.
 | `JDK 17 not found` | `sudo pacman -S jdk17-openjdk` |
 | Gradle cannot find the SDK | `tools/setup-android-sdk.sh --accept-licenses` or set `ANDROID_HOME` |
 | `check-manifest.sh` reports a permission | remove the permission or the dependency that adds it |
+| `EGL could not open the Mesa surfaceless display` | install Mesa with EGL (`mesa`, on Debian and Ubuntu `libegl-mesa0`) |

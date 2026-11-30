@@ -11,14 +11,15 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
+import java.time.OffsetDateTime
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 
 /**
  * 10.4-11: renders the reference images of bench/referenz with the device driver and compares
- * them with the results of Mesa. Each result is one JSON line in logcat (tag FructusRender) and
- * in files/render-compare.jsonl of the test app.
+ * them with the results of Mesa. Each result is one JSON line in logcat (tag FructusRender); the
+ * summary line for tools/probe_report.py (point P16) has the tag FructusProbe, because the test
+ * app is uninstalled after the run (`make probe-render` fetches it).
  */
 @RunWith(AndroidJUnit4::class)
 class ReferenceDeviceTest {
@@ -30,9 +31,13 @@ class ReferenceDeviceTest {
         val cases = JSONObject(assets.open("cases.json").use { it.readBytes().decodeToString() })
         val maxOutput = cases.getJSONObject("tolerance").getInt("output8")
         val maxUlp = cases.getJSONObject("tolerance").getInt("linearF16Ulp")
-        val report = File(context.filesDir, "render-compare.jsonl").apply { writeText("") }
         val failures = mutableListOf<String>()
+        var worstOutput = 0
+        var worstUlp = 0
+        var renders = 0
+        var rendererName = "unknown"
         GlesRenderer(assets).use { renderer ->
+            rendererName = renderer.rendererName
             val images = cases.getJSONArray("images")
             val list = cases.getJSONArray("cases")
             for (i in 0 until images.length()) {
@@ -51,11 +56,21 @@ class ReferenceDeviceTest {
                         .put("renderer", renderer.rendererName).put("output8", output8)
                         .put("linearF16Ulp", ulp).put("ok", ok).toString()
                     Log.i("FructusRender", line)
-                    report.appendText(line + "\n")
                     if (!ok) failures += line
+                    worstOutput = maxOf(worstOutput, output8)
+                    worstUlp = maxOf(worstUlp, ulp)
+                    renders++
                 }
             }
         }
+        val summary = JSONObject()
+            .put("point", "P16")
+            .put("outcome", if (failures.isEmpty()) "VERIFIED" else "REFUTED")
+            .put("time", OffsetDateTime.now().toString())
+            .put("detail", JSONObject().put("renderer", rendererName).put("renders", renders)
+                .put("worst_output8", worstOutput).put("worst_linear_f16_ulp", worstUlp))
+            .put("note", if (failures.isEmpty()) JSONObject.NULL else "${failures.size} renders outside the tolerance")
+        Log.i("FructusProbe", summary.toString())
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 

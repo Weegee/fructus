@@ -1,0 +1,54 @@
+# Render pipeline
+
+`core/render` turns the decoded source into the preview and the export. The shader files in
+`core/render/src/main/assets/shader/` are the only source of the image maths: the app runs them
+with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
+
+## How it works
+
+- `shader/chain.json` lists the passes in order. Each pass reads the previous result with
+  `texelFetch` and writes an RGBA16F target; only the last pass writes 8 bits.
+- The passes so far, numbered as in the processing order:
+
+  | Step | Pass | What it does |
+  | --- | --- | --- |
+  | 1 | `linearize` | undoes the sRGB curve (sRGB and Display P3) |
+  | 4 | `exposure` | multiplies linear light by 2^EV |
+  | 8 | `contrast` | power curve around 18.45 % grey on the luminance |
+  | 12 | `geometry` | quarter turns, mirror, crop; exact, no resampling |
+  | 15 | `output` | fits colours into range at constant luminance, applies the sRGB curve, dithers by one 8-bit step |
+
+- The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
+  image, so tiles give the same bytes as one pass. The output has exactly the upright size of
+  the source, or the crop size.
+- The preview draws the source scaled to 2048 px on the long edge in one pass.
+- Slider values do not map to these numbers yet; that comes with the measurements of M3.
+
+## Check the shaders on Linux
+
+`make test` renders the test images in `bench/referenz/` and compares them with the stored
+results: at most one 8-bit step, and at most two 16-bit float steps before the output pass.
+To see the table:
+
+```sh
+python3 bench/referenz.py check
+```
+
+After a deliberate change to the image maths, write new references with the software renderer
+and commit them with the shader change:
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 python3 bench/referenz.py generate
+```
+
+## Compare the phone with Mesa
+
+The device test renders the same images with the phone's driver and checks the export size at
+12 and 50 MP. It needs the phone connected by adb and unlocked.
+
+```sh
+make probe-render
+```
+
+The row 10.4-11 in `docs/entwicklung/device-probe.md` shows the result. Each render is logged
+with the tag `FructusRender` (`adb logcat -s FructusRender`).
