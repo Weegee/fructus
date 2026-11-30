@@ -49,11 +49,7 @@ bench: build
 	python3 -I bench/encoder_bench.py bench/encoder.toml --jobs $(JOBS)
 
 probe-render:
-	-$(GRADLE) :core:render:connectedDebugAndroidTest
-	mkdir -p build/probe
-	$(ANDROID_HOME)/platform-tools/adb logcat -d -v raw -s FructusProbe:I | grep '^{' | tail -n 1 > build/probe/render.jsonl
-	python3 -I tools/probe_report.py docs/entwicklung/device-probe-evidence.jsonl build/probe/render.jsonl \
-	  --out docs/entwicklung/device-probe.md --evidence docs/entwicklung/device-probe-evidence.jsonl
+	JOBS=$(JOBS) tools/probe-render.sh
 
 clean:
 	$(GRADLE) clean
