@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Editor</title>
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+</head>
+<body>
+<script>
+'use strict';
+// Editor mock-up. #a slider with tool row, #b ruler with tool row, #c list of all sliders.
+const v = (location.hash || '#a').slice(1);
+const edit = 'brightness(1.12) saturate(1.1)';
+
+const topBar = `<header class="topbar">
+  <button class="iconbtn" aria-label="Schließen">${ICON.close}</button>
+  <span class="spacer"></span>
+  <button class="btn filled">Fertig</button></header>`;
+const actions = `<div class="actions">
+  <button class="iconbtn" aria-label="Rückgängig">${ICON.undo}</button>
+  <button class="iconbtn" aria-label="Wiederholen" disabled>${ICON.redo}</button>
+  <span class="spacer"></span>
+  <button class="btn text">Vergleichen</button>
+  <button class="btn text">Zurücksetzen</button></div>`;
+const nav = `<nav class="navbar">
+  <button class="navitem on"><span class="pill">${ICON.tune}</span>Anpassen</button>
+  <button class="navitem"><span class="pill">${ICON.filter}</span>Filter</button>
+  <button class="navitem"><span class="pill">${ICON.crop}</span>Zuschneiden</button></nav>`;
+
+function toolRow() {
+  return `<div class="tools" role="tablist">` + TOOLS.map(([k, name, val]) => {
+    const on = k === 'belichtung', changed = val !== null && val !== 0;
+    return `<button class="tool${on ? ' on' : ''}${changed ? ' changed' : ''}" role="tab" aria-selected="${on}">
+      <span class="ring">${ICON[k]}</span>${name}<span class="val">${changed ? fmt(val) : ''}</span></button>`;
+  }).join('') + `</div>`;
+}
+
+function slider(val, min = -100) {
+  const pos = (val - min) / (100 - min) * 100, zero = min < 0 ? 50 : 0;
+  const a = Math.min(pos, zero), b = Math.max(pos, zero);
+  return `<div class="slider" role="slider" aria-valuenow="${val}">
+    <div class="track"></div><div class="fill" style="left:${a}%;width:${b - a}%"></div>
+    ${min < 0 ? '<div class="zero"></div>' : ''}<div class="thumb" style="left:${pos}%"></div></div>`;
+}
+
+function ruler(val) {
+  // ticks every 5 units, longer every 25, 6 px per unit; centre shows the current value
+  let t = '';
+  const cx = 224, px = 6;
+  for (let u = -100; u <= 100; u += 5) {
+    const x = cx + (u - val) * px, long = u % 25 === 0;
+    t += `<line x1="${x}" x2="${x}" y1="${long ? 12 : 20}" y2="${long ? 44 : 36}" stroke="currentColor" stroke-width="${long ? 2 : 1.5}" opacity="${long ? .9 : .55}"/>`;
+  }
+  const zx = cx + (0 - val) * px;
+  t += `<circle cx="${zx}" cy="50" r="3" fill="currentColor" opacity=".8"/>`;
+  return `<div class="ruler" role="slider" aria-valuenow="${val}" style="color:var(--on-surface-variant)">
+    <svg viewBox="0 0 448 56" preserveAspectRatio="xMidYMid slice">${t}</svg><div class="mark"></div></div>`;
+}
+
+let html = topBar;
+if (v === 'a') {
+  html += `<div class="canvas">${scene({}, 'land', edit)}</div>${actions}${toolRow()}
+  <div class="sliderzone">
+    <div class="sliderhead"><b>Belichtung</b><button class="value" aria-label="Wert +26, tippen setzt auf 0">+26</button></div>
+    <div class="sliderrow"><button class="iconbtn" aria-label="Weniger">${ICON.remove}</button>${slider(26)}<button class="iconbtn" aria-label="Mehr">${ICON.add}</button></div>
+  </div>${nav}`;
+} else if (v === 'b') {
+  html += `<div class="canvas">${scene({}, 'land', edit)}</div>${actions}${toolRow()}
+  <div class="rulerzone"><div class="rulerhead">Belichtung<span class="big">+26</span></div>${ruler(26)}</div>${nav}`;
+} else {
+  const rows = TOOLS.map(([k, name, val]) => {
+    if (k === 'auto') return `<div class="row"><div class="rowhead" style="min-height:48px;margin:-8px 0 0">${ICON[k]}<span class="name">Auto</span><button class="switch off" role="switch" aria-checked="false" aria-label="Auto"></button></div></div>`;
+    const min = ['schaerfe', 'klarheit', 'rauschen'].includes(k) ? 0 : -100;
+    return `<div class="row"><div class="rowhead">${ICON[k]}<span class="name">${name}</span><span class="num${val ? ' set' : ''}">${fmt(val)}</span></div>${slider(val, min)}</div>`;
+  }).join('');
+  html += `<div class="canvas short">${scene({}, 'land', edit)}</div>${actions}<div class="list">${rows}</div>${nav}`;
+}
+document.body.innerHTML = html;
+</script>
+</body>
+</html>

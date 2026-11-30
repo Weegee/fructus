@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Start</title>
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+</head>
+<body>
+<script>
+'use strict';
+// Start view mock-up. #a empty view with buttons, #b system photo picker opens at launch.
+const v = (location.hash || '#a').slice(1);
+
+const empty = `<header class="topbar"><h1>Fructus</h1>
+  <button class="iconbtn" aria-label="Einstellungen">${ICON.settings}</button></header>
+  <main class="empty"><div class="art">${ICON.photo}</div><p>Noch kein Bild geöffnet.</p></main>
+  <div class="startactions">
+    <button class="draft"><span class="thumb">${scene({}, 'square')}</span>
+      <span><span class="t1">Entwurf fortsetzen</span><br><span class="t2">PXL_20261128_090712.jpg, heute 09:14</span></span></button>
+    <button class="btn filled">${ICON.photo}Foto auswählen</button>
+    <button class="btn text">${ICON.folder}Datei öffnen</button>
+  </div>`;
+
+if (v === 'a') {
+  document.body.innerHTML = empty;
+} else {
+  let cells = '';
+  for (let i = 0; i < 15; i++) cells += `<div>${scene(Object.assign({}, PALETTES[(i * 5) % PALETTES.length], { seed: i * 7 + 3 }), 'square', i % 4 === 1 ? 'grayscale(.2) contrast(1.1)' : '')}</div>`;
+  document.body.innerHTML = `<div class="behind">${empty}<div class="scrim"></div>
+    <section class="sheet" aria-label="Fotoauswahl des Systems"><div class="handle"></div>
+      <div class="sheethead"><button class="iconbtn" aria-label="Schließen">${ICON.close}</button><h2>Foto auswählen</h2></div>
+      <div class="seg"><button class="on">Fotos</button><button>Alben</button></div>
+      <div class="grid"><h3>Heute</h3><div class="cells">${cells.slice(0, cells.length)}</div></div>
+    </section></div>`;
+}
+</script>
+</body>
+</html>
