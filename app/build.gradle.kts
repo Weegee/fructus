@@ -13,7 +13,7 @@ android {
     }
     defaultConfig {
         applicationId = "de.wg.fructus"
-        minSdk = 33
+        minSdk = 37
         targetSdk = 37
         versionName = fructusVersion
         versionCode = fructusVersion.replace(".", "").toInt()

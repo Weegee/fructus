@@ -24,3 +24,8 @@ __pycache__/
 /.claude/worktrees/
 /.claude/create/
 /.claude/settings.local.json
+# Pinned third-party sources unpacked by native/deps.cmake
+native/.deps/
+# Benchmark tools and results built on this machine
+bench/.tools/
+bench/out/

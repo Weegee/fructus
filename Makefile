@@ -6,7 +6,7 @@ export JAVA_HOME ANDROID_HOME
 GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 
-.PHONY: help build test lint lint-workflows check probe clean
+.PHONY: help build test lint lint-workflows check probe test-device bench clean
 .NOTPARALLEL:
 
 help:
@@ -16,6 +16,8 @@ help:
 	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test and lint"
 	@echo "make probe   run the device probe on the connected phone"
+	@echo "make test-device  run the codec device tests on the connected phone"
+	@echo "make bench   run the encoder benchmark on this machine"
 
 build:
 	$(GRADLE) assembleDebug
@@ -36,6 +38,13 @@ check: build test lint lint-workflows
 
 probe:
 	tools/probe.sh run
+
+test-device:
+	$(GRADLE) :core:codec:connectedDebugAndroidTest
+
+bench: build
+	JOBS=$(JOBS) bench/build-tools.sh
+	python3 -I bench/encoder_bench.py bench/encoder.toml --jobs $(JOBS)
 
 clean:
 	$(GRADLE) clean

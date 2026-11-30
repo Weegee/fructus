@@ -11,7 +11,7 @@ android {
     }
     defaultConfig {
         applicationId = "de.wg.fructus.probe"
-        minSdk = 34
+        minSdk = 37
         targetSdk = 37
         versionCode = 1
         versionName = "probe"

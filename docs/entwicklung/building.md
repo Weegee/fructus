@@ -54,6 +54,38 @@ tools/probe.sh report
 The result is in `docs/entwicklung/device-probe.md`. The probe never copies photos to the
 computer; result lines hold no file names or URIs.
 
+## Bundled codecs
+
+`native/` builds jpegli and libwebp into `libfructus_native.so`. The first build downloads the
+sources as tarballs with fixed versions, checks their SHA-256 and unpacks them into
+`native/.deps/`; later builds work offline. Versions and checksums are in
+`native/CMakeLists.txt`.
+
+## Codec tests on the phone
+
+Formats, alpha, EXIF orientation, colour profiles, metadata and encode times. Connect the
+phone by adb, unlocked, then:
+
+```sh
+make test-device
+adb pull /sdcard/Android/data/de.wg.fructus.core.codec.test/cache/fructus-codec
+```
+
+The pulled folder holds the encoded test files and `encode-times.csv`.
+
+## Encoder benchmark
+
+Measures quality against file size with SSIMULACRA2 on the build machine; the result decides the encoder
+and the JPEG level of "Optimal".
+
+```sh
+make bench
+```
+
+`bench/build-tools.sh` builds `cjpegli`, `djpegli` and `ssimulacra2` from the pinned jpegli
+sources into `bench/.tools/`. Images and encoders are listed in `bench/encoder.toml`; results
+go to `bench/out/`. The decision is recorded in `docs/entwicklung/entscheidungen/encoder.md`.
+
 ## Modules
 
 | Module | Holds |
@@ -65,7 +97,7 @@ computer; result lines hold no file names or URIs.
 | `core/io` | URIs, grants, MediaStore, SAF, clipboard |
 | `native` | CMake build of bundled codecs |
 
-The modules are placeholders until the milestones that fill them.
+Modules without code yet are placeholders until the milestones that fill them.
 
 ## Troubleshooting
 

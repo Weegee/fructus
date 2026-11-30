@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package de.wg.fructus.core.codec
+
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** A decoded source: upright pixels in the source's colour space, plus what export needs. */
+class DecodedImage(
+    val bitmap: Bitmap,
+    val format: ImageFormat,
+    /** Pixel size of the full image, upright. */
+    val width: Int,
+    val height: Int,
+    /** Embedded ICC profile of the source, if any. */
+    val icc: ByteArray?,
+    /** XMP packet of the source, if any. */
+    val xmp: ByteArray?,
+)
+
+/** Thrown for files that are not one of the four formats or exceed [Codec.MAX_PIXELS]. */
+class UnsupportedImageException(message: String) : Exception(message)
+
+/** Decoding, encoding and metadata transfer for exports. */
+object Codec {
+    /** Largest accepted image (pixels); guards against decompression bombs. */
+    const val MAX_PIXELS: Long = 120_000_000
+
+    /**
+     * Decodes [bytes] upright with ImageDecoder (EXIF orientation applied) into a software
+     * ARGB_8888 bitmap. [maxLongEdge] scales the result down for previews.
+     */
+    fun decode(bytes: ByteArray, maxLongEdge: Int? = null): DecodedImage {
+        val format = ImageFormat.detect(bytes)
+            ?: throw UnsupportedImageException("not a JPEG, PNG, WebP or HEIF file")
+        var fullWidth = 0
+        var fullHeight = 0
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            fullWidth = info.size.width
+            fullHeight = info.size.height
+            if (fullWidth.toLong() * fullHeight > MAX_PIXELS) {
+                throw UnsupportedImageException("image has ${fullWidth}×$fullHeight pixels, more than allowed")
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+            if (maxLongEdge != null && max(fullWidth, fullHeight) > maxLongEdge) {
+                val scale = maxLongEdge.toDouble() / max(fullWidth, fullHeight)
+                decoder.setTargetSize((fullWidth * scale).roundToInt(), (fullHeight * scale).roundToInt())
+            }
+        }
+        val argb = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else
+            bitmap.copy(Bitmap.Config.ARGB_8888, false).also { bitmap.recycle() }
+        val xmp = runCatching {
+            ExifInterface(bytes.inputStream()).getAttributeBytes(ExifInterface.TAG_XMP)
+        }.getOrNull()
+        return DecodedImage(argb, format, fullWidth, fullHeight, IccProfiles.extract(bytes), xmp)
+    }
+
+    /**
+     * ICC profile to embed for [bitmap]: none for sRGB, the source profile when the pixels
+     * stayed in the source's colour space, else one written for Display P3.
+     */
+    fun iccFor(bitmap: Bitmap, sourceIcc: ByteArray?): ByteArray? {
+        val space = bitmap.colorSpace ?: return null
+        if (space.isSrgb) return null
+        if (sourceIcc != null) return sourceIcc
+        if (space == ColorSpace.get(ColorSpace.Named.DISPLAY_P3)) return IccProfiles.write(IccProfiles.DISPLAY_P3)
+        val rgb = space as? ColorSpace.Rgb ?: return null
+        val t = rgb.transferParameters ?: return null
+        if (t.e != 0.0 || t.f != 0.0) return null
+        val wp = rgb.whitePoint
+        return IccProfiles.write(
+            IccProfiles.RgbSpace(
+                rgb.name,
+                rgb.getPrimaries().map { it.toDouble() }.toDoubleArray(),
+                doubleArrayOf(wp[0].toDouble(), wp[1].toDouble()),
+                doubleArrayOf(t.g, t.a, t.b, t.c, t.d, 0.0, 0.0),
+            ),
+        )
+    }
+
+    /**
+     * XMP to carry over. Packets that describe a gainmap are dropped until the gainmap path
+     * (M4b) writes them anew; otherwise the file would claim a gainmap it does not have.
+     */
+    fun xmpToKeep(xmp: ByteArray?): ByteArray? {
+        if (xmp == null) return null
+        val text = String(xmp, Charsets.UTF_8)
+        return if ("hdrgm:" in text || "GContainer" in text) null else xmp
+    }
+
+    /** Encodes [bitmap] with [spec], embedding [icc] and [xmp] where the format allows. */
+    fun encode(bitmap: Bitmap, spec: EncodeSpec, icc: ByteArray?, xmp: ByteArray?): ByteArray = when (spec.format) {
+        ImageFormat.JPEG -> NativeCodec.encodeJpeg(bitmap, spec.quality, spec.chroma444, spec.progressive, icc, xmp)
+        ImageFormat.WEBP -> NativeCodec.encodeWebp(
+            bitmap, spec.lossless, spec.quality, spec.webpMethod, exact = spec.lossless, icc = icc, xmp = xmp,
+        )
+        // The platform PNG encoder embeds the bitmap's colour space itself.
+        ImageFormat.PNG -> ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        ImageFormat.HEIF -> throw UnsupportedImageException("HEIF export is not supported")
+    }
+
+    /** EXIF tags that export sets anew or drops instead of copying. */
+    private val NOT_COPIED = setOf(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.TAG_IMAGE_WIDTH, ExifInterface.TAG_IMAGE_LENGTH,
+        ExifInterface.TAG_PIXEL_X_DIMENSION, ExifInterface.TAG_PIXEL_Y_DIMENSION,
+        ExifInterface.TAG_JPEG_INTERCHANGE_FORMAT, ExifInterface.TAG_JPEG_INTERCHANGE_FORMAT_LENGTH,
+        ExifInterface.TAG_THUMBNAIL_IMAGE_LENGTH, ExifInterface.TAG_THUMBNAIL_IMAGE_WIDTH,
+        ExifInterface.TAG_THUMBNAIL_ORIENTATION, ExifInterface.TAG_XMP,
+        ExifInterface.TAG_STRIP_OFFSETS, ExifInterface.TAG_STRIP_BYTE_COUNTS,
+        ExifInterface.TAG_ROWS_PER_STRIP, ExifInterface.TAG_COMPRESSION,
+        ExifInterface.TAG_BITS_PER_SAMPLE, ExifInterface.TAG_SAMPLES_PER_PIXEL,
+        ExifInterface.TAG_PHOTOMETRIC_INTERPRETATION, ExifInterface.TAG_PLANAR_CONFIGURATION,
+        ExifInterface.TAG_Y_CB_CR_SUB_SAMPLING, ExifInterface.TAG_Y_CB_CR_POSITIONING,
+        ExifInterface.TAG_SOFTWARE,
+    )
+
+    /** All EXIF tag names ExifInterface knows, read from its TAG_ constants. */
+    private val ALL_TAGS: List<String> by lazy {
+        ExifInterface::class.java.fields
+            .filter { it.name.startsWith("TAG_") && it.type == String::class.java && java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .mapNotNull { it.get(null) as? String }
+            .distinct()
+    }
+
+    /**
+     * Copies EXIF from [source] into the encoded file [target] (JPEG, PNG or WebP): everything
+     * except orientation, pixel size and thumbnail, which are set anew. [removeLocation] drops
+     * the GPS fields. [software] names Fructus with its version.
+     */
+    fun copyExif(source: ByteArray, target: File, width: Int, height: Int, software: String, removeLocation: Boolean = false) {
+        val from = runCatching { ExifInterface(source.inputStream()) }.getOrNull()
+        val to = ExifInterface(target)
+        if (from != null) {
+            for (tag in ALL_TAGS) {
+                if (tag in NOT_COPIED) continue
+                if (removeLocation && tag.startsWith("GPS")) continue
+                from.getAttribute(tag)?.let { to.setAttribute(tag, it) }
+            }
+        }
+        to.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+        to.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, width.toString())
+        to.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, height.toString())
+        to.setAttribute(ExifInterface.TAG_SOFTWARE, software)
+        to.saveAttributes()
+    }
+
+    /**
+     * Full export of [image] (already edited pixels) to [target]: encode, then EXIF from
+     * [source]. Returns the number of bytes written.
+     */
+    fun export(source: ByteArray, image: DecodedImage, quality: ExportQuality, target: File, software: String, removeLocation: Boolean = false): Long {
+        val spec = EncodeSpec.forExport(image.format, quality)
+        val bytes = encode(image.bitmap, spec, iccFor(image.bitmap, image.icc), xmpToKeep(image.xmp))
+        target.writeBytes(bytes)
+        copyExif(source, target, image.bitmap.width, image.bitmap.height, software, removeLocation)
+        return target.length()
+    }
+}

@@ -9,9 +9,17 @@ android {
     }
     ndkVersion = "30.0.16248370"
     defaultConfig {
-        minSdk = 33
+        minSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                // Only the JNI library; the bundled projects bring tools and fuzzers.
+                targets += "fructus_native"
+                arguments += "-DANDROID_STL=c++_static"
+            }
         }
     }
     externalNativeBuild {
@@ -26,5 +34,10 @@ android {
     }
 }
 dependencies {
+    implementation(libs.androidx.exifinterface)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.junit)
 }

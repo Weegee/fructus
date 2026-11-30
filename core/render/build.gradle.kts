@@ -8,7 +8,7 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig {
-        minSdk = 33
+        minSdk = 37
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
