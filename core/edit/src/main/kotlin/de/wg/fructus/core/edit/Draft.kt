@@ -73,14 +73,41 @@ data class Draft(
             )
         }
 
-        private fun stateMap(s: EditState): Map<String, Any?> = mapOf(
-            "auto" to s.auto,
-            "values" to Adjustment.entries.filter { s[it] != 0 }.associate { it.key to s[it] },
-        )
+        private fun stateMap(s: EditState): Map<String, Any?> = buildMap {
+            put("auto", s.auto)
+            put("values", Adjustment.entries.filter { s[it] != 0 }.associate { it.key to s[it] })
+            if (!s.crop.isDefault) put("crop", cropMap(s.crop))
+        }
+
+        private fun cropMap(c: Crop): Map<String, Any?> = buildMap {
+            put("turns", c.quarterTurns)
+            put("mirror", c.mirror)
+            put("angle", c.angleTenths)
+            put("aspect", c.aspect.key)
+            c.landscape?.let { put("landscape", it) }
+            put("rect", listOf(c.centerX, c.centerY, c.width, c.height))
+        }
+
+        /** Reads a crop written by [cropMap]; an unreadable one falls back to no crop. */
+        private fun crop(node: Any?): Crop {
+            val m = node as? Map<*, *> ?: return Crop()
+            val rect = (m["rect"] as? List<*>)?.map { (it as? Long)?.toInt() }
+            if (rect == null || rect.size != 4 || rect.any { it == null }) return Crop()
+            return runCatching {
+                Crop(
+                    quarterTurns = (m["turns"] as? Long)?.toInt() ?: 0,
+                    mirror = m["mirror"] == true,
+                    angleTenths = (m["angle"] as? Long)?.toInt() ?: 0,
+                    aspect = AspectRatio.ofKey(m["aspect"] as? String) ?: AspectRatio.FREE,
+                    landscape = m["landscape"] as? Boolean,
+                    centerX = rect[0]!!, centerY = rect[1]!!, width = rect[2]!!, height = rect[3]!!,
+                )
+            }.getOrDefault(Crop())
+        }
 
         private fun state(node: Any?): EditState {
             val m = node as? Map<*, *> ?: throw IllegalArgumentException("state is not an object")
-            var s = EditState.DEFAULT.withAuto(m["auto"] == true)
+            var s = EditState.DEFAULT.withAuto(m["auto"] == true).withCrop(crop(m["crop"]))
             for ((k, v) in (m["values"] as? Map<*, *>).orEmpty()) {
                 val tool = Adjustment.ofKey(k as String) ?: continue // tool from a newer build
                 s = s.with(tool, (v as? Long ?: throw IllegalArgumentException("value of $k")).toInt())

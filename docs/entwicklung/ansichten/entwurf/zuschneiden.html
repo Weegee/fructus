@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Zuschneiden</title>
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+<style>
+/* crop area mock-ups (M7); sizes in dp as CSS px */
+.canvas.crop svg.stage { width: 100%; height: 100%; display: block; }
+.croprow { display: flex; align-items: center; gap: 8px; padding: 4px 12px; flex: none; }
+.croprow .btn.tonal { padding: 0 16px 0 12px; }
+.labeled { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 72px; font-size: .75rem; color: var(--on-surface-variant); }
+.labeled .iconbtn { background: var(--surface-high); color: var(--on-surface); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 12px 8px; flex: none; scrollbar-width: none; }
+.chip { min-height: 48px; display: inline-flex; align-items: center; flex: none; }
+.chip span { height: 32px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--outline); display: inline-flex; align-items: center; gap: 8px; font-size: .875rem; font-weight: 500; color: var(--on-surface-variant); white-space: nowrap; }
+.chip.on span { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; padding-left: 8px; }
+.chip svg.i { width: 18px; height: 18px; }
+.seg.small { margin: 0 12px 0 0; flex: none; }
+.seg.small button { padding: 0 12px; min-width: 64px; }
+.sheet.auto { top: auto; max-height: 92%; overflow-y: auto; scrollbar-width: none; }
+.ratiolist { padding: 0 0 16px; }
+.ratiolist button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 56px; padding: 0 24px 0 16px; font-size: 1rem; text-align: left; }
+.ratiolist button .shape { width: 24px; height: 24px; display: grid; place-items: center; color: var(--on-surface-variant); }
+.ratiolist button .shape i { display: block; border: 2px solid currentColor; border-radius: 2px; }
+.ratiolist button .name { flex: 1; }
+.ratiolist button.on { color: var(--primary); font-weight: 500; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+// Crop area. #a buttons plus ruler, ratio in a sheet (#a-blatt); #b ratio chips always visible,
+// straighten as slider; #c tool row as in Anpassen (#c-format shows the ratio chips).
+const state = location.hash.slice(1) || 'a';
+const v = state[0];
+const C = {
+  rotate: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="transform:scaleX(-1)"><path d="M7.34 6.41L.86 12.9l6.49 6.48 6.49-6.48-6.5-6.49zM3.69 12.9l3.66-3.66L11 12.9l-3.66 3.66-3.65-3.66zm15.67-6.26C17.61 4.88 15.3 4 13 4V.76L8.76 5 13 9.24V6c1.79 0 3.58.68 4.95 2.05 2.73 2.73 2.73 7.17 0 9.9C16.58 19.32 14.79 20 13 20c-.97 0-1.94-.21-2.84-.61l-1.49 1.49C10.02 21.62 11.51 22 13 22c2.3 0 4.61-.88 6.36-2.64 3.52-3.51 3.52-9.21 0-12.72z"/></svg>`,
+  flip: P('M15 21h2v-2h-2v2zm4-12h2V7h-2v2zM3 5v14c0 1.1.9 2 2 2h4v-2H5V5h4V3H5c-1.1 0-2 .9-2 2zm16-2v2h2c0-1.1-.9-2-2-2zm-8 20h2V1h-2v22zm8-6h2v-2h-2v2zM15 5h2V3h-2v2zm4 8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2z'),
+  ratio: P('M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z'),
+  straighten: P('M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H3V8h2v4h2V8h2v4h2V8h2v4h2V8h2v4h2V8h2v8z'),
+  more: P('M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z'),
+  check: P('M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'),
+};
+const ANGLE = -3.5, RATIO = 4 / 3;
+const RATIOS = ['Original', 'Frei', 'Quadrat', '4:3', '3:2', '16:9', '5:4', '7:5'];
+
+// The whole photo, turned by the angle and scaled up just enough to cover the frame; the frame
+// stays upright. Outside the frame the photo is dimmed; inside are thirds and eight handles.
+function stage(angle, ratio) {
+  const W = 400, H = 400, pw = 360, ph = 270;
+  const fw = ratio >= pw / ph ? pw : ph * ratio, fh = fw / ratio;
+  const r = Math.abs(angle) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  const k = Math.max((fw * c + fh * s) / pw, (fw * s + fh * c) / ph);
+  const x = (W - fw) / 2, y = (H - fh) / 2, cx = W / 2, cy = H / 2;
+  const L = 22, t = 4;
+  const corners = [[x, y, 1, 1], [x + fw, y, -1, 1], [x, y + fh, 1, -1], [x + fw, y + fh, -1, -1]]
+    .map(([px, py, dx, dy]) => `<path d="M${px + dx * L} ${py - dy * t / 2}H${px - dx * t / 2}V${py + dy * L}" stroke="#fff" stroke-width="${t}" fill="none"/>`).join('');
+  const edges = [[cx, y, 1], [cx, y + fh, 1], [x, cy, 0], [x + fw, cy, 0]]
+    .map(([px, py, h]) => h ? `<path d="M${px - 12} ${py}h24" stroke="#fff" stroke-width="${t}"/>` : `<path d="M${px} ${py - 12}v24" stroke="#fff" stroke-width="${t}"/>`).join('');
+  const grid = [1, 2].map((i) => `<path d="M${x + fw * i / 3} ${y}v${fh}M${x} ${y + fh * i / 3}h${fw}" stroke="#fff" stroke-opacity=".55" stroke-width="1"/>`).join('');
+  return `<svg class="stage" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Foto mit Zuschnittrahmen">
+    <g transform="rotate(${angle} ${cx} ${cy}) translate(${cx} ${cy}) scale(${k}) translate(${-pw / 2} ${-ph / 2})">
+      ${scene({}, 'land').replace('<svg class="photo"', `<svg width="${pw}" height="${ph}"`)}</g>
+    <path d="M0 0H${W}V${H}H0zM${x} ${y}v${fh}h${fw}v${-fh}z" fill-rule="evenodd" fill="#000" fill-opacity=".6"/>
+    ${grid}<rect x="${x}" y="${y}" width="${fw}" height="${fh}" fill="none" stroke="#fff" stroke-width="1.5"/>${corners}${edges}</svg>`;
+}
+
+const topBar = `<header class="topbar"><button class="iconbtn" aria-label="Schließen">${ICON.close}</button>
+  <span class="spacer"></span><button class="btn filled">Fertig</button></header>`;
+const actions = (extra = '') => `<div class="actions"><button class="iconbtn" aria-label="Rückgängig">${ICON.undo}</button>
+  <button class="iconbtn" aria-label="Wiederholen" disabled>${ICON.redo}</button>${extra}<span class="spacer"></span>
+  <button class="btn text">Vergleichen</button><button class="btn text">Zurücksetzen</button></div>`;
+const nav = `<nav class="navbar"><button class="navitem"><span class="pill">${ICON.tune}</span>Anpassen</button>
+  <button class="navitem"><span class="pill">${ICON.filter}</span>Filter</button>
+  <button class="navitem on"><span class="pill">${ICON.crop}</span>Zuschneiden</button></nav>`;
+const fmtDeg = (a) => (a > 0 ? '+' : a < 0 ? '−' : '') + Math.abs(a).toLocaleString('de-DE') + '°';
+
+function ruler(val) {
+  // one tick per degree, long every 5, 12 px per degree; the centre mark is the current angle
+  let t = '';
+  const cx = 224, px = 12;
+  for (let u = -45; u <= 45; u++) {
+    const x = cx + (u - val) * px, long = u % 5 === 0;
+    t += `<line x1="${x}" x2="${x}" y1="${long ? 12 : 20}" y2="${long ? 44 : 36}" stroke="currentColor" stroke-width="${long ? 2 : 1.5}" opacity="${long ? .9 : .55}"/>`;
+  }
+  t += `<circle cx="${cx - val * px}" cy="50" r="3" fill="currentColor" opacity=".8"/>`;
+  return `<div class="ruler" role="slider" aria-valuenow="${val}" style="color:var(--on-surface-variant)">
+    <svg viewBox="0 0 448 56" preserveAspectRatio="xMidYMid slice">${t}</svg><div class="mark"></div></div>`;
+}
+function slider(val) {
+  const pos = (val + 45) / 90 * 100, a = Math.min(pos, 50), b = Math.max(pos, 50);
+  return `<div class="slider" role="slider" aria-valuenow="${val}"><div class="track"></div>
+    <div class="fill" style="left:${a}%;width:${b - a}%"></div><div class="zero"></div><div class="thumb" style="left:${pos}%"></div></div>`;
+}
+const sliderZone = `<div class="sliderzone"><div class="sliderhead"><b>Begradigen</b>
+  <button class="value" aria-label="Wert ${fmtDeg(ANGLE)}, tippen setzt auf 0">${fmtDeg(ANGLE)}</button></div>
+  <div class="sliderrow"><button class="iconbtn" aria-label="Weniger">${ICON.remove}</button>${slider(ANGLE)}
+  <button class="iconbtn" aria-label="Mehr">${ICON.add}</button></div></div>`;
+const chips = (lead = '') => `<div class="chips" role="radiogroup" aria-label="Seitenverhältnis">${lead}` + RATIOS.map((r) =>
+  `<button class="chip${r === '4:3' ? ' on' : ''}" role="radio" aria-checked="${r === '4:3'}"><span>${r === '4:3' ? C.check : ''}${r}</span></button>`).join('') + `</div>`;
+const orient = `<div class="seg small" role="radiogroup" aria-label="Ausrichtung"><button role="radio" aria-checked="false">Hoch</button><button class="on" role="radio" aria-checked="true">Quer</button></div>`;
+
+let html = topBar + `<div class="canvas crop">${stage(ANGLE, RATIO)}</div>`;
+if (v === 'a') {
+  html += actions() + `<div class="croprow">
+    <button class="iconbtn" aria-label="Um 90° drehen">${C.rotate}</button>
+    <button class="iconbtn" aria-label="Spiegeln">${C.flip}</button><span class="spacer"></span>
+    <button class="btn tonal">${C.ratio}4:3 quer${C.more}</button></div>
+    <div class="rulerzone"><div class="rulerhead">Begradigen<span class="big">${fmtDeg(ANGLE)}</span></div>${ruler(ANGLE)}</div>${nav}`;
+  if (state === 'a-blatt') {
+    const shape = (r) => { const [w, h] = r === 'Quadrat' ? [16, 16] : r === 'Original' || r === '4:3' ? [20, 15] : r === 'Frei' ? [18, 14] : [20, 13]; return `<span class="shape"><i style="width:${w}px;height:${h}px${r === 'Frei' ? ';border-style:dashed' : ''}"></i></span>`; };
+    html = `<div class="behind">${topBar}<div class="canvas crop">${stage(ANGLE, RATIO)}</div><div class="scrim"></div><div class="sheet auto" role="dialog" aria-label="Seitenverhältnis"><div class="handle"></div>
+      <div class="sheethead"><h2 style="margin-left:12px">Seitenverhältnis</h2></div>
+      <div class="seg" role="radiogroup" aria-label="Ausrichtung"><button role="radio" aria-checked="false">Hochformat</button><button class="on" role="radio" aria-checked="true">Querformat</button></div>
+      <div class="ratiolist" role="radiogroup">` + RATIOS.map((r) => `<button class="${r === '4:3' ? 'on' : ''}" role="radio" aria-checked="${r === '4:3'}">${shape(r)}<span class="name">${r}</span>${r === '4:3' ? C.check : ''}</button>`).join('') + `</div></div></div>`;
+  }
+} else if (v === 'b') {
+  // turn and mirror stay in place at the left; only the ratios scroll
+  html += actions() + `<div style="display:flex;align-items:center;padding-left:4px;flex:none">
+    <button class="iconbtn" aria-label="Um 90° drehen">${C.rotate}</button><button class="iconbtn" aria-label="Spiegeln">${C.flip}</button>
+    <div style="flex:1;min-width:0;overflow:hidden">${chips(orient).replace('class="chips"', 'class="chips" style="padding-left:8px"')}</div></div>` + sliderZone + nav;
+} else {
+  const fmt = state === 'c-format';
+  const tool = (k, name, val, on, icon) => `<button class="tool${on ? ' on' : ''}${val ? ' changed' : ''}" role="tab" aria-selected="${on}"><span class="ring">${icon}</span>${name}<span class="val">${val}</span></button>`;
+  html += actions() + `<div class="tools" role="tablist">${tool('s', 'Begradigen', fmtDeg(ANGLE), !fmt, C.straighten)}${tool('f', 'Format', '4:3', fmt, C.ratio)}
+    ${tool('r', 'Drehen', '', false, C.rotate)}${tool('m', 'Spiegeln', '', false, C.flip)}</div>`
+    + (fmt ? `<div style="padding:8px 0 4px">${chips(orient)}</div>` : sliderZone) + nav;
+}
+document.body.innerHTML = html;
+// show the chosen ratio, as the app would scroll it into view
+for (const on of document.querySelectorAll('.chip.on')) on.parentElement.scrollLeft = on.offsetLeft - on.parentElement.clientWidth / 2 + on.offsetWidth / 2;
+</script>
+</body>
+</html>
