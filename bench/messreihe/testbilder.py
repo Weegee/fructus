@@ -89,17 +89,17 @@ ORDER_PAIRS = [
 ]
 # The same sliders on the Display P3 copy of the master image.
 COLOUR_SPACE = [("SAT", 50), ("EXP", 50), ("CON", 50)]
-# code, English name, German name on the iPhone (NOT VERIFIED)
+# code, English name, German name on the iPhone (observed in the screen recording)
 FILTERS = [
-    ("VIV", "Vivid", "Lebhaft"),
-    ("VVW", "Vivid Warm", "Lebhaft (warm)"),
-    ("VVC", "Vivid Cool", "Lebhaft (kühl)"),
+    ("VIV", "Vivid", "Strahlend"),
+    ("VVW", "Vivid Warm", "Strahlend warm"),
+    ("VVC", "Vivid Cool", "Strahlend kalt"),
     ("DRA", "Dramatic", "Dramatisch"),
-    ("DRW", "Dramatic Warm", "Dramatisch (warm)"),
-    ("DRC", "Dramatic Cool", "Dramatisch (kühl)"),
-    ("MON", "Mono", "Mono"),
-    ("SIL", "Silvertone", "Silberton"),
-    ("NOI", "Noir", "Noir"),
+    ("DRW", "Dramatic Warm", "Dramatisch warm"),
+    ("DRC", "Dramatic Cool", "Dramatisch kalt"),
+    ("MON", "Mono", "S/W Mittel"),
+    ("SIL", "Silvertone", "Silbertöne"),
+    ("NOI", "Noir", "S/W Dunkel"),
 ]
 
 

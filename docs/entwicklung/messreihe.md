@@ -1,10 +1,51 @@
 # Measurement series on the iPhone
 
+## How to read an image
+
+Each image shows a code in the top left. The file name starts with it.
+
+`A07_BRL+50` means: image A07, set **Brillanz** to +50, change nothing else.
+
+| Code | Slider on the iPhone | English |
+| --- | --- | --- |
+| EXP | Belichtung | Exposure |
+| BRL | Brillanz | Brilliance |
+| HIG | Glanzlichter | Highlights |
+| SHA | Schatten | Shadows |
+| CON | Kontrast | Contrast |
+| BRT | Helligkeit | Brightness |
+| BLK | Schwarzpunkt | Black Point |
+| SAT | Sättigung | Saturation |
+| VIB | Lebendigkeit | Vibrance |
+| WRM | Wärme | Warmth |
+| TNT | Farbton | Tint |
+| SHP | Schärfe | Sharpness |
+| DEF | Auflösung | Definition |
+| NRD | Störungen reduzieren | Noise Reduction |
+| VIG | Vignette | Vignette |
+
+| Code | Filter on the iPhone | English |
+| --- | --- | --- |
+| VIV | Strahlend | Vivid |
+| VVW | Strahlend warm | Vivid Warm |
+| VVC | Strahlend kalt | Vivid Cool |
+| DRA | Dramatisch | Dramatic |
+| DRW | Dramatisch warm | Dramatic Warm |
+| DRC | Dramatisch kalt | Dramatic Cool |
+| MON | S/W Mittel | Mono |
+| SIL | Silbertöne | Silvertone |
+| NOI | S/W Dunkel | Noir |
+
+- **A:** one slider, one value. Example: `A07_BRL+50`.
+- **B:** two sliders. Set the first, then the second. B01 and B02 are the same pair in reverse order on purpose.
+- **C:** the same as A, but the image is Display P3. File names end in `_P3`.
+- **D:** open the filter tab, pick the filter, leave the strength as it is.
+
 Edit 80 synthetic test images by hand in the Photos app of the iPhone 15 Pro and send the results back. The pairs give the slider curves, the order of operations and the working colour space of the iOS editor (milestone M3, item 10.4-10). Everything the series teaches is inferred, not documented by Apple.
 
 - **Time:** about 60 min of editing, plus 20 to 50 min for download, import and export (a guess, not timed).
 - **You need:** the iPhone with iOS 18 or 26, the Peergos app or a browser on it, the Files app.
-- **Slider names** appear as on the iPhone: English (German). Labels in iOS 26 may differ.
+- **Labels** are the German ones from the iPhone (see the legend). Labels in iOS 26 may differ.
 - **Every image** shows its task in the top left, for example `A07  EXP +50`. The code next to it is read by the PC.
 
 ## Bring the images to the iPhone
@@ -27,14 +68,14 @@ Check: the album `messreihe` holds 80 images, A01 to D09. Wording of the Files a
 1. Open the image in the album.
 2. Tap **Edit** (Bearbeiten).
 3. Tap the **Adjust** tab (dial icon).
-4. Swipe the icon strip to the slider named on the image.
+4. Swipe the icon strip to the slider whose code is on the image.
 5. Drag the dial until the number reads the target.
 6. Tap **Done** (Fertig).
 
 - **Aim for ±1.** At −100 and +100 drag to the end of the dial. The exact value is also stored in the `.AAE` file (NOT VERIFIED).
 - **Do not touch** other sliders, Auto, filters or crop. Do not tap **Revert**.
-- **Block D (filters):** in step 3 tap the **Filters** tab, pick the filter, leave the intensity at its default.
-- **Block B:** set the first slider, tap Done only after the second.
+- **Block D (filters):** in step 3 tap the filter tab instead, pick the filter, leave the strength as it is.
+- **Block B:** set the first slider, then the second, then tap Done.
 - **Progress:** in the album, Filter → **Edited** lists what is done.
 
 ### Set a value exactly with VoiceOver
@@ -93,62 +134,62 @@ When you tell Claude, add:
 
 | IDs | Slider | Values |
 | --- | --- | --- |
-| A01–A04 | Exposure (Belichtung) | −100, −50, +50, +100 |
-| A05–A08 | Brilliance (Brillanz) | −100, −50, +50, +100 |
-| A09–A12 | Highlights (Glanzlichter) | −100, −50, +50, +100 |
-| A13–A16 | Shadows (Schatten) | −100, −50, +50, +100 |
-| A17–A20 | Contrast (Kontrast) | −100, −50, +50, +100 |
-| A21–A24 | Brightness (Helligkeit) | −100, −50, +50, +100 |
-| A25–A28 | Black Point (Schwarzpunkt) | −100, −50, +50, +100 |
-| A29–A32 | Saturation (Sättigung) | −100, −50, +50, +100 |
-| A33–A36 | Vibrance (Lebendigkeit) | −100, −50, +50, +100 |
-| A37–A40 | Warmth (Wärme) | −100, −50, +50, +100 |
-| A41–A44 | Tint (Farbton) | −100, −50, +50, +100 |
-| A45–A48 | Sharpness (Schärfe) | 25, 50, 75, 100 |
-| A49–A52 | Definition (Auflösung, NOT VERIFIED) | 25, 50, 75, 100 |
-| A53–A56 | Noise Reduction (Störungen reduzieren) | 25, 50, 75, 100 |
-| A57–A60 | Vignette (Vignette) | −100, −50, +50, +100 |
+| A01–A04 | Belichtung (EXP) | −100, −50, +50, +100 |
+| A05–A08 | Brillanz (BRL) | −100, −50, +50, +100 |
+| A09–A12 | Glanzlichter (HIG) | −100, −50, +50, +100 |
+| A13–A16 | Schatten (SHA) | −100, −50, +50, +100 |
+| A17–A20 | Kontrast (CON) | −100, −50, +50, +100 |
+| A21–A24 | Helligkeit (BRT) | −100, −50, +50, +100 |
+| A25–A28 | Schwarzpunkt (BLK) | −100, −50, +50, +100 |
+| A29–A32 | Sättigung (SAT) | −100, −50, +50, +100 |
+| A33–A36 | Lebendigkeit (VIB) | −100, −50, +50, +100 |
+| A37–A40 | Wärme (WRM) | −100, −50, +50, +100 |
+| A41–A44 | Farbton (TNT) | −100, −50, +50, +100 |
+| A45–A48 | Schärfe (SHP) | 25, 50, 75, 100 |
+| A49–A52 | Auflösung (DEF) | 25, 50, 75, 100 |
+| A53–A56 | Störungen reduzieren (NRD) | 25, 50, 75, 100 |
+| A57–A60 | Vignette (VIG) | −100, −50, +50, +100 |
 
 ### Block B: two sliders, order of operations (8 images)
 
 | ID | First | Second |
 | --- | --- | --- |
-| B01 | Exposure +50 | Contrast +50 |
-| B02 | Contrast +50 | Exposure +50 |
-| B03 | Exposure +50 | Black Point +50 |
-| B04 | Brightness +50 | Contrast +50 |
-| B05 | Contrast +50 | Saturation +50 |
-| B06 | Warmth +50 | Saturation +50 |
-| B07 | Saturation +50 | Vibrance +50 |
-| B08 | Exposure +50 | Warmth +50 |
+| B01 | Belichtung +50 | Kontrast +50 |
+| B02 | Kontrast +50 | Belichtung +50 |
+| B03 | Belichtung +50 | Schwarzpunkt +50 |
+| B04 | Helligkeit +50 | Kontrast +50 |
+| B05 | Kontrast +50 | Sättigung +50 |
+| B06 | Wärme +50 | Sättigung +50 |
+| B07 | Sättigung +50 | Lebendigkeit +50 |
+| B08 | Belichtung +50 | Wärme +50 |
 
-B01 and B02 are the same pair in both orders: if the results differ, the set order matters.
+B01 and B02 are the same pair in reverse order on purpose: if the results differ, the set order matters.
 
 ### Block C: colour space (3 images)
 
-These are the same picture as block A, saved with the Display P3 colour profile. File names end in `_P3`.
+Same picture as block A, saved with the Display P3 colour profile. File names end in `_P3`.
 
 | ID | File | Slider |
 | --- | --- | --- |
-| C01 | `C01_SAT+50_P3.jpg` | Saturation +50 |
-| C02 | `C02_EXP+50_P3.jpg` | Exposure +50 |
-| C03 | `C03_CON+50_P3.jpg` | Contrast +50 |
+| C01 | `C01_SAT+50_P3.jpg` | Sättigung +50 |
+| C02 | `C02_EXP+50_P3.jpg` | Belichtung +50 |
+| C03 | `C03_CON+50_P3.jpg` | Kontrast +50 |
 
 ### Block D: filters (9 images)
 
-The image is a colour cube without a photo. Leave the filter intensity at its default.
+The image is a colour cube without a photo. Leave the strength as it is.
 
-| ID | Filter | German name, NOT VERIFIED |
-| --- | --- | --- |
-| D01 | Vivid | Lebhaft |
-| D02 | Vivid Warm | Lebhaft (warm) |
-| D03 | Vivid Cool | Lebhaft (kühl) |
-| D04 | Dramatic | Dramatisch |
-| D05 | Dramatic Warm | Dramatisch (warm) |
-| D06 | Dramatic Cool | Dramatisch (kühl) |
-| D07 | Mono | Mono |
-| D08 | Silvertone | Silberton |
-| D09 | Noir | Noir |
+| ID | Filter |
+| --- | --- |
+| D01 | Strahlend (VIV) |
+| D02 | Strahlend warm (VVW) |
+| D03 | Strahlend kalt (VVC) |
+| D04 | Dramatisch (DRA) |
+| D05 | Dramatisch warm (DRW) |
+| D06 | Dramatisch kalt (DRC) |
+| D07 | S/W Mittel (MON) |
+| D08 | Silbertöne (SIL) |
+| D09 | S/W Dunkel (NOI) |
 
 ## Block E: own photos (optional)
 
@@ -162,11 +203,11 @@ Real photos check that the synthetic results carry over. Your photos stay on you
 
 | Edit | Copy from |
 | --- | --- |
-| Brilliance +50 | A07 |
-| Highlights −50 | A10 |
-| Shadows +50 | A15 |
-| Definition +50 | A50 |
-| Vibrance +50 | A35 |
+| Brillanz +50 | A07 |
+| Glanzlichter −50 | A10 |
+| Schatten +50 | A15 |
+| Auflösung +50 | A50 |
+| Lebendigkeit +50 | A35 |
 
 ## If something goes wrong
 
@@ -189,6 +230,6 @@ Real photos check that the synthetic results carry over. Your photos stay on you
 - **Global sliders** (Exposure, Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint) read the HaldCLUT, wedge and chart. If the HaldCLUT grey diagonal and the wedge disagree, the slider reacts to image content.
 - **Local sliders** (Brilliance, Highlights, Shadows, Definition, Sharpness, Noise Reduction) read the edge targets, regions and noise patches. Vignette reads the flat background.
 - **Filters** run on a separate level 12 HaldCLUT (1728 × 1728 px) for a finer look-up table.
-- **Not verified:** the German label for Definition; the German filter names except Silberton; all iOS menu wording above; whether All Photos Data keeps `IMG_E*` plus `.AAE` in a batch export; whether the `.AAE` stores the exact slider values; duplicating several photos at once.
+- **Not verified:** the iOS menu wording above (Save Images, All Photos Data, Compress); whether All Photos Data keeps `IMG_E*` plus `.AAE` in a batch export; whether the `.AAE` stores the exact slider values; duplicating several photos at once.
 
 See also `docs/entwicklung/rendering.md`, the render chain the results are compared with.
