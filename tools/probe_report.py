@@ -25,7 +25,7 @@ POINTS = [
     ("10.4-3", "Platform encoders embed the ICC profile in JPEG, PNG and WebP", ["P07"], "auto", "M1"),
     ("M1-CLIP", "The app can put an image URI on the clipboard and read it back", ["P08"], "auto", "M1"),
     ("M1-RECV", "VIEW, EDIT and SEND from Aves, Ente and the screenshot preview reach the probe", ["RECV"], "user", "M1"),
-    ("10.4-4", "What Ente hands over for Live Photos", ["RECV"], "user", "M1"),
+    ("10.4-4", "What Ente hands over for Live Photos", ["RECV"], "left-out", "M1"),
     ("10.4-5", "A temporary read grant survives the end of the process", ["P09-received", "P09-recheck"], "auto", "M1"),
     ("10.4-6", "The screenshot write grant allows replace and trash without a prompt", ["P12-write", "P12-trash"], "user", "M1"),
     ("M1-REPLACE", "Replacing an Aves image works after one system prompt", ["P13"], "user", "M1"),
@@ -75,14 +75,19 @@ def relevant(key: str, source: str, lines: list[dict]) -> list[dict]:
     return found
 
 
-def judge(key: str, sources: list[str], kind: str, stage: str, lines: list[dict]) -> tuple[str, dict[str, dict]]:
+def judge(key: str, sources: list[str], kind: str, stage: str, lines: list[dict],
+          accepted: bool = False) -> tuple[str, dict[str, dict]]:
     """Returns the result text and the latest line of each source that has lines."""
     by_source = {s: relevant(key, s, lines) for s in sources}
     latest = {s: found[-1] for s, found in by_source.items() if found}
     found_all = [line for found in by_source.values() for line in found]
     if key == "10.4-7":
+        if accepted and any(line.get("outcome") == "VERIFIED" for line in found_all):
+            return "VERIFIED (per app: see Acceptance test)", latest
         return "UNVERIFIED (result per app in the acceptance test)", latest
     if not found_all:
+        if kind == "left-out":
+            return "UNVERIFIED (SKIP: left out in the acceptance test)", latest
         if kind == "skip":
             return f"UNVERIFIED (SKIP: measured in {stage})", latest
         if kind == "auto":
@@ -139,14 +144,31 @@ def device_line(lines: list[dict]) -> str:
     return f"Measured on {d.get('model', 'unknown')}, API {d.get('sdk', 'unknown')}, build {d.get('build_id', 'unknown')}, {date}."
 
 
-def report(lines: list[dict]) -> str:
+ACCEPTANCE = "## Acceptance test"
+
+
+def kept_acceptance(path: Path) -> str:
+    """Returns the hand-written acceptance section of an existing report, or an empty string."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+    start = text.find("\n" + ACCEPTANCE + "\n")
+    if start < 0:
+        return ""
+    end = text.find("\n## ", start + 1)
+    return text[start + 1:end if end >= 0 else len(text)].rstrip("\n")
+
+
+def report(lines: list[dict], acceptance: str = "") -> str:
     rows = []
     open_points = []
     counts = {"VERIFIED": 0, "REFUTED": 0, "OPEN": 0}
     for key, claim, sources, kind, stage in POINTS:
-        result, latest = judge(key, sources, kind, stage, lines)
-        if result in ("VERIFIED", "REFUTED"):
-            counts[result] += 1
+        result, latest = judge(key, sources, kind, stage, lines, accepted=bool(acceptance))
+        word = result.split()[0]
+        if word in ("VERIFIED", "REFUTED"):
+            counts[word] += 1
         else:
             counts["OPEN"] += 1
             open_points.append(f"- {key}: {result[len('UNVERIFIED ('):-1]}")
@@ -161,6 +183,7 @@ def report(lines: list[dict]) -> str:
         "| --- | --- | --- | --- |",
         *rows,
         "",
+        *([acceptance, ""] if acceptance else []),
         "## Open points",
         "",
         *(open_points or ["None."]),
@@ -188,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     lines = [line for line, _ in pairs]
     Path(args.evidence).write_text("".join(raw + "\n" for _, raw in pairs), encoding="utf-8")
-    Path(args.out).write_text(report(lines), encoding="utf-8")
+    out = Path(args.out)
+    out.write_text(report(lines, kept_acceptance(out)), encoding="utf-8")
     print(f"Wrote {args.out} ({len(POINTS)} points) and {args.evidence} ({len(lines)} lines)", file=sys.stderr)
     return 0
 

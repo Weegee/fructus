@@ -50,6 +50,22 @@ class ProbeReportTest(unittest.TestCase):
             self.assertEqual(len(rows) - 1, 22)
             self.assertEqual(len(evidence.read_text().splitlines()), 5)
 
+    def test_keeps_acceptance_section(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text(line("P14-clip-set", "VERIFIED", "2026-11-30T10:00:00+01:00") + "\n")
+            out = Path(tmp, "report.md")
+            out.write_text("# Old\n\n## Acceptance test\n\nWhatsApp: works.\n\n## Open points\n\n- old\n")
+            argv = [str(results), "--out", str(out), "--evidence", str(Path(tmp, "e.jsonl"))]
+            self.assertEqual(self.run_main(argv), 0)
+            self.assertEqual(self.run_main(argv), 0)
+            text = out.read_text()
+            self.assertEqual(text.count("## Acceptance test\n\nWhatsApp: works.\n\n## Open points"), 1)
+            self.assertNotIn("- old", text)
+            self.assertIn("| VERIFIED (per app: see Acceptance test) |", text)
+            self.assertIn("10.4-4: SKIP: left out in the acceptance test", text)
+            self.assertIn("Result: 1 of 22 points verified", text)
+
     def test_broken_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp, "results.jsonl")

@@ -1,6 +1,6 @@
 # Device probe results
 
-Result: 11 of 22 points verified, 1 refuted, 10 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-11-30.
+Result: 15 of 22 points verified, 1 refuted, 6 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-11-30.
 
 | Point | Claim | Result | Evidence |
 | --- | --- | --- | --- |
@@ -15,26 +15,38 @@ Result: 11 of 22 points verified, 1 refuted, 10 open. Measured on Pixel 8 Pro, A
 | 10.4-2 | GL_MAX_TEXTURE_SIZE is known and RGBA16F rendering works on the Mali driver | VERIFIED | gl_version=OpenGL ES 3.2 v1.r54p3-00eac0.3b2383583c05a191e2a44038212e020d renderer=Mali-G715 max_texture_size=65536 m... |
 | 10.4-3 | Platform encoders embed the ICC profile in JPEG, PNG and WebP | VERIFIED | jpeg_icc=true jpeg_p3=true png_icc=true png_p3=true webp_icc=true webp_p3=true |
 | M1-CLIP | The app can put an image URI on the clipboard and read it back | VERIFIED | focused=true uri_equal=true mime_png=true |
-| M1-RECV | VIEW, EDIT and SEND from Aves, Ente and the screenshot preview reach the probe | VERIFIED | action=android.intent.action.VIEW intent_type=image/* flags_hex=0x10000001 authority=media uri_kind=media resolver_ty... |
-| 10.4-4 | What Ente hands over for Live Photos | UNVERIFIED (waits for the acceptance test) |  |
+| M1-RECV | VIEW, EDIT and SEND from Aves, Ente and the screenshot preview reach the probe | VERIFIED | action=android.intent.action.VIEW intent_type=image/jpeg flags_hex=0x10000001 authority=media uri_kind=media resolver... |
+| 10.4-4 | What Ente hands over for Live Photos | UNVERIFIED (SKIP: left out in the acceptance test) |  |
 | 10.4-5 | A temporary read grant survives the end of the process | REFUTED | error=java.lang.SecurityException |
-| 10.4-6 | The screenshot write grant allows replace and trash without a prompt | UNVERIFIED (waits for the acceptance test) |  |
-| M1-REPLACE | Replacing an Aves image works after one system prompt | UNVERIFIED (waits for the acceptance test) |  |
-| 10.4-7 | Which apps accept an image from the clipboard | UNVERIFIED (result per app in the acceptance test) |  |
-| 10.4-8 | Photo picker and SAF work with Storage Scopes | UNVERIFIED (waits for the acceptance test) |  |
+| 10.4-6 | The screenshot write grant allows replace and trash without a prompt | VERIFIED | write_ok=true sha_equal=true error=null direct=true |
+| M1-REPLACE | Replacing an Aves image works after one system prompt | VERIFIED | write_ok=true sha_equal=true error=null prompts=1 |
+| 10.4-7 | Which apps accept an image from the clipboard | VERIFIED (per app: see Acceptance test) |  |
+| 10.4-8 | Photo picker and SAF work with Storage Scopes | VERIFIED | action=android.intent.action.VIEW intent_type=null flags_hex=0x0 authority=media uri_kind=picker resolver_type=image/... |
 | 10.4-9 | jpegli builds with the NDK; encode times on ARM | UNVERIFIED (SKIP: measured in M4) |  |
 | 10.4-10 | Curves, order and working space of the iOS sliders | UNVERIFIED (SKIP: measured in M3) |  |
 | 10.4-11 | The same GLSL files give the same images on Mesa and Mali | UNVERIFIED (SKIP: measured in M2) |  |
 | 10.4-12 | Legal assessment of the binary analysis | UNVERIFIED (SKIP: measured in M3b) |  |
 
+## Acceptance test
+
+Steps that need the phone's screen, test hqmqz6 on 2026-11-30, round 2: PASS. Steps 3 to 6, 8 and 9 ran automated by adb and uiautomator, step 7 by hand.
+
+| Step | Result |
+| --- | --- |
+| 1 Aves hands an image over by Edit, Open with and Share | PASS |
+| 2 Ente shares a HEIC image | PASS; Live Photo left out |
+| 3 Replace a screenshot from its preview | PASS, no system prompt |
+| 4 Move a screenshot to the trash | PASS, no system prompt |
+| 5 Replace an image the probe does not own | PASS, one system prompt, bytes unchanged; test image made by adb, not an Aves copy |
+| 6 Read grant after swiping the probe away | Holds while the process lives: swiping did not end it, a force-stop revoked the grant |
+| 7 Paste the clipboard image | WhatsApp through the HeliBoard clipboard history: works. Thunderbird: does not work, neither by Paste nor by HeliBoard. Signal, Threema: not tested |
+| 8 Photo picker and file picker | PASS |
+| 9 Both pickers with Storage Scopes, only Pictures/Screenshots allowed | PASS |
+
 ## Open points
 
 - 10.4-1b: SKIP: measured in M4b
-- 10.4-4: waits for the acceptance test
-- 10.4-6: waits for the acceptance test
-- M1-REPLACE: waits for the acceptance test
-- 10.4-7: result per app in the acceptance test
-- 10.4-8: waits for the acceptance test
+- 10.4-4: SKIP: left out in the acceptance test
 - 10.4-9: SKIP: measured in M4
 - 10.4-10: SKIP: measured in M3
 - 10.4-11: SKIP: measured in M2
