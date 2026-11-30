@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.probe
 
-import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,8 +21,9 @@ class ProbeActivityNewIntentTest {
         assertEquals(expected, count(point))
     }
 
-    private fun taskIntent(context: Context, task: String) =
-        Intent(context, ProbeActivity::class.java).putExtra("task", task)
+    // Start from the current intent: ActivityScenario finds its activity by that intent and cannot
+    // close it after setIntent() with an unrelated one.
+    private fun taskIntent(activity: ProbeActivity, task: String) = Intent(activity.intent).putExtra("task", task)
 
     @Test
     fun clipTaskRunsInRunningActivity() {
