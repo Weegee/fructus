@@ -7,17 +7,20 @@ project skeleton and a probe that measures what the target phone supports.
 
 ## Build from source
 
-You need Linux, JDK 17 and GNU Make. The setup script installs the Android SDK
-packages into `~/Android/Sdk` without root.
+You need Linux, JDK 17 (on Arch: `sudo pacman -S jdk17-openjdk`), GNU Make, curl,
+unzip and network access. The setup script installs the Android SDK packages into
+`~/Android/Sdk` without root.
 
 ```sh
 tools/setup-android-sdk.sh --accept-licenses
 make build
 ```
 
-The debug APK is then in `app/build/outputs/apk/debug/app-debug.apk`.
+`make build` finds JDK 17 and `~/Android/Sdk` by itself, even when another JDK is the
+system default; the first run downloads Gradle. The debug APK is then in
+`app/build/outputs/apk/debug/app-debug.apk`.
 
 ## More
 
-- Building and testing: [docs/entwicklung/building.md](docs/entwicklung/building.md)
+- Tests, lint, SDK packages and modules: [docs/entwicklung/building.md](docs/entwicklung/building.md)
 - License: GPL-3.0-or-later, see [LICENSE](LICENSE)
