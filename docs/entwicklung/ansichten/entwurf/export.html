@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Export</title>
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+<style>
+/* export sheet mock-ups (M6); sizes in dp as CSS px */
+.sheet.auto { top: auto; max-height: 92%; overflow-y: auto; scrollbar-width: none; }
+.stack { display: flex; flex-direction: column; gap: 8px; padding: 8px 24px 24px; }
+.stack .btn { width: 100%; justify-content: flex-start; padding: 0 20px; gap: 16px; }
+.btn .two { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.3; text-align: left; padding: 8px 0; }
+.btn .two small { font-size: .75rem; font-weight: 400; opacity: .85; }
+.btn.off { color: var(--on-surface); opacity: .38; border-color: var(--on-surface); }
+.fmt { display: flex; align-items: center; gap: 16px; min-height: 56px; margin: 0 8px; padding: 0 16px; border-radius: 16px; text-align: left; width: calc(100% - 16px); }
+.fmt .txt { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.fmt .txt span:first-child { font-size: 1rem; }
+.fmt .txt span:last-child { font-size: .875rem; color: var(--on-surface-variant); }
+.fmt svg { color: var(--on-surface-variant); }
+.head2 { font-size: 1.375rem; margin: 4px 24px 8px; font-weight: 400; }
+/* B */
+.hero { display: flex; gap: 16px; align-items: center; padding: 4px 24px 16px; }
+.hero .th { width: 72px; height: 54px; border-radius: 8px; overflow: hidden; flex: none; }
+.hero .th svg { width: 100%; height: 100%; display: block; }
+.hero .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; font-size: .875rem; color: var(--on-surface-variant); line-height: 1.35; }
+.hero .txt b { font-size: 1rem; font-weight: 400; color: var(--on-surface); }
+.big { margin: 0 24px; min-height: 56px; width: calc(100% - 48px); font-size: 1rem; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 24px 24px; }
+.tile { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px; min-height: 88px; border-radius: 16px; background: var(--surface-container); font-size: .875rem; text-align: center; line-height: 1.25; }
+.tile small { font-size: .75rem; color: var(--on-surface-variant); }
+/* C */
+.page { flex: 1; overflow-y: auto; padding: 0 16px; scrollbar-width: none; }
+.sec { font-size: .875rem; font-weight: 500; color: var(--primary); margin: 16px 8px 8px; }
+.seg2 { display: flex; border: 1px solid var(--outline); border-radius: 24px; overflow: hidden; }
+.seg2 button { flex: 1; min-height: 48px; font-size: .875rem; font-weight: 500; border-left: 1px solid var(--outline); }
+.seg2 button:first-child { border-left: 0; }
+.seg2 button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+.note { font-size: .875rem; color: var(--on-surface-variant); margin: 8px 8px 0; }
+.sw { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 8px; }
+.sw .txt { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.sw .txt small { font-size: .875rem; color: var(--on-surface-variant); }
+.bottom { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--outline-variant); background: var(--surface); }
+.bottom .row3 { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.bottom .row3 .btn { padding: 0 12px; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+// Export sheet (M6). #a sheet with a list of actions, #b one main action plus tiles,
+// #c full page with all settings visible. Suffix -shot: the source is a screenshot.
+const [v, kind] = (location.hash || '#a').slice(1).split('-');
+const shot = kind === 'shot';
+const I = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const X = {
+  save: I('M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2z'),
+  replace: I('M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z'),
+  share: I('M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z'),
+  copy: I('M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z'),
+  del: I('M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z'),
+  chev: I('M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z'),
+  back: I('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z'),
+};
+const fmtLine = shot ? 'PNG · verlustfrei · etwa 1,4 MB' : 'JPEG · Optimal · etwa 4,2 MB';
+const replaceNote = shot ? 'ohne Rückfrage' : 'Android fragt einmal nach';
+const editor = `<header class="topbar"><button class="iconbtn" aria-label="Schließen">${ICON.close}</button><span class="spacer"></span><button class="btn filled">Fertig</button></header>
+  <div class="canvas">${scene({}, 'land', 'brightness(1.12) saturate(1.1)')}</div>`;
+const sw = (on, label) => `<button class="switch${on ? '' : ' off'}" role="switch" aria-checked="${on}" aria-label="${label}"></button>`;
+
+let html;
+if (v === 'a') {
+  const copyShot = `<button class="btn filled">${X.copy}<span class="two">Kopieren und Screenshot löschen<small>Screenshot kommt in den Papierkorb</small></span></button>`;
+  const save = `<button class="btn ${shot ? 'tonal' : 'filled'}">${X.save}<span class="two">Als Kopie speichern<small>in Bilder/Fructus</small></span></button>`;
+  html = `<div class="behind">${editor}<div class="scrim"></div>
+  <div class="sheet auto" role="dialog" aria-label="Speichern und teilen"><div class="handle"></div>
+    <button class="fmt">${shot ? '' : ''}<span class="txt"><span>Format und Größe</span><span>${fmtLine}</span></span>${X.chev}</button>
+    <div class="stack">${shot ? copyShot + save : save}
+      <button class="btn tonal">${X.replace}<span class="two">Original ersetzen<small>${replaceNote}</small></span></button>
+      <button class="btn outlined">${X.share}Teilen</button>
+      ${shot ? '' : `<button class="btn outlined">${X.copy}In Zwischenablage kopieren</button>`}</div></div></div>`;
+} else if (v === 'b') {
+  const main = shot ? `<button class="btn filled big">${X.copy}Kopieren und Screenshot löschen</button>`
+    : `<button class="btn filled big">${X.save}Als Kopie speichern</button>`;
+  const tiles = shot
+    ? [[X.save, 'Speichern', 'als Kopie'], [X.replace, 'Ersetzen', 'ohne Rückfrage'], [X.share, 'Teilen', '']]
+    : [[X.replace, 'Ersetzen', 'mit Rückfrage'], [X.share, 'Teilen', ''], [X.copy, 'Kopieren', 'Zwischenablage']];
+  html = `<div class="behind">${editor}<div class="scrim"></div>
+  <div class="sheet auto" role="dialog" aria-label="Speichern und teilen"><div class="handle"></div>
+    <div class="hero"><span class="th">${scene({}, 'land', 'brightness(1.12) saturate(1.1)')}</span>
+      <span class="txt"><b>${shot ? 'Screenshot_20261130.png' : 'PXL_20261130_1412.jpg'}</b>${fmtLine}</span>
+      <button class="btn text">Ändern</button></div>
+    ${main}
+    <div class="tiles">${tiles.map(([i, t, s]) => `<button class="tile">${i}${t}${s ? `<small>${s}</small>` : ''}</button>`).join('')}</div></div></div>`;
+} else {
+  html = `<header class="topbar"><button class="iconbtn" aria-label="Zurück">${X.back}</button><h1>Speichern und teilen</h1></header>
+  <div class="page">
+    <div class="sec">Format</div>
+    <div class="seg2"><button class="${shot ? '' : 'on'}">JPEG</button><button class="${shot ? 'on' : ''}">PNG</button><button>WebP</button></div>
+    <div class="note">${shot ? 'Wie das Original.' : 'Wie das Original.'}</div>
+    <div class="sec">Qualität</div>
+    <div class="seg2"><button class="on">Optimal</button><button>Kleiner</button></div>
+    <div class="note">${shot ? 'Etwa 1,4 MB, Original 1,1 MB.' : 'Etwa 4,2 MB, Original 3,8 MB.'}</div>
+    <div class="sec">Bildinfos</div>
+    ${shot ? '' : `<div class="sw"><span class="txt">HDR behalten<small>Helle Stellen leuchten auf HDR-Bildschirmen</small></span>${sw(true, 'HDR behalten')}</div>`}
+    <div class="sw"><span class="txt">Standort entfernen<small>Sonst bleibt der Aufnahmeort im Bild</small></span>${sw(false, 'Standort entfernen')}</div>
+  </div>
+  <div class="bottom">
+    ${shot ? `<button class="btn filled">${X.copy}Kopieren und Screenshot löschen</button>` : `<button class="btn filled">${X.save}Als Kopie speichern</button>`}
+    <div class="row3">${shot ? `<button class="btn text">Speichern</button>` : ''}<button class="btn text">Ersetzen</button><button class="btn text">Teilen</button>${shot ? '' : `<button class="btn text">Kopieren</button>`}</div></div>`;
+}
+document.body.innerHTML = html;
+</script>
+</body>
+</html>
