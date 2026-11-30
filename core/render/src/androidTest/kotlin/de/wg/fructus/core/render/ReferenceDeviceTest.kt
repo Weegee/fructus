@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package de.wg.fructus.core.render
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Half
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.zip.GZIPInputStream
+import kotlin.math.abs
+
+/**
+ * 10.4-11: renders the reference images of bench/referenz with the device driver and compares
+ * them with the results of Mesa. Each result is one JSON line in logcat (tag FructusRender) and
+ * in files/render-compare.jsonl of the test app.
+ */
+@RunWith(AndroidJUnit4::class)
+class ReferenceDeviceTest {
+    private val context = InstrumentationRegistry.getInstrumentation().context
+    private val assets = context.assets
+
+    @Test
+    fun deviceDriverMatchesMesaWithinHalfFloatPrecision() {
+        val cases = JSONObject(assets.open("cases.json").use { it.readBytes().decodeToString() })
+        val maxOutput = cases.getJSONObject("tolerance").getInt("output8")
+        val maxUlp = cases.getJSONObject("tolerance").getInt("linearF16Ulp")
+        val report = File(context.filesDir, "render-compare.jsonl").apply { writeText("") }
+        val failures = mutableListOf<String>()
+        GlesRenderer(assets).use { renderer ->
+            val images = cases.getJSONArray("images")
+            val list = cases.getJSONArray("cases")
+            for (i in 0 until images.length()) {
+                val image = images.getString(i)
+                val source = decode("input/$image.png")
+                for (j in 0 until list.length()) {
+                    val case = list.getJSONObject(j)
+                    val name = case.getString("name")
+                    val result = renderer.render(BitmapTileSource(source), params(case), keepLinear = true)
+                    val expected = decode("expected/$image--$name.png")
+                    val output8 = maxDifference(result.output, expected)
+                    val ulp = maxUlp(result.linear!!, readHalf("expected/$image--$name.lin.f16"))
+                    val ok = output8 <= maxOutput && ulp <= maxUlp
+                    val line = JSONObject()
+                        .put("probe", "10.4-11").put("image", image).put("case", name)
+                        .put("renderer", renderer.rendererName).put("output8", output8)
+                        .put("linearF16Ulp", ulp).put("ok", ok).toString()
+                    Log.i("FructusRender", line)
+                    report.appendText(line + "\n")
+                    if (!ok) failures += line
+                }
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun decode(path: String): Bitmap = assets.open(path).use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPremultiplied = false })!!
+    }
+
+    /** The packager stores `.gz` assets unpacked under the name without `.gz`; both forms are read. */
+    private fun readHalf(path: String): ShortArray {
+        val bytes = runCatching { assets.open(path).use { it.readBytes() } }
+            .getOrElse { GZIPInputStream(assets.open("$path.gz")).use { it.readBytes() } }
+        return ShortArray(bytes.size / 2) { i -> ((bytes[2 * i].toInt() and 0xff) or (bytes[2 * i + 1].toInt() shl 8)).toShort() }
+    }
+
+    private fun params(case: JSONObject): RenderParams {
+        val g = case.optJSONObject("geometry")
+        val crop = g?.optJSONArray("crop")?.let { PixelRect(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
+        return RenderParams(
+            exposureEv = case.optDouble("exposureEv", 0.0).toFloat(),
+            contrast = case.optDouble("contrast", 1.0).toFloat(),
+            geometry = Geometry(g?.optInt("quarterTurns", 0) ?: 0, g?.optBoolean("mirror", false) ?: false, crop),
+        )
+    }
+
+    private fun maxDifference(a: Bitmap, b: Bitmap): Int {
+        if (a.width != b.width || a.height != b.height) return 999
+        val pa = IntArray(a.width * a.height).also { a.getPixels(it, 0, a.width, 0, 0, a.width, a.height) }
+        val pb = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        var max = 0
+        for (i in pa.indices) for (shift in intArrayOf(0, 8, 16, 24)) {
+            max = maxOf(max, abs((pa[i] ushr shift and 0xff) - (pb[i] ushr shift and 0xff)))
+        }
+        return max
+    }
+
+    private fun maxUlp(linear: FloatArray, expected: ShortArray): Int {
+        if (linear.size != expected.size) return 999
+        fun ordered(bits: Int): Int = if (bits and 0x8000 != 0) 0x8000 - bits else bits
+        var max = 0
+        for (i in linear.indices) {
+            val got = Half.toHalf(linear[i]).toInt() and 0xffff
+            max = maxOf(max, abs(ordered(got) - ordered(expected[i].toInt() and 0xffff)))
+        }
+        return max
+    }
+}
