@@ -95,17 +95,18 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         originalBitmap = null
         viewModelScope.launch {
             val app = getApplication<Application>()
+            var imported = false
             val result = withContext(io) {
                 try {
                     val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                         ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment ?: ""
                     val d = Draft(name, app.contentResolver.getType(uri) ?: "", System.currentTimeMillis())
                     val input = app.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+                    imported = true // importSource replaces the old session from its first step on
                     input.use { store.importSource(it, d) }
                     d to decode(store.sourceFile, PREVIEW_LONG_EDGE)
                 } catch (e: IOException) {
                     Log.w(TAG, "cannot open $uri", e)
-                    store.clear()
                     if (e is FileNotFoundException) R.string.error_read
                     else if (app.filesDir.usableSpace < 64L shl 20) R.string.error_space else R.string.error_format
                 } catch (e: SecurityException) {
@@ -118,6 +119,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 controller.replace(History())
                 showSource(result.second as Bitmap)
             } else {
+                // Failed before the copy began: the old draft is intact, offer it again.
+                // Failed during or after the copy: remove what is left of the new session.
+                draft = withContext(io) {
+                    if (imported) store.clear()
+                    store.load() ?: null.also { store.clear() }
+                }
                 fail(result as Int)
             }
         }
@@ -216,8 +223,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         const val KEY_EDITOR = "editor_open"
         const val THUMB_EDGE = 192
 
-        /** Decodes [file] upright (EXIF applied by ImageDecoder) with the long edge at most [edge]. */
-        fun decode(file: File, edge: Int): Bitmap =
+        /**
+         * Decodes [file] upright (EXIF applied by ImageDecoder) with the long edge at most [edge].
+         * A broken file ends as [IOException], never as a crash, whatever the decoder throws.
+         */
+        fun decode(file: File, edge: Int): Bitmap = try {
+            decodeUnchecked(file, edge)
+        } catch (e: RuntimeException) {
+            throw IOException("cannot decode $file", e)
+        }
+
+        private fun decodeUnchecked(file: File, edge: Int): Bitmap =
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val w = info.size.width
