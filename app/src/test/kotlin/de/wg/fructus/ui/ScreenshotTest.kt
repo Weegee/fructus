@@ -19,7 +19,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the views for the render check: 448 and 360 dp wide, light, dark and text at 200 %.
+ * Renders the views for the render check: 448 and 360 dp wide, light, dark and text at 200 %;
+ * the editor also in landscape (997 × 448 and 800 × 360 dp).
  * Files land in app/build/screenshots/; docs/entwicklung/ui.md says how to look at them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -67,6 +68,15 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
     fun editorEnglishDark360() = shoot("editor-en-dunkel-360", dark = true) { editor() }
+
+    @Test @Config(qualifiers = "de-w997dp-h448dp-land-xhdpi")
+    fun editorLandscapeLight() = shoot("editor-quer-hell-997", dark = false) { editor() }
+
+    @Test @Config(qualifiers = "de-w997dp-h448dp-land-night-xhdpi")
+    fun editorLandscapeDark() = shoot("editor-quer-dunkel-997", dark = true) { editor() }
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    fun editorLandscapeFont200() = shoot("editor-quer-schrift200-800", dark = false, fontScale = 2f) { editor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun startLight448() = shoot("start-hell-448", dark = false) { start(withDraft = true) }

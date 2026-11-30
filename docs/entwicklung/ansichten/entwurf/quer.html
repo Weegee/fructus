@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Editor quer</title>
+<link rel="stylesheet" href="mock.css">
+<script src="mock.js"></script>
+<style>
+/* landscape layouts; sizes in dp as CSS px */
+body { flex-direction: row; }
+.col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.main { flex: 1 1 0; }
+.panel { flex: 0 0 400px; overflow-y: auto; background: var(--surface); scrollbar-width: none; }
+.panel .navbar { margin-top: auto; padding: 8px 0 12px; }
+.panel .topbar { min-height: 56px; padding: 4px 12px 4px 4px; }
+.panel .tools { padding-top: 4px; }
+
+/* B: navigation rail, list of tools */
+.rail { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0 12px; background: var(--surface); overflow-y: auto; scrollbar-width: none; }
+.rail .navitem { flex: none; width: 88px; }
+.rail .gap { flex: 1; }
+.side { flex: 0 0 344px; }
+.side .head { display: flex; align-items: center; gap: 4px; padding: 4px 12px 4px 4px; flex: none; }
+.tlist { flex: 1 1 0; overflow-y: auto; min-height: 96px; padding: 0 8px; scrollbar-width: none; }
+.trow { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; padding: 0 16px 0 12px; border-radius: 24px; font-size: .875rem; color: var(--on-surface); text-align: left; }
+.trow svg { color: var(--on-surface-variant); }
+.trow .name { flex: 1; }
+.trow .num { font-variant-numeric: tabular-nums; color: var(--on-surface-variant); }
+.trow .num.set { color: var(--primary); font-weight: 500; }
+.trow.on { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 500; }
+.trow.on svg { color: var(--on-secondary-container); }
+.side .sliderzone { border-top: 1px solid var(--outline-variant); padding-top: 4px; }
+
+/* C: top bar over the image, vertical tool column, vertical slider, rail */
+.bar { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 4px; min-height: 56px; flex: none; }
+.vtools { flex: 0 0 104px; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0; scrollbar-width: none; background: var(--surface); }
+.vtools .tool { min-width: 0; width: 100px; }
+.vslide { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; padding: 4px 0 8px; background: var(--surface); }
+.vslide .vname { font-size: .75rem; color: var(--on-surface-variant); text-align: center; line-height: 1.25; padding-top: 4px; }
+.vslide .value { min-width: 48px; padding: 0 8px; }
+.vtrack { position: relative; flex: 1 1 0; width: 48px; min-height: 64px; }
+.vtrack .track { position: absolute; top: 0; bottom: 0; left: 20px; width: 8px; border-radius: 4px; background: var(--secondary-container); }
+.vtrack .fill { position: absolute; left: 20px; width: 8px; background: var(--primary); }
+.vtrack .zero { position: absolute; top: 50%; left: 14px; height: 2px; width: 20px; margin-top: -1px; background: var(--on-surface-variant); border-radius: 1px; }
+.vtrack .thumb { position: absolute; left: 6px; width: 36px; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--primary); }
+.vrail { flex: 0 0 88px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0 12px; background: var(--surface-container); overflow-y: auto; scrollbar-width: none; }
+.vrail .navitem { flex: none; width: 88px; }
+</style>
+</head>
+<body>
+<script>
+'use strict';
+// Landscape editor (bug vky-m86). #a portrait controls in a right panel,
+// #b navigation rail and tool list, #c image first, vertical controls on the right.
+const v = (location.hash || '#a').slice(1);
+const edit = 'brightness(1.12) saturate(1.1)';
+const close = `<button class="iconbtn" aria-label="Schließen">${ICON.close}</button>`;
+const done = `<button class="btn filled">Fertig</button>`;
+const undo = `<button class="iconbtn" aria-label="Rückgängig">${ICON.undo}</button>
+  <button class="iconbtn" aria-label="Wiederholen" disabled>${ICON.redo}</button>`;
+const cmpReset = `<button class="btn text">Vergleichen</button><button class="btn text">Zurücksetzen</button>`;
+const navItems = (on) => [['tune', 'Anpassen'], ['filter', 'Filter'], ['crop', 'Zuschneiden']].map(([i, t]) =>
+  `<button class="navitem${i === on ? ' on' : ''}"><span class="pill">${ICON[i]}</span>${t}</button>`).join('');
+const canvas = `<div class="canvas">${scene({}, 'land', edit)}</div>`;
+
+function toolButtons() {
+  return TOOLS.map(([k, name, val]) => {
+    const on = k === 'belichtung', changed = val !== null && val !== 0;
+    return `<button class="tool${on ? ' on' : ''}${changed ? ' changed' : ''}" role="tab" aria-selected="${on}">
+      <span class="ring">${ICON[k]}</span>${name}<span class="val">${changed ? fmt(val) : ''}</span></button>`;
+  }).join('');
+}
+function slider(val) {
+  const pos = (val + 100) / 2, a = Math.min(pos, 50), b = Math.max(pos, 50);
+  return `<div class="slider" role="slider" aria-valuenow="${val}">
+    <div class="track"></div><div class="fill" style="left:${a}%;width:${b - a}%"></div>
+    <div class="zero"></div><div class="thumb" style="left:${pos}%"></div></div>`;
+}
+const sliderZone = `<div class="sliderzone">
+  <div class="sliderhead"><b>Belichtung</b><button class="value" aria-label="Wert +26, tippen setzt auf 0">+26</button></div>
+  <div class="sliderrow"><button class="iconbtn" aria-label="Weniger">${ICON.remove}</button>${slider(26)}<button class="iconbtn" aria-label="Mehr">${ICON.add}</button></div></div>`;
+
+let html;
+if (v === 'a') {
+  html = `${canvas}<div class="col panel">
+    <header class="topbar">${close}<span class="spacer"></span>${done}</header>
+    <div class="actions">${undo}<span class="spacer"></span>${cmpReset}</div>
+    <div class="tools" role="tablist">${toolButtons()}</div>${sliderZone}
+    <nav class="navbar">${navItems('tune')}</nav></div>`;
+} else if (v === 'b') {
+  const rows = TOOLS.map(([k, name, val]) => {
+    const on = k === 'belichtung';
+    return `<button class="trow${on ? ' on' : ''}" role="tab" aria-selected="${on}">${ICON[k]}<span class="name">${name}</span><span class="num${val ? ' set' : ''}">${val === null ? '' : fmt(val)}</span></button>`;
+  }).join('');
+  html = `<nav class="rail">${close}${navItems('tune')}<span class="gap"></span></nav>${canvas}
+  <div class="col side">
+    <div class="head">${undo}<span class="spacer"></span>${done}</div>
+    <div class="actions" style="padding-top:0">${cmpReset}</div>
+    <div class="tlist" role="tablist">${rows}</div>${sliderZone}</div>`;
+} else {
+  const pos = 50 - 26 / 2, a = Math.min(pos, 50), b = Math.max(pos, 50);
+  html = `<div class="col main">
+    <div class="bar">${close}${undo}<span class="spacer"></span>${cmpReset}${done}</div>${canvas}</div>
+  <div class="vtools" role="tablist">${toolButtons()}</div>
+  <div class="vslide"><span class="vname">Belichtung</span>
+    <button class="value" aria-label="Wert +26, tippen setzt auf 0">+26</button>
+    <button class="iconbtn" aria-label="Mehr">${ICON.add}</button>
+    <div class="vtrack" role="slider" aria-orientation="vertical" aria-valuenow="26"><div class="track"></div>
+      <div class="fill" style="top:${a}%;height:${b - a}%"></div><div class="zero"></div><div class="thumb" style="top:${pos}%"></div></div>
+    <button class="iconbtn" aria-label="Weniger">${ICON.remove}</button></div>
+  <nav class="vrail">${navItems('tune')}</nav>`;
+}
+document.body.innerHTML = html;
+</script>
+</body>
+</html>

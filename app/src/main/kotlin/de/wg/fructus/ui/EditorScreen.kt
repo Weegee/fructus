@@ -17,6 +17,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -80,6 +87,8 @@ import de.wg.fructus.core.edit.Adjustment
 /**
  * The editor, variant A of M0 (t2j-2y9): close and Done on top, the image, a row with undo, redo,
  * compare and reset, the tool row of the active area with one slider, the navigation bar.
+ * In landscape (wider than high and less than [LANDSCAPE_MAX_HEIGHT] high) the image sits left and
+ * the same controls in the same order fill a panel on the right (variant A of vky-m86).
  */
 @Composable
 fun EditorScreen(
@@ -90,35 +99,78 @@ fun EditorScreen(
     onDone: () -> Unit,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { EditorTopBar(controller.hasChanges, onClose, onDone) },
-        bottomBar = { AreaBar(controller.area, controller::selectArea) },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            ImageCanvas(original, if (controller.comparing) original else preview ?: original, controller.comparing,
-                Modifier.weight(1f).fillMaxWidth())
-            when (controller.area) {
-                Area.ADJUST -> {
-                    ActionRow(controller)
-                    ToolRow(controller)
-                    val tool = controller.selected
-                    if (tool == null) AutoZone(controller) else SliderZone(controller, tool)
+    val shown = if (controller.comparing) original else preview ?: original
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight && maxHeight < LANDSCAPE_MAX_HEIGHT) {
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbar) },
+                contentWindowInsets = WindowInsets.safeDrawing,
+            ) { padding ->
+                Row(Modifier.fillMaxSize().padding(padding)) {
+                    ImageCanvas(original, shown, controller.comparing, Modifier.weight(1f).fillMaxHeight())
+                    // The slider and the area bar stay put; at large text only the part above scrolls.
+                    Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            EditorTopBar(controller.hasChanges, onClose, onDone, insets = false)
+                            ToolChoice(controller)
+                        }
+                        ToolValue(controller)
+                        AreaBar(controller.area, controller::selectArea, insets = false)
+                    }
                 }
-                else -> {
-                    ActionRow(controller)
-                    Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
+            }
+        } else {
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbar) },
+                topBar = { EditorTopBar(controller.hasChanges, onClose, onDone) },
+                bottomBar = { AreaBar(controller.area, controller::selectArea) },
+            ) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    ImageCanvas(original, shown, controller.comparing, Modifier.weight(1f).fillMaxWidth())
+                    ToolZone(controller)
                 }
             }
         }
     }
 }
 
+/** Landscape layout only below this height; taller windows (tablets) keep the portrait order. */
+private val LANDSCAPE_MAX_HEIGHT = 600.dp
+
+/** Width of the control panel in landscape: room for the action row and five tools. */
+private val PANEL_WIDTH = 400.dp
+
+/** Action row and the controls of the active area. */
 @Composable
-private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onDone: () -> Unit) {
+private fun ToolZone(controller: EditorController) {
+    ToolChoice(controller)
+    ToolValue(controller)
+}
+
+/** Action row and the tool row of the active area. */
+@Composable
+private fun ToolChoice(controller: EditorController) {
+    ActionRow(controller)
+    when (controller.area) {
+        Area.ADJUST -> ToolRow(controller)
+        else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
+    }
+}
+
+/** The slider of the selected tool, or the Auto switch. */
+@Composable
+private fun ToolValue(controller: EditorController) {
+    if (controller.area != Area.ADJUST) return
+    val tool = controller.selected
+    if (tool == null) AutoZone(controller) else SliderZone(controller, tool)
+}
+
+@Composable
+private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onDone: () -> Unit, insets: Boolean = true) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(start = 4.dp, end = 12.dp),
+        Modifier.fillMaxWidth().then(if (insets) Modifier.statusBarsPadding() else Modifier)
+            .heightIn(min = 64.dp).padding(start = 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) {
@@ -335,8 +387,8 @@ private fun AutoZone(controller: EditorController) {
 }
 
 @Composable
-private fun AreaBar(area: Area, onSelect: (Area) -> Unit) {
-    NavigationBar {
+private fun AreaBar(area: Area, onSelect: (Area) -> Unit, insets: Boolean = true) {
+    NavigationBar(windowInsets = if (insets) NavigationBarDefaults.windowInsets else WindowInsets(0)) {
         listOf(
             Triple(Area.ADJUST, R.drawable.ic_tune, R.string.area_adjust),
             Triple(Area.FILTER, R.drawable.ic_filter, R.string.area_filter),
