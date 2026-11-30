@@ -80,10 +80,14 @@
 
     <string name="crop_rotate">Um 90° drehen</string>
     <string name="crop_mirror">Spiegeln</string>
+    <string name="crop_rotate_label">Drehen</string>
+    <string name="crop_reset">Zuschnitt zurücksetzen</string>
+    <string name="crop_hint_locked">Seitenverhältnis gesperrt: %1$s</string>
+    <string name="crop_hint_free">Seitenverhältnis frei</string>
     <string name="crop_aspect_title">Seitenverhältnis</string>
     <string name="crop_aspect_button">Seitenverhältnis, %1$s</string>
-    <string name="crop_portrait">Hochformat</string>
-    <string name="crop_landscape">Querformat</string>
+    <string name="crop_portrait">Hoch</string>
+    <string name="crop_landscape">Quer</string>
     <string name="crop_shape_original">Original</string>
     <string name="crop_shape_free">Frei</string>
     <string name="crop_shape_square">Quadrat</string>

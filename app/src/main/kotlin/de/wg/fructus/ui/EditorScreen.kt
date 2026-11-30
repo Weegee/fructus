@@ -276,7 +276,7 @@ private fun ActionRow(controller: EditorController) {
         Spacer(Modifier.weight(1f))
         CompareButton(controller)
         TextButton(onClick = controller::reset, enabled = controller.canReset) {
-            Text(stringResource(R.string.editor_reset))
+            Text(stringResource(if (controller.area == Area.CROP) R.string.crop_reset else R.string.editor_reset))
         }
     }
 }

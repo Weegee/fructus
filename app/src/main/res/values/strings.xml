@@ -82,6 +82,10 @@
 
     <string name="crop_rotate">Rotate 90°</string>
     <string name="crop_mirror">Mirror</string>
+    <string name="crop_rotate_label">Rotate</string>
+    <string name="crop_reset">Reset crop</string>
+    <string name="crop_hint_locked">Aspect ratio locked: %1$s</string>
+    <string name="crop_hint_free">Aspect ratio free</string>
     <string name="crop_aspect_title">Aspect ratio</string>
     <string name="crop_aspect_button">Aspect ratio, %1$s</string>
     <string name="crop_portrait">Portrait</string>

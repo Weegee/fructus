@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -117,6 +119,38 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-night-xhdpi")
     fun cropLandscapeFont200() = shoot("zuschneiden-quer-schrift200-800", dark = true, fontScale = 2f) { cropEditor() }
+
+    /** The crop area while the right edge is dragged: the hint chip says the 4:3 shape is locked. */
+    private fun shootCropHint(name: String, dark: Boolean, fontScale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        val photo = samplePhoto().asImageBitmap()
+        val upright = ImageSize(photo.width, photo.height)
+        val crop = Crop().withAspect(AspectRatio.R4_3, null, upright).withAngle(-35, upright)
+        val controller = EditorController(History().commit(EditState.DEFAULT.withCrop(crop))).also { it.selectArea(Area.CROP) }
+        compose.setContent { FructusTheme(dark = dark) { EditorScreen(controller, photo, photo, onClose = {}, onDone = {}) } }
+        compose.waitForIdle()
+        val size = compose.onNodeWithTag("crop-canvas").fetchSemanticsNode().size
+        val rect = controller.live.crop.rect(upright)
+        val margin = 28 * RuntimeEnvironment.getApplication().resources.displayMetrics.density
+        val frame = frameOnScreen(rect, fitView(rect, size.width.toFloat(), size.height.toFloat(), margin), size.width.toFloat(), size.height.toFloat())
+        compose.onNodeWithTag("crop-canvas").performTouchInput {
+            down(frame.centerRight)
+            moveBy(Offset(-40f, 0f))
+            moveBy(Offset(-40f, 0f))
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+        compose.onNodeWithTag("crop-canvas").performTouchInput { up() }
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun cropHintLight448() = shootCropHint("zuschneiden-hinweis-hell-448", dark = false)
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun cropHintEnglishDark360() = shootCropHint("zuschneiden-hinweis-en-dunkel-360", dark = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun cropHintFont200at360() = shootCropHint("zuschneiden-hinweis-schrift200-360", dark = false, fontScale = 2f)
 
     /** The aspect ratio sheet over the crop area; a sheet is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)

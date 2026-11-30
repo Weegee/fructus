@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -89,6 +90,52 @@ class CropZoneTest {
             val d = compose.density.density
             assertTrue("$tag is ${b.width / d} x ${b.height / d} dp", b.width >= 48 * d - 1 && b.height >= 48 * d - 1)
         }
+    }
+
+    @Test
+    fun rotateAndMirrorCarryALabelUnderTheIcon() {
+        compose.onNodeWithText("Rotate").assertIsDisplayed()
+        compose.onNodeWithText("Mirror").assertIsDisplayed()
+        compose.onNodeWithTag("rotate").assertContentDescriptionEquals("Rotate 90°")
+    }
+
+    @Test
+    fun theHintNamesALockedShapeWhileAnEdgeIsDraggedAndFadesAfterRelease() {
+        controller.setAspect(AspectRatio.R4_3, null, upright)
+        compose.waitForIdle()
+        compose.onNodeWithTag("crop-hint").assertDoesNotExist()
+        val f = frame()
+        compose.onNodeWithTag("crop-canvas").performTouchInput {
+            down(f.centerRight)
+            moveBy(Offset(-40f, 0f))
+            moveBy(Offset(-40f, 0f))
+        }
+        compose.onNodeWithTag("crop-hint").assertIsDisplayed()
+        compose.onNodeWithText("Aspect ratio locked: 4:3").assertIsDisplayed()
+        compose.onNodeWithTag("crop-canvas").performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(3000)
+        compose.onNodeWithTag("crop-hint").assertDoesNotExist()
+    }
+
+    @Test
+    fun theHintSaysFreeForTheFreeShapeAndStaysAwayWhenTheImageIsMoved() {
+        val f = frame()
+        compose.onNodeWithTag("crop-canvas").performTouchInput {
+            down(f.center)
+            moveBy(Offset(30f, 0f))
+            moveBy(Offset(30f, 0f))
+        }
+        compose.onNodeWithTag("crop-hint").assertDoesNotExist()
+        compose.onNodeWithTag("crop-canvas").performTouchInput { up() }
+        compose.waitForIdle()
+        val g = frame()
+        compose.onNodeWithTag("crop-canvas").performTouchInput {
+            down(g.centerRight)
+            moveBy(Offset(-40f, 0f))
+            moveBy(Offset(-40f, 0f))
+        }
+        compose.onNodeWithText("Aspect ratio free").assertIsDisplayed()
+        compose.onNodeWithTag("crop-canvas").performTouchInput { up() }
     }
 
     @Test
@@ -232,7 +279,7 @@ class CropZoneTest {
         controller.slide(de.wg.fructus.core.edit.Adjustment.EXPOSURE, 20)
         controller.commitPending()
         compose.onNodeWithTag("rotate").performClick()
-        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithText("Reset crop").performClick()
         assertTrue(controller.live.crop.isDefault)
         assertEquals(20, controller.live[de.wg.fructus.core.edit.Adjustment.EXPOSURE])
     }

@@ -63,3 +63,9 @@ fun formatAngle(tenths: Int, locale: java.util.Locale): String {
     val a = kotlin.math.abs(tenths)
     return (if (tenths < 0) "−" else "+") + "${a / 10}$sep${a % 10}°"
 }
+
+/** A label of the straighten ruler: whole degrees with a real minus sign, no plus, locale digits. */
+fun formatRulerLabel(degrees: Int, locale: java.util.Locale): String {
+    val digits = java.text.NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false }.format(kotlin.math.abs(degrees))
+    return if (degrees < 0) "−$digits" else digits
+}

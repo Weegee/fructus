@@ -134,6 +134,9 @@ class CropControllerTest {
         assertEquals("−3,5°", formatAngle(-35, Locale.GERMAN))
         assertEquals("−3.5°", formatAngle(-35, Locale.US))
         assertEquals("+12,0°", formatAngle(120, Locale.GERMAN))
+        assertEquals("−45", formatRulerLabel(-45, Locale.GERMAN))
+        assertEquals("0", formatRulerLabel(0, Locale.US))
+        assertEquals("30", formatRulerLabel(30, Locale.GERMAN))
         assertEquals("0°", formatAngle(0, Locale.GERMAN))
     }
 }

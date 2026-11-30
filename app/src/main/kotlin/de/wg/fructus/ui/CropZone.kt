@@ -2,9 +2,11 @@
 package de.wg.fructus.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -13,6 +15,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,7 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
@@ -52,6 +55,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -82,7 +88,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.wg.fructus.R
@@ -100,6 +108,9 @@ private val HANDLE_TOUCH = 48.dp
 
 /** The frame never gets smaller than this on the screen while it is dragged. */
 private val MIN_FRAME = 96.dp
+
+/** Top of the number line under the ruler ticks. */
+private val RULER_LABEL_TOP = 57.dp
 
 /** Pixels per degree of the straighten ruler. */
 private val RULER_DEGREE = 12.dp
@@ -127,6 +138,13 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
         // While the image is dragged the frame stays on the screen and the view follows the crop.
         var moving by remember { mutableStateOf(false) }
         val dragging = controller.cropDragging
+        // The hint chip shows while a handle is dragged and fades out a moment after release.
+        var handleDragging by remember { mutableStateOf(false) }
+        val hintAlpha by animateFloatAsState(
+            if (handleDragging) 1f else 0f,
+            tween(durationMillis = if (handleDragging) 120 else 400, delayMillis = if (handleDragging) 0 else 1000),
+            label = "crop hint",
+        )
         LaunchedEffect(target, dragging) {
             if (!dragging) view.animateTo(target, tween(250))
         }
@@ -146,7 +164,7 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
                         val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                             ?: return@awaitEachGesture
                         val minPx = (minFrame / startView.scale).toDouble()
-                        if (handle == null) moving = true
+                        if (handle == null) moving = true else handleDragging = true
                         drag(down.id) { change ->
                             change.consume()
                             val dx = (change.position.x - slop.position.x) / startView.scale.toDouble()
@@ -154,6 +172,7 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
                             if (handle != null) controller.resizeCrop(handle, dx, dy, sz, minPx)
                             else controller.moveCrop(dx, dy, sz)
                         }
+                        handleDragging = false
                         scope.launch {
                             if (handle == null) {
                                 // Hand the view over from "follows the crop" to the animation without a jump.
@@ -168,6 +187,25 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
         ) {
             drawCrop(shown, upright, crop, shownView, frameOnScreen(rect, shownView, width, height))
         }
+        if (hintAlpha > 0f) AspectHint(crop.aspect, Modifier.align(Alignment.TopCenter).alpha(hintAlpha))
+    }
+}
+
+/** Says while a handle is dragged whether the shape holds the frame's proportions; a scrim keeps it readable on any photo. */
+@Composable
+private fun AspectHint(aspect: AspectRatio, modifier: Modifier = Modifier) {
+    val text = if (aspect == AspectRatio.FREE) stringResource(R.string.crop_hint_free)
+    else stringResource(R.string.crop_hint_locked, shapeName(aspect))
+    Surface(
+        modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp).testTag("crop-hint"),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Black.copy(alpha = 0.7f),
+        contentColor = Color.White,
+    ) {
+        Text(
+            text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -230,12 +268,14 @@ fun CropRow(controller: EditorController, upright: ImageSize?) {
         verticalArrangement = Arrangement.Center,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = controller::rotateLeft, enabled = upright != null, modifier = Modifier.testTag("rotate")) {
-            Icon(painterResource(R.drawable.ic_rotate_left), stringResource(R.string.crop_rotate))
-        }
-        IconButton(onClick = controller::mirror, enabled = upright != null, modifier = Modifier.testTag("mirror")) {
-            Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.crop_mirror))
-        }
+        LabeledIconButton(
+            R.drawable.ic_rotate_left, stringResource(R.string.crop_rotate), stringResource(R.string.crop_rotate_label),
+            controller::rotateLeft, upright != null, Modifier.testTag("rotate"),
+        )
+        LabeledIconButton(
+            R.drawable.ic_flip, stringResource(R.string.crop_mirror), stringResource(R.string.crop_mirror),
+            controller::mirror, upright != null, Modifier.testTag("mirror"),
+        )
         Spacer(Modifier.weight(1f))
         val label = if (upright == null) "" else shapeLabel(controller.live.crop, upright)
         val description = stringResource(R.string.crop_aspect_button, label)
@@ -255,6 +295,30 @@ fun CropRow(controller: EditorController, upright: ImageSize?) {
             val keep = if (aspect == AspectRatio.ORIGINAL) null else controller.live.crop.landscape
             controller.setAspect(aspect, keep, upright)
         }, onOrientation = { controller.setAspect(controller.live.crop.aspect, it, upright) }, onDismiss = { sheet = false })
+    }
+}
+
+/** An icon with a short label under it; the touch target is at least 48 dp, the spoken text is [description]. */
+@Composable
+private fun LabeledIconButton(
+    icon: Int,
+    description: String,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    Column(
+        modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(icon), null, tint = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color)
     }
 }
 
@@ -315,8 +379,8 @@ private fun AspectSheet(
                         contentPadding = PaddingValues(horizontal = 4.dp),
                         modifier = Modifier.heightIn(min = 48.dp).testTag(if (value) "landscape" else "portrait"),
                     ) {
-                        // One word per segment, never broken: with the small padding both fit at 200 % on 360 dp.
-                        Text(stringResource(label), maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+                        // Short words that follow the system text size; up to two lines at large text.
+                        Text(stringResource(label), maxLines = 2, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -410,8 +474,13 @@ private fun AngleRuler(
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val latest by rememberUpdatedState(tenths)
+    val locale = LocalConfiguration.current.locales[0]
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
+    // Room for the ticks and the dot, and under them one line of numbers that grows with the text size.
+    val labelLine = with(LocalDensity.current) { labelStyle.lineHeight.toDp() }
     Canvas(
-        Modifier.fillMaxWidth().height(56.dp).testTag("ruler")
+        Modifier.fillMaxWidth().height(RULER_LABEL_TOP + labelLine + 4.dp).testTag("ruler")
             .semantics {
                 contentDescription = name
                 stateDescription = valueText
@@ -458,6 +527,13 @@ private fun AngleRuler(
                 tick.copy(alpha = if (long) 0.9f else 0.7f), Offset(x, top), Offset(x, bottom),
                 strokeWidth = (if (long) 2f else 1.5f).dp.toPx(),
             )
+        }
+        // The numbers every 15 degrees, centred under their tick and moving with the ruler.
+        for (k in -45..45 step 15) {
+            val x = cx + (k - value) * perDegree
+            val text = measurer.measure(formatRulerLabel(k, locale), labelStyle, softWrap = false)
+            if (x + text.size.width / 2 < 0 || x - text.size.width / 2 > size.width) continue
+            drawText(text, topLeft = Offset(x - text.size.width / 2, RULER_LABEL_TOP.toPx()))
         }
         // A dot below the zero tick shows where level is.
         drawCircle(tick, 3.dp.toPx(), Offset(cx - value * perDegree, 50.dp.toPx()))
