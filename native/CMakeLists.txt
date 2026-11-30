@@ -11,6 +11,11 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Bundled projects call option(); let our cache settings win (libwebp sets an old policy).
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 
+# Debug builds keep their debug info but are optimised as well: unoptimised, the bundled codecs
+# encode 30 to 60 times slower and the encode times on the phone mean nothing.
+string(APPEND CMAKE_C_FLAGS_DEBUG " -O2")
+string(APPEND CMAKE_CXX_FLAGS_DEBUG " -O2")
+
 set(FRUCTUS_DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.deps" CACHE PATH
     "Where the pinned third-party sources are unpacked")
 include(deps.cmake)

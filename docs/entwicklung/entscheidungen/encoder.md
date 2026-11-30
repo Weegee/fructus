@@ -27,6 +27,11 @@ On the build machine with `make bench` (evidence: [encoder-messung.md](encoder-m
   range of "Smaller".
 - **Encode time on the build machine:** jpegli 4:4:4 28 ms per megapixel, libjpeg-turbo 4:4:4 27 ms; not
   the 2- to 8-fold slowdown a third-party test reported.
+- **Encode times on the test device** (10.4-9, time part; device test `encodeTimesOn12Megapixels`,
+  12 MP noise pattern, median of three, 2026-11-30): jpegli quality 97 4:4:4 1.5 s, quality 75
+  4:2:0 0.36 s, platform JPEG quality 95 0.25 s; libwebp lossy 1.9 s, lossless 6.4 s; platform
+  WebP lossless 2.4 s, PNG 2.1 s. Debug builds compile the codecs with `-O2` since then; without
+  it jpegli took 15.5 s and libwebp lossy 34 s.
 - **Quality search** (T-Q-2): 55 of 56 suggestions within ±3 points of the target on the whole
   image. **Size estimate** (T-Q-3): median error 5.0 % on the large images. **Repeatability**
   (T-Q-4): a second run gave the same sizes and scores for all 1456 measurements.
@@ -40,9 +45,8 @@ scans at 0.4 megapixels, no phone photos.
 
 ## Open
 
-- Encode times on the test device (10.4-9, time part): device test `encodeTimesOn12Megapixels`.
 - Benchmark with own phone photos and screenshots (plan 9.6); the Optimal level may drop for
   denoised phone photos.
 - Visual check of quality 97 against 94 and 96 by the user.
-- If jpegli turns out too slow on the test device, libjpeg-turbo takes over (R4); the limit follows
-  from the measured times and is not set yet.
+- jpegli at quality 97 takes six times as long as the platform encoder (1.5 s against 0.25 s for
+  12 MP). Whether that is too slow and libjpeg-turbo takes over (R4) is the owner's decision.
