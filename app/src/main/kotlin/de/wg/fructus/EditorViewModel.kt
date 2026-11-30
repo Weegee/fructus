@@ -27,6 +27,7 @@ import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.edit.History
+import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SourceRef
 import de.wg.fructus.core.io.ReplaceResult
 import de.wg.fructus.core.io.SafeReplace
@@ -43,6 +44,7 @@ import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.io.Targets
+import de.wg.fructus.ui.Area
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
 import de.wg.fructus.ui.ExportSheetState
@@ -59,6 +61,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -137,10 +140,14 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             if (found != null && saved.get<Boolean>(KEY_EDITOR) == true) openDraft() else refreshCard()
         }
         viewModelScope.launch {
-            snapshotFlow { controller.live to originalBitmap }
+            // The crop area shows the whole upright image, so leaving or entering it renders again.
+            snapshotFlow { Triple(controller.live, originalBitmap, controller.area == Area.CROP) }
+                .map { (state, source, cropping) ->
+                    source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }
+                }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { (state, source) -> if (source != null) preview = render(source, state.toRenderParams()) }
+                .collect { next -> if (next != null) preview = render(next.first, next.second) }
         }
     }
 
@@ -357,9 +364,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val d = draft ?: return
         val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER) else ExportQuality.Optimal
         val opts = options.copy(quality = other)
-        val params = controller.live.toRenderParams()
+        val live = controller.live
         otherJob?.cancel()
-        val job = viewModelScope.async(io) { runExport(d, params, opts, "other") }
+        val job = viewModelScope.async(io) { runExport(d, live.toRenderParams(sourceSize()), opts, "other") }
         otherJob = job
         viewModelScope.launch {
             val file = job.await() ?: return@launch
@@ -565,8 +572,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private fun startExport() {
         val d = draft ?: return
-        val params = controller.live.toRenderParams()
-        val key = Triple(d.session, controller.live, options)
+        val live = controller.live
+        val key = Triple(d.session, live, options)
         if (exportKey == key && exportJob?.isCancelled == false) {
             exportJob?.let { job -> if (job.isCompleted) viewModelScope.launch { showExport(job.await()) } }
             return
@@ -574,10 +581,32 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportJob?.cancel()
         exportKey = key
         val opts = options
-        val job = viewModelScope.async(io) { runExport(d, params, opts, "export") }
+        val job = viewModelScope.async(io) { runExport(d, live.toRenderParams(sourceSize()), opts, "export") }
         exportJob = job
         viewModelScope.launch { showExport(job.await()) }
     }
+
+    /** Size of the session copy as the export decodes it (upright), read once per session. */
+    private fun sourceSize(): ImageSize {
+        val session = draft?.session
+        sizeCache?.let { if (it.first == session) return it.second }
+        var size: ImageSize? = null
+        try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(store.sourceFile)) { decoder, info, _ ->
+                size = ImageSize(info.size.width, info.size.height)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSize(1, 1)
+            }.recycle()
+        } catch (e: IOException) {
+            Log.w(TAG, "cannot read the size of the session copy", e)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "cannot read the size of the session copy", e)
+        }
+        // A copy that cannot be read ends the export on its own; the size only has to be valid.
+        return (size ?: ImageSize(1, 1)).also { if (size != null) sizeCache = session to it }
+    }
+
+    private var sizeCache: Pair<String?, ImageSize>? = null
 
     private suspend fun runExport(d: Draft, params: RenderParams, opts: ExportOptions, name: String): ExportedFile? = try {
         exporter.export(store.sourceFile, d.sourceName, params, opts, name) { bitmap, p ->

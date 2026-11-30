@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,7 +15,10 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.core.edit.Adjustment
+import de.wg.fructus.core.edit.AspectRatio
+import de.wg.fructus.core.edit.Crop
 import de.wg.fructus.core.edit.EditState
+import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.History
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +58,18 @@ class ScreenshotTest {
         EditorScreen(c, photo, photo, onClose = {}, onDone = {})
     }
 
+    /** The crop area as the picked variant shows it: 4:3 frame, straightened by -3.5 degrees. */
+    @Composable
+    private fun cropEditor() {
+        val photo = remember { samplePhoto().asImageBitmap() }
+        val c = remember {
+            val upright = ImageSize(photo.width, photo.height)
+            val crop = Crop().withAspect(AspectRatio.R4_3, null, upright).withAngle(-35, upright)
+            EditorController(History().commit(EditState.DEFAULT.withCrop(crop))).also { it.selectArea(Area.CROP) }
+        }
+        EditorScreen(c, photo, photo, onClose = {}, onDone = {})
+    }
+
     @Composable
     private fun start(withDraft: Boolean) {
         val card = if (withDraft) DraftCard("PXL_20261128_090712.jpg", "28. Nov., 09:14", samplePhoto(192, 144).asImageBitmap()) else null
@@ -83,6 +99,43 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
     fun editorLandscapeFont200() = shoot("editor-quer-schrift200-800", dark = false, fontScale = 2f) { editor() }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun cropLight448() = shoot("zuschneiden-hell-448", dark = false) { cropEditor() }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun cropDark448() = shoot("zuschneiden-dunkel-448", dark = true) { cropEditor() }
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun cropFont200at360() = shoot("zuschneiden-schrift200-360", dark = false, fontScale = 2f) { cropEditor() }
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun cropEnglishDark360() = shoot("zuschneiden-en-dunkel-360", dark = true) { cropEditor() }
+
+    @Test @Config(qualifiers = "de-w997dp-h448dp-land-xhdpi")
+    fun cropLandscapeLight() = shoot("zuschneiden-quer-hell-997", dark = false) { cropEditor() }
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-night-xhdpi")
+    fun cropLandscapeFont200() = shoot("zuschneiden-quer-schrift200-800", dark = true, fontScale = 2f) { cropEditor() }
+
+    /** The aspect ratio sheet over the crop area; a sheet is its own window, so the whole screen is captured. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootAspectSheet(name: String, dark: Boolean, fontScale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        compose.setContent { FructusTheme(dark = dark) { cropEditor() } }
+        compose.onNodeWithTag("shape").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun aspectSheetLight448() = shootAspectSheet("zuschneiden-blatt-hell-448", dark = false)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun aspectSheetDark448() = shootAspectSheet("zuschneiden-blatt-dunkel-448", dark = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun aspectSheetFont200at360() = shootAspectSheet("zuschneiden-blatt-schrift200-360", dark = false, fontScale = 2f)
 
     /** The export sheet over the editor; a sheet is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)

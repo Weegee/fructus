@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
 import de.wg.fructus.R
 import de.wg.fructus.core.edit.Adjustment
+import de.wg.fructus.core.edit.ImageSize
 
 /**
  * The editor, variant A of M0 (t2j-2y9): close and Done on top, the image, a row with undo, redo,
@@ -100,6 +101,8 @@ fun EditorScreen(
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val shown = if (controller.comparing) original else preview ?: original
+    // The crop area works on the whole upright image; its size follows from the source and the turns.
+    val upright = original?.let { controller.live.crop.upright(ImageSize(it.width, it.height)) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight && maxHeight < LANDSCAPE_MAX_HEIGHT) {
             Scaffold(
@@ -107,14 +110,16 @@ fun EditorScreen(
                 contentWindowInsets = WindowInsets.safeDrawing,
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    ImageCanvas(original, shown, controller.comparing, Modifier.weight(1f).fillMaxHeight())
-                    // The slider and the area bar stay put; at large text only the part above scrolls.
+                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxHeight())
+                    // The slider and the area bar stay put; at large text only the part above scrolls (in the crop area the ruler scrolls too).
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             EditorTopBar(controller.hasChanges, onClose, onDone, insets = false)
-                            ToolChoice(controller)
+                            ToolChoice(controller, upright)
+                            // The crop area has more to reach than the tool areas, so its ruler scrolls with it.
+                            if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
-                        ToolValue(controller)
+                        if (controller.area != Area.CROP) ToolValue(controller, upright)
                         AreaBar(controller.area, controller::selectArea, insets = false)
                     }
                 }
@@ -126,8 +131,8 @@ fun EditorScreen(
                 bottomBar = { AreaBar(controller.area, controller::selectArea) },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    ImageCanvas(original, shown, controller.comparing, Modifier.weight(1f).fillMaxWidth())
-                    ToolZone(controller)
+                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth())
+                    ToolZone(controller, upright)
                 }
             }
         }
@@ -140,19 +145,30 @@ private val LANDSCAPE_MAX_HEIGHT = 600.dp
 /** Width of the control panel in landscape: room for the action row and five tools. */
 private val PANEL_WIDTH = 400.dp
 
+/** The image: in the crop area the frame canvas, elsewhere the result with zoom. */
+@Composable
+private fun ImageArea(controller: EditorController, original: ImageBitmap?, shown: ImageBitmap?, upright: ImageSize?, modifier: Modifier) {
+    if (controller.area == Area.CROP && !controller.comparing && shown != null && upright != null) {
+        CropCanvas(controller, shown, upright, modifier)
+    } else {
+        ImageCanvas(original, shown, controller.comparing, modifier)
+    }
+}
+
 /** Action row and the controls of the active area. */
 @Composable
-private fun ToolZone(controller: EditorController) {
-    ToolChoice(controller)
-    ToolValue(controller)
+private fun ToolZone(controller: EditorController, upright: ImageSize?) {
+    ToolChoice(controller, upright)
+    ToolValue(controller, upright)
 }
 
 /** Action row and the tool row of the active area. */
 @Composable
-private fun ToolChoice(controller: EditorController) {
+private fun ToolChoice(controller: EditorController, upright: ImageSize?) {
     ActionRow(controller)
     when (controller.area) {
         Area.ADJUST -> ToolRow(controller)
+        Area.CROP -> CropRow(controller, upright)
         else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
     }
@@ -160,7 +176,8 @@ private fun ToolChoice(controller: EditorController) {
 
 /** The slider of the selected tool, or the Auto switch. */
 @Composable
-private fun ToolValue(controller: EditorController) {
+private fun ToolValue(controller: EditorController, upright: ImageSize?) {
+    if (controller.area == Area.CROP) return AngleZone(controller, upright)
     if (controller.area != Area.ADJUST) return
     val tool = controller.selected
     if (tool == null) AutoZone(controller) else SliderZone(controller, tool)
@@ -258,7 +275,7 @@ private fun ActionRow(controller: EditorController) {
         }
         Spacer(Modifier.weight(1f))
         CompareButton(controller)
-        TextButton(onClick = controller::reset, enabled = controller.hasChanges) {
+        TextButton(onClick = controller::reset, enabled = controller.canReset) {
             Text(stringResource(R.string.editor_reset))
         }
     }

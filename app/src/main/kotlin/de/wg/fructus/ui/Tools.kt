@@ -52,3 +52,14 @@ fun formatValue(v: Int): String = when {
     v < 0 -> "−${-v}"
     else -> "0"
 }
+
+/**
+ * A straighten angle as people read it: −3,5° in German, −3.5° in English, with a real minus
+ * sign, a plus for the other direction and a plain 0°.
+ */
+fun formatAngle(tenths: Int, locale: java.util.Locale): String {
+    if (tenths == 0) return "0°"
+    val sep = java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    val a = kotlin.math.abs(tenths)
+    return (if (tenths < 0) "−" else "+") + "${a / 10}$sep${a % 10}°"
+}
