@@ -21,7 +21,12 @@ data class ExportOptions(
     val quality: ExportQuality = ExportQuality.Optimal,
     val keepHdr: Boolean = true,
     val removeLocation: Boolean = false,
-)
+) {
+    companion object {
+        /** Proposed "Smaller" value until M4's quality search runs on the device (PLAN 6.7). */
+        const val DEFAULT_SMALLER = 80
+    }
+}
 
 /** One finished export in the cache; every target writes exactly these bytes. */
 data class ExportedFile(
@@ -51,6 +56,8 @@ class Exporter(private val cacheDir: File, private val software: String) {
         sourceName: String,
         params: RenderParams,
         options: ExportOptions,
+        /** Base name of the file in the cache; a second export (size of the other choice) uses its own. */
+        fileName: String = "export",
         render: suspend (Bitmap, RenderParams) -> Bitmap,
     ): ExportedFile {
         val bytes = sourceFile.readBytes()
@@ -72,7 +79,7 @@ class Exporter(private val cacheDir: File, private val software: String) {
         val format = decoded.format.exportFormat
         val name = ExportNames.forExport(sourceName, format.extension)
         val dir = File(cacheDir, "export").apply { mkdirs() }
-        val target = File(dir, "export.${format.extension}")
+        val target = File(dir, "$fileName.${format.extension}")
         try {
             val size = Codec.export(bytes, image, options.quality, target, software, options.removeLocation, options.keepHdr)
             return ExportedFile(

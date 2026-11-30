@@ -39,7 +39,8 @@ class ExportSheetTest {
         screenshot: Boolean = false,
         size: String? = "4.2 MB",
     ) = ExportSheetState(format, ExportOptions(), size, failed = false, replace = replace,
-        copyAndDelete = screenshot, busy = false, originalSizeText = "3.8 MB", canKeepHdr = format == ImageFormat.JPEG)
+        copyAndDelete = screenshot, busy = false, originalSizeText = "3.8 MB", canKeepHdr = format == ImageFormat.JPEG,
+        hasLocation = format == ImageFormat.JPEG, otherSizeText = "1.6 MB")
 
     @Test
     fun photoShowsTheFourActions() {
@@ -50,8 +51,9 @@ class ExportSheetTest {
                     onShare = { done += "share" }, onCopy = { done += "copy" }))
             }
         }
-        compose.onNodeWithText("JPEG · Optimal · 4.2 MB").assertIsDisplayed()
-        compose.onNodeWithText("Android asks once").assertIsDisplayed()
+        compose.onNodeWithText("Save and share").assertIsDisplayed()
+        compose.onNodeWithText("JPEG · Optimal · 4.2 MB · with location").assertIsDisplayed()
+        compose.onNodeWithText("With one prompt from Android").assertIsDisplayed()
         for (label in listOf("Save as copy", "Replace original", "Share", "Copy to clipboard")) {
             compose.onNode(hasText(label) and hasClickAction(), useUnmergedTree = false).performClick()
         }
@@ -75,14 +77,14 @@ class ExportSheetTest {
         }
         compose.onNodeWithText("Copy and delete screenshot").assertIsDisplayed()
         compose.onNodeWithText("PNG · lossless · 1.4 MB").assertIsDisplayed()
-        compose.onNodeWithText("Without a prompt").assertIsDisplayed()
+        compose.onNodeWithText("Without a prompt from Android").assertIsDisplayed()
         compose.onNodeWithText("Copy to clipboard").assertDoesNotExist()
     }
 
     @Test
     fun actionsWaitWhileTheExportRuns() {
         compose.setContent { FructusTheme { ExportSheet(state(size = null), ExportActions()) } }
-        compose.onNodeWithText("JPEG · Optimal · calculating size…").assertIsDisplayed()
+        compose.onNodeWithText("JPEG · Optimal · calculating size… · with location").assertIsDisplayed()
         // Actions stay enabled; the view model runs them once the export is done.
         compose.onNode(hasText("Save as copy") and hasClickAction()).assertIsEnabled()
     }
@@ -98,6 +100,8 @@ class ExportSheetTest {
         compose.onNodeWithText("Format and size").performClick()
         compose.onNodeWithText("JPEG like the original").assertIsDisplayed()
         compose.onNodeWithText("4.2 MB instead of 3.8 MB in the original.").assertIsDisplayed()
+        // The size of the other choice shows before it is picked.
+        compose.onNodeWithText("1.6 MB at quality 80, may cost fine detail").assertIsDisplayed()
         compose.onNodeWithText("Smaller").performClick()
         assertEquals(ExportQuality.Smaller(80), options.quality)
         compose.onNodeWithTag("quality").assertIsDisplayed()
@@ -115,6 +119,7 @@ class ExportSheetTest {
         compose.onNodeWithText("Format and size").performClick()
         compose.onNodeWithText("PNG is always saved lossless").assertIsDisplayed()
         compose.onNodeWithText("Keep HDR").assertDoesNotExist()
+        compose.onNodeWithText("Remove location").assertDoesNotExist()
     }
 
     @Test

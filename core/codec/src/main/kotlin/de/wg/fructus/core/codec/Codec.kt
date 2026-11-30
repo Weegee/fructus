@@ -139,6 +139,10 @@ object Codec {
         }
     }
 
+    /** Whether the EXIF of [source] holds a location ("Remove location" then matters). */
+    fun hasLocation(source: ByteArray): Boolean =
+        runCatching { ExifInterface(source.inputStream()).latLong != null }.getOrDefault(false)
+
     /** EXIF tags that export sets anew or drops instead of copying. */
     private val NOT_COPIED = setOf(
         ExifInterface.TAG_ORIENTATION,

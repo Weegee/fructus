@@ -20,6 +20,11 @@
     <string name="export_format_row">Format und Größe</string>
     <string name="export_format_line">%1$s · %2$s · %3$s</string>
     <string name="export_no_location">ohne Standort</string>
+    <string name="export_with_location">mit Standort</string>
+    <string name="export_replace_undone">Original wiederhergestellt.</string>
+    <string name="export_undo_failed">Original nicht wiederhergestellt. Die bearbeitete Fassung bleibt.</string>
+    <string name="format_optimal_detail_size">Sieht aus wie vorher, %1$s</string>
+    <string name="format_smaller_detail_size">%1$s bei Qualität %2$d, kann feine Details kosten</string>
     <string name="export_size_calculating">Größe wird berechnet …</string>
     <string name="export_failed_line">Bild ließ sich nicht erzeugen. Schließen und erneut versuchen.</string>
     <string name="export_quality_optimal">Optimal</string>
@@ -28,8 +33,8 @@
     <string name="export_save">Als Kopie speichern</string>
     <string name="export_save_detail">in Pictures/Fructus</string>
     <string name="export_replace">Original ersetzen</string>
-    <string name="export_replace_direct">ohne Rückfrage</string>
-    <string name="export_replace_prompt">Android fragt einmal nach</string>
+    <string name="export_replace_direct">Ohne Rückfrage von Android</string>
+    <string name="export_replace_prompt">Mit einer Rückfrage von Android</string>
     <string name="export_replace_checking">Zugriff wird geprüft …</string>
     <string name="export_replace_heic">HEIC wird als JPEG gespeichert</string>
     <string name="export_replace_picker">Die Fotoauswahl erlaubt nur Lesen</string>

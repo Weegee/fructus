@@ -43,6 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -92,6 +97,10 @@ data class ExportSheetState(
     val originalSizeText: String? = null,
     /** The source has a gainmap that the export can keep. */
     val canKeepHdr: Boolean = false,
+    /** The source's EXIF holds a location. */
+    val hasLocation: Boolean = false,
+    /** Size of the quality choice that is not picked, once known ("Format and size"). */
+    val otherSizeText: String? = null,
 )
 
 /** Actions of the export sheet. */
@@ -103,6 +112,7 @@ class ExportActions(
     val onCopy: () -> Unit = {},
     val onCopyAndDelete: () -> Unit = {},
     val onOptions: (ExportOptions) -> Unit = {},
+    val onFormatPage: () -> Unit = {},
 )
 
 /** The export sheet (variant A, qhw-nf6) with its second page "Format and size" (variant A, na9-evj). */
@@ -114,13 +124,31 @@ fun ExportSheet(state: ExportSheetState, actions: ExportActions) {
     ModalBottomSheet(
         onDismissRequest = actions.onDismiss,
         sheetState = sheetState,
+        // A lighter surface than the default keeps the sheet's edge visible in dark mode.
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         // Back closes the second page first, then the sheet.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !formatPage),
     ) {
         BackHandler(enabled = formatPage) { formatPage = false }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        val scroll = rememberScrollState()
+        val fade = MaterialTheme.colorScheme.surfaceContainerHigh
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    // Shows that more follows below, for example with text at 200 %.
+                    if (scroll.canScrollForward) {
+                        val h = 48.dp.toPx()
+                        drawRect(Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade), startY = size.height - h, endY = size.height),
+                            topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
+                    }
+                }
+                .verticalScroll(scroll)
+                .padding(bottom = 24.dp),
+        ) {
             if (formatPage) FormatPage(state, actions.onOptions, onBack = { formatPage = false })
-            else MainPage(state, actions, onFormat = { formatPage = true })
+            else MainPage(state, actions, onFormat = { formatPage = true; actions.onFormatPage() })
         }
     }
 }
@@ -129,29 +157,37 @@ fun ExportSheet(state: ExportSheetState, actions: ExportActions) {
 private fun MainPage(state: ExportSheetState, actions: ExportActions, onFormat: () -> Unit) {
     val title = stringResource(R.string.export_title)
     Column(Modifier.semantics { paneTitle = title }) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp).semantics { heading() },
+        )
         FormatRow(state, onFormat)
         if (state.sizeText == null && !state.failed) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
         }
         Column(
-            Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val enabled = !state.busy && !state.failed
             if (state.copyAndDelete) {
                 ActionButton(R.drawable.ic_copy, R.string.export_copy_delete, stringResource(R.string.export_copy_delete_detail),
-                    filled = true, enabled, actions.onCopyAndDelete)
+                    Kind.FILLED, enabled, actions.onCopyAndDelete)
             }
             ActionButton(R.drawable.ic_save, R.string.export_save, stringResource(R.string.export_save_detail),
-                filled = !state.copyAndDelete, enabled, actions.onSaveCopy)
+                if (state.copyAndDelete) Kind.TONAL else Kind.FILLED, enabled, actions.onSaveCopy)
             val replaceOk = state.replace == ReplaceState.Direct || state.replace == ReplaceState.AfterPrompt
+            // Replacing changes the original, so it does not look like the main action.
             ActionButton(R.drawable.ic_replace, R.string.export_replace, stringResource(replaceDetail(state.replace)),
-                filled = false, enabled && replaceOk, actions.onReplace)
+                Kind.OUTLINED, enabled && replaceOk, actions.onReplace)
             OutlinedAction(R.drawable.ic_share, R.string.export_share, enabled, actions.onShare)
             if (!state.copyAndDelete) OutlinedAction(R.drawable.ic_copy, R.string.export_copy, enabled, actions.onCopy)
         }
     }
 }
+
+private enum class Kind { FILLED, TONAL, OUTLINED }
 
 @Composable
 private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
@@ -162,14 +198,21 @@ private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
             (state.format?.exportFormat ?: ImageFormat.JPEG).label(),
             qualityLabel(state),
             state.sizeText ?: stringResource(R.string.export_size_calculating),
-        ) + if (state.options.removeLocation) " · " + stringResource(R.string.export_no_location) else ""
+        ) + when {
+            !state.hasLocation -> ""
+            state.options.removeLocation -> " · " + stringResource(R.string.export_no_location)
+            else -> " · " + stringResource(R.string.export_with_location)
+        }
     }
+    // A filled field with a chevron, so that it reads as something to tap, not as a heading.
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(onClick = onClick)
+            .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -214,7 +257,7 @@ private fun ActionButton(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     detail: String,
-    filled: Boolean,
+    kind: Kind,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -229,10 +272,10 @@ private fun ActionButton(
         }
     }
     val modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-    if (filled) {
-        Button(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
-    } else {
-        FilledTonalButton(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
+    when (kind) {
+        Kind.FILLED -> Button(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
+        Kind.TONAL -> FilledTonalButton(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
+        Kind.OUTLINED -> OutlinedButton(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
     }
 }
 
@@ -278,15 +321,21 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
                 selected = smaller == null,
                 enabled = true,
                 title = stringResource(R.string.export_quality_optimal),
-                detail = stringResource(R.string.format_optimal_detail),
+                detail = if (smaller != null && state.otherSizeText != null) stringResource(R.string.format_optimal_detail_size, state.otherSizeText)
+                else stringResource(R.string.format_optimal_detail),
             ) { onOptions(options.copy(quality = ExportQuality.Optimal)) }
             if (smaller == null) sizeNote()
             Choice(
                 selected = smaller != null,
                 enabled = smallerOk,
                 title = stringResource(R.string.format_smaller),
-                detail = stringResource(if (smallerOk) R.string.format_smaller_detail else R.string.format_smaller_png),
-            ) { onOptions(options.copy(quality = ExportQuality.Smaller(DEFAULT_SMALLER))) }
+                detail = when {
+                    !smallerOk -> stringResource(R.string.format_smaller_png)
+                    smaller == null && state.otherSizeText != null ->
+                        stringResource(R.string.format_smaller_detail_size, state.otherSizeText, ExportOptions.DEFAULT_SMALLER)
+                    else -> stringResource(R.string.format_smaller_detail)
+                },
+            ) { onOptions(options.copy(quality = ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER))) }
         }
         if (smaller != null) {
             QualitySlider(smaller.value) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
@@ -298,14 +347,13 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
                 onOptions(options.copy(keepHdr = it))
             }
         }
-        Toggle(stringResource(R.string.format_location), stringResource(R.string.format_location_detail), options.removeLocation) {
-            onOptions(options.copy(removeLocation = it))
+        if (state.hasLocation) {
+            Toggle(stringResource(R.string.format_location), stringResource(R.string.format_location_detail), options.removeLocation) {
+                onOptions(options.copy(removeLocation = it))
+            }
         }
     }
 }
-
-/** Proposed "Smaller" value until M4's quality search runs on the device (PLAN 6.7). */
-private const val DEFAULT_SMALLER = 80
 
 @Composable
 private fun Note(text: String, start: Dp = 24.dp) {

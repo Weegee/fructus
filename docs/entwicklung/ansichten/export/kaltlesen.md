@@ -39,6 +39,12 @@ Urteil nur nach den Bildern. Berührungen zählen ab „Fertig“, ohne dessen T
 
 ## Umgesetzt
 
-- Unterzeile von „Kopieren und Screenshot löschen“ nennt jetzt Zwischenablage und Papierkorb.
-- Die Zeile „Format und Größe“ zeigt „ohne Standort“, sobald der Schalter an ist.
-- Bleibt wie gewählt: „Optimal“ darf größer sein als das Original (verlustfrei gegenüber dem bearbeiteten Bild), der Standort bleibt standardmäßig erhalten, das Blatt hat keine Überschrift (Variante A).
+Alle Befunde auf Wunsch des Nutzers (2026-11-30) umgesetzt:
+- Überschrift „Speichern und teilen“ im Blatt.
+- „Format und Größe“ als gefüllte Fläche mit Pfeil; die Zeile nennt „mit Standort“ oder „ohne Standort“, sobald das Bild einen Standort hat.
+- „Kleiner“ und „Optimal“ zeigen ihre Größe, bevor man wählt; „Standort entfernen“ erscheint nur, wenn das Bild einen Standort hat.
+- „Original ersetzen“ umrandet statt gefüllt; danach bietet der Hinweis „Rückgängig“ an.
+- Einheitlich: „Ohne Rückfrage von Android“ und „Mit einer Rückfrage von Android“.
+- Unterzeile von „Kopieren und Screenshot löschen“ nennt Zwischenablage und Papierkorb.
+- Bei Schrift 200 % zeigt ein Verlauf am unteren Rand, dass mehr folgt; mehr Abstand unten; hellere Blattfläche für die Kante im Dunkelmodus.
+- Bleibt: „Optimal“ darf größer sein als das Original (verlustfrei gegenüber dem bearbeiteten Bild, PLAN 6.7).

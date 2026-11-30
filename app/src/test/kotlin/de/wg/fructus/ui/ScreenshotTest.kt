@@ -98,6 +98,8 @@ class ScreenshotTest {
             busy = false,
             originalSizeText = if (screenshot) "1,1 MB" else "3,8 MB",
             canKeepHdr = !screenshot,
+            hasLocation = !screenshot,
+            otherSizeText = if (screenshot) null else "1,6 MB",
         )
         compose.setContent {
             FructusTheme(dark = dark) {

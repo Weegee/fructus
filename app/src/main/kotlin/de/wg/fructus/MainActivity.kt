@@ -15,7 +15,9 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -105,10 +107,17 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit) {
     LaunchedEffect(saved) { if (saved != null) onSaved(saved) }
     val message = model.message
     val text = message?.let { stringResource(it) }
+    val undo = stringResource(R.string.editor_undo)
     LaunchedEffect(message) {
         if (text != null) {
             model.message = null
-            snackbar.showSnackbar(text)
+            if (model.canUndoReplace) {
+                // "Original replaced." offers Undo for as long as it is shown.
+                val result = snackbar.showSnackbar(text, actionLabel = undo, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) model.undoReplace() else model.undoReplaceExpired()
+            } else {
+                snackbar.showSnackbar(text)
+            }
         }
     }
     when (model.screen) {
@@ -140,6 +149,7 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit) {
                         onCopy = model::copyToClipboard,
                         onCopyAndDelete = model::copyAndDeleteScreenshot,
                         onOptions = model::setOptions,
+                        onFormatPage = model::formatPageOpened,
                     ),
                 )
             }

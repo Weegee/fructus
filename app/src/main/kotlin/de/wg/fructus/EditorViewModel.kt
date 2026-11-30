@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import de.wg.fructus.core.codec.Codec
+import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
@@ -35,6 +37,7 @@ import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
 import de.wg.fructus.core.render.RenderException
+import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
@@ -101,11 +104,19 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     var shareRequest by mutableStateOf<Intent?>(null)
         private set
 
+    /** True while the snackbar for "Original replaced." offers Undo. */
+    var canUndoReplace by mutableStateOf(false)
+        private set
+
     /** The URI the last save or replace wrote, for the result of an EDIT request. */
     var lastSaved by mutableStateOf<Uri?>(null)
         private set
 
     private var exportJob: Deferred<ExportedFile?>? = null
+    private var otherJob: Deferred<ExportedFile?>? = null
+
+    /** The source as it was before the last replace, and where it went; for Undo. */
+    private var replaced: Pair<Uri, File>? = null
     private var exportKey: Pair<Any, ExportOptions>? = null
     private var options = ExportOptions()
     private val exporter = Exporter(app.cacheDir, "Fructus " + versionName(app))
@@ -135,6 +146,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val previous = draft?.source
         draft = null
         closeExport()
+        replaced?.second?.delete()
+        replaced = null
+        canUndoReplace = false
         controller.replace(History())
         show(Screen.EDITOR)
         original = null
@@ -318,7 +332,29 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 is SourceAction.Unavailable -> ReplaceState.Unavailable(a.reason)
             }
             val copyAndDelete = state != null && TargetPolicy.offersCopyAndDelete(state)
-            exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete)
+            val hasLocation = withContext(io) { runCatching { Codec.hasLocation(store.sourceFile.readBytes()) }.getOrDefault(false) }
+            exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete, hasLocation = hasLocation)
+        }
+    }
+
+    /**
+     * The page "Format and size" opened: export the other quality choice too, so that both
+     * show their size before the person picks.
+     */
+    fun formatPageOpened() {
+        val d = draft ?: return
+        val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER) else ExportQuality.Optimal
+        val opts = options.copy(quality = other)
+        val params = controller.live.toRenderParams()
+        otherJob?.cancel()
+        val job = viewModelScope.async(io) { runExport(d, params, opts, "other") }
+        otherJob = job
+        viewModelScope.launch {
+            val file = job.await() ?: return@launch
+            val sheet = exportSheet ?: return@launch
+            if (sheet.options.quality == options.quality) {
+                exportSheet = sheet.copy(otherSizeText = Formatter.formatShortFileSize(getApplication(), file.bytes))
+            }
         }
     }
 
@@ -328,9 +364,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** Changes quality, HDR or location for the next export. */
     fun setOptions(next: ExportOptions) {
+        val qualityChanged = next.quality != options.quality
         options = next
-        exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false)
+        exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false,
+            otherSizeText = if (qualityChanged) null else exportSheet?.otherSizeText)
         startExport()
+        if (qualityChanged) formatPageOpened()
     }
 
     /** "Save as copy": a new image in Pictures/Fructus. */
@@ -401,16 +440,22 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 false
             }
             if (!copied) store.sourceFile.copyTo(backup, overwrite = true)
-            try {
-                SafeReplace(Exporter::decodes).replace(file.file, backup, SourceAccess.Target(app.contentResolver, uri))
-            } finally {
+            val r = SafeReplace(Exporter::decodes).replace(file.file, backup, SourceAccess.Target(app.contentResolver, uri))
+            if (r == ReplaceResult.Replaced) {
+                // Kept for Undo until the next replace or a new image.
+                val keep = File(file.file.parentFile, "before-replace")
+                backup.renameTo(keep)
+                replaced = uri to keep
+            } else {
                 backup.delete()
             }
+            r
         }
         when (result) {
             ReplaceResult.Replaced -> {
                 lastSaved = uri
                 done(R.string.export_replaced)
+                canUndoReplace = true
             }
             is ReplaceResult.NotWritten, is ReplaceResult.RolledBack -> {
                 Log.w(TAG, "replace failed: $result")
@@ -419,6 +464,40 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             is ReplaceResult.Damaged -> {
                 Log.e(TAG, "replace failed and the original could not be restored: $result")
                 done(R.string.export_replace_damaged)
+            }
+        }
+    }
+
+    /** The snackbar for "Original replaced." is gone; Undo is no longer offered. */
+    fun undoReplaceExpired() {
+        canUndoReplace = false
+    }
+
+    /** Undo of "Replace original": writes the source as it was back, checked like the replace. */
+    fun undoReplace() {
+        canUndoReplace = false
+        val (uri, before) = replaced ?: return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(io) {
+                val current = File(before.parentFile, "undo-current")
+                try {
+                    app.contentResolver.openInputStream(uri)?.use { input -> current.outputStream().use { input.copyTo(it) } }
+                        ?: return@withContext ReplaceResult.NotWritten(null)
+                    SafeReplace(Exporter::decodes).replace(before, current, SourceAccess.Target(app.contentResolver, uri))
+                } catch (e: Exception) {
+                    ReplaceResult.NotWritten(e)
+                } finally {
+                    current.delete()
+                }
+            }
+            if (result == ReplaceResult.Replaced) {
+                before.delete()
+                replaced = null
+                message = R.string.export_replace_undone
+            } else {
+                Log.w(TAG, "undo of replace failed: $result")
+                message = R.string.export_undo_failed
             }
         }
     }
@@ -474,27 +553,27 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportJob?.cancel()
         exportKey = key
         val opts = options
-        val job = viewModelScope.async(io) {
-            try {
-                exporter.export(store.sourceFile, d.sourceName, params, opts) { bitmap, p ->
-                    withContext(gl) {
-                        val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
-                        r.render(BitmapTileSource(bitmap), p).output
-                    }
-                }
-            } catch (e: IOException) {
-                Log.w(TAG, "export failed", e)
-                null
-            } catch (e: RenderException) {
-                Log.e(TAG, "export render failed", e)
-                null
-            } catch (e: OutOfMemoryError) {
-                Log.e(TAG, "export ran out of memory", e)
-                null
-            }
-        }
+        val job = viewModelScope.async(io) { runExport(d, params, opts, "export") }
         exportJob = job
         viewModelScope.launch { showExport(job.await()) }
+    }
+
+    private suspend fun runExport(d: Draft, params: RenderParams, opts: ExportOptions, name: String): ExportedFile? = try {
+        exporter.export(store.sourceFile, d.sourceName, params, opts, name) { bitmap, p ->
+            withContext(gl) {
+                val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
+                r.render(BitmapTileSource(bitmap), p).output
+            }
+        }
+    } catch (e: IOException) {
+        Log.w(TAG, "export failed", e)
+        null
+    } catch (e: RenderException) {
+        Log.e(TAG, "export render failed", e)
+        null
+    } catch (e: OutOfMemoryError) {
+        Log.e(TAG, "export ran out of memory", e)
+        null
     }
 
     private fun showExport(file: ExportedFile?) {
