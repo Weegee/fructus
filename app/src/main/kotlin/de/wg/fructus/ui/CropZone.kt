@@ -1,0 +1,466 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package de.wg.fructus.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import de.wg.fructus.R
+import de.wg.fructus.core.edit.AspectRatio
+import de.wg.fructus.core.edit.Crop
+import de.wg.fructus.core.edit.ImageSize
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Room around the frame on the canvas, so that the handles can be grabbed at the edge of the image. */
+private val CANVAS_MARGIN = 28.dp
+
+/** Touch target of a handle. */
+private val HANDLE_TOUCH = 48.dp
+
+/** The frame never gets smaller than this on the screen while it is dragged. */
+private val MIN_FRAME = 96.dp
+
+/** Pixels per degree of the straighten ruler. */
+private val RULER_DEGREE = 12.dp
+
+/**
+ * The crop canvas: the whole upright picture turned by the angle, dimmed outside the frame, with
+ * thirds and eight handles. A handle resizes the frame, a drag inside moves the image under it.
+ * The view keeps still while a handle or the ruler is dragged and fits the frame again on release.
+ */
+@Composable
+fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageSize, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val description = stringResource(R.string.crop_frame)
+    BoxWithConstraints(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest).clipToBounds()) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val margin = with(density) { CANVAS_MARGIN.toPx() }
+        val touch = with(density) { HANDLE_TOUCH.toPx() }
+        val minFrame = with(density) { MIN_FRAME.toPx() }
+        val crop = controller.live.crop
+        val rect = crop.rect(upright)
+        val target = fitView(rect, width, height, margin)
+        val view = remember { Animatable(target, CropView.Converter) }
+        // While the image is dragged the frame stays on the screen and the view follows the crop.
+        var moving by remember { mutableStateOf(false) }
+        val dragging = controller.cropDragging
+        LaunchedEffect(target, dragging) {
+            if (!dragging) view.animateTo(target, tween(250))
+        }
+        val shownView = if (moving) view.value.copy(cx = rect.centerX.toFloat(), cy = rect.centerY.toFloat()) else view.value
+        val latest by rememberUpdatedState(Triple(shownView, rect, upright))
+
+        Canvas(
+            Modifier.fillMaxSize().testTag("crop-canvas")
+                .semantics { contentDescription = description }
+                .pointerInput(width, height) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val (startView, startRect, sz) = latest
+                        val frame = frameOnScreen(startRect, startView, width, height)
+                        val handle = hitHandle(frame, down.position, touch)
+                        if (handle == null && !frame.contains(down.position)) return@awaitEachGesture
+                        val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                            ?: return@awaitEachGesture
+                        val minPx = (minFrame / startView.scale).toDouble()
+                        if (handle == null) moving = true
+                        drag(down.id) { change ->
+                            change.consume()
+                            val dx = (change.position.x - slop.position.x) / startView.scale.toDouble()
+                            val dy = (change.position.y - slop.position.y) / startView.scale.toDouble()
+                            if (handle != null) controller.resizeCrop(handle, dx, dy, sz, minPx)
+                            else controller.moveCrop(dx, dy, sz)
+                        }
+                        scope.launch {
+                            if (handle == null) {
+                                // Hand the view over from "follows the crop" to the animation without a jump.
+                                val r = controller.live.crop.rect(sz)
+                                view.snapTo(CropView(startView.scale, r.centerX.toFloat(), r.centerY.toFloat()))
+                                moving = false
+                            }
+                            controller.commitPending()
+                        }
+                    }
+                },
+        ) {
+            drawCrop(shown, upright, crop, shownView, frameOnScreen(rect, shownView, width, height))
+        }
+    }
+}
+
+private fun DrawScope.drawCrop(shown: ImageBitmap, upright: ImageSize, crop: Crop, view: CropView, frame: androidx.compose.ui.geometry.Rect) {
+    withTransform({
+        translate(size.width / 2, size.height / 2)
+        scale(view.scale, view.scale, Offset.Zero)
+        translate(-view.cx, -view.cy)
+        rotate(crop.angleDegrees.toFloat(), Offset.Zero)
+        translate(-upright.width / 2f, -upright.height / 2f)
+        scale(upright.width / shown.width.toFloat(), upright.height / shown.height.toFloat(), Offset.Zero)
+    }) { drawImage(shown) }
+
+    clipRect(frame.left, frame.top, frame.right, frame.bottom, ClipOp.Difference) {
+        drawRect(Color.Black.copy(alpha = 0.6f))
+    }
+
+    val dp = density
+    val shadow = Color.Black.copy(alpha = 0.35f)
+    val white = Color.White
+    // Thirds.
+    val grid = Path().apply {
+        for (i in 1..2) {
+            moveTo(frame.left + frame.width * i / 3, frame.top); lineTo(frame.left + frame.width * i / 3, frame.bottom)
+            moveTo(frame.left, frame.top + frame.height * i / 3); lineTo(frame.right, frame.top + frame.height * i / 3)
+        }
+    }
+    drawPath(grid, shadow, style = Stroke(2f * dp))
+    drawPath(grid, white.copy(alpha = 0.6f), style = Stroke(1f * dp))
+    // Frame line.
+    drawRect(shadow, frame.topLeft, frame.size, style = Stroke(3f * dp))
+    drawRect(white, frame.topLeft, frame.size, style = Stroke(1.5f * dp))
+    // Handles: an L in each corner, a bar in the middle of each edge.
+    val t = 4f * dp
+    val arm = 22f * dp
+    val bar = 12f * dp
+    val handles = Path().apply {
+        for ((px, dx) in listOf(frame.left to 1f, frame.right to -1f)) for ((py, dy) in listOf(frame.top to 1f, frame.bottom to -1f)) {
+            moveTo(px + dx * arm, py - dy * t / 2)
+            lineTo(px - dx * t / 2, py - dy * t / 2)
+            lineTo(px - dx * t / 2, py + dy * arm)
+        }
+        moveTo(frame.center.x - bar, frame.top); lineTo(frame.center.x + bar, frame.top)
+        moveTo(frame.center.x - bar, frame.bottom); lineTo(frame.center.x + bar, frame.bottom)
+        moveTo(frame.left, frame.center.y - bar); lineTo(frame.left, frame.center.y + bar)
+        moveTo(frame.right, frame.center.y - bar); lineTo(frame.right, frame.center.y + bar)
+    }
+    drawPath(handles, shadow, style = Stroke(t + 2f * dp))
+    drawPath(handles, white, style = Stroke(t))
+}
+
+/** Turn, mirror and the frame shape; the sheet with the shapes opens from the last button. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CropRow(controller: EditorController, upright: ImageSize?) {
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.Center,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = controller::rotateLeft, enabled = upright != null, modifier = Modifier.testTag("rotate")) {
+            Icon(painterResource(R.drawable.ic_rotate_left), stringResource(R.string.crop_rotate))
+        }
+        IconButton(onClick = controller::mirror, enabled = upright != null, modifier = Modifier.testTag("mirror")) {
+            Icon(painterResource(R.drawable.ic_flip), stringResource(R.string.crop_mirror))
+        }
+        Spacer(Modifier.weight(1f))
+        val label = if (upright == null) "" else shapeLabel(controller.live.crop, upright)
+        val description = stringResource(R.string.crop_aspect_button, label)
+        FilledTonalButton(
+            onClick = { sheet = true },
+            enabled = upright != null,
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp),
+            modifier = Modifier.padding(end = 8.dp).testTag("shape").semantics { contentDescription = description },
+        ) {
+            Icon(painterResource(R.drawable.ic_aspect), null, Modifier.size(18.dp))
+            Text(label, Modifier.padding(horizontal = 8.dp))
+            Icon(painterResource(R.drawable.ic_expand_more), null, Modifier.size(18.dp))
+        }
+    }
+    if (sheet && upright != null) {
+        AspectSheet(controller.live.crop, upright, onPick = { aspect ->
+            val keep = if (aspect == AspectRatio.ORIGINAL) null else controller.live.crop.landscape
+            controller.setAspect(aspect, keep, upright)
+        }, onOrientation = { controller.setAspect(controller.live.crop.aspect, it, upright) }, onDismiss = { sheet = false })
+    }
+}
+
+/** "4:3 landscape", "Free", "Original" or "Square": the shape as the button and the list show it. */
+@Composable
+private fun shapeLabel(crop: Crop, upright: ImageSize): String = when (crop.aspect) {
+    AspectRatio.ORIGINAL -> stringResource(R.string.crop_shape_original)
+    AspectRatio.FREE -> stringResource(R.string.crop_shape_free)
+    AspectRatio.SQUARE -> stringResource(R.string.crop_shape_square)
+    else -> stringResource(
+        if (crop.effectiveLandscape(upright)) R.string.crop_shape_landscape else R.string.crop_shape_portrait,
+        crop.aspect.key,
+    )
+}
+
+@Composable
+private fun shapeName(aspect: AspectRatio): String = when (aspect) {
+    AspectRatio.ORIGINAL -> stringResource(R.string.crop_shape_original)
+    AspectRatio.FREE -> stringResource(R.string.crop_shape_free)
+    AspectRatio.SQUARE -> stringResource(R.string.crop_shape_square)
+    else -> aspect.key
+}
+
+/** The modal sheet "Aspect ratio": orientation on top, then one row per shape. A row applies and closes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AspectSheet(
+    crop: Crop,
+    upright: ImageSize,
+    onPick: (AspectRatio) -> Unit,
+    onOrientation: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val landscape = crop.effectiveLandscape(upright)
+    val orientable = crop.aspect != AspectRatio.FREE && crop.aspect != AspectRatio.SQUARE
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).testTag("aspect-sheet")) {
+            Text(
+                stringResource(R.string.crop_aspect_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp).semantics { heading() },
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
+                listOf(false to R.string.crop_portrait, true to R.string.crop_landscape).forEachIndexed { i, (value, label) ->
+                    SegmentedButton(
+                        selected = landscape == value,
+                        onClick = { onOrientation(value) },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        enabled = orientable,
+                        // No check icon: the tint says which one is on, and the word keeps the room.
+                        icon = {},
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(if (value) "landscape" else "portrait"),
+                    ) {
+                        // One word per segment, never broken: with the small padding both fit at 200 % on 360 dp.
+                        Text(stringResource(label), maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            AspectRatio.entries.forEach { aspect ->
+                AspectRow(aspect, crop.aspect == aspect, landscape, upright) {
+                    onPick(aspect)
+                    scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AspectRow(aspect: AspectRatio, selected: Boolean, landscape: Boolean, upright: ImageSize, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (selected) colors.primary else colors.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(start = 24.dp, end = 24.dp).testTag("aspect-${aspect.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The outline of the shape as it would be placed now, longest side 20 dp.
+        val ratio = if (aspect == AspectRatio.FREE) 18.0 / 14 else Crop.ratioOf(
+            aspect, if (aspect == AspectRatio.ORIGINAL) null else landscape, upright,
+        )!!
+        Canvas(Modifier.size(24.dp)) {
+            val long = 20.dp.toPx()
+            val w = if (ratio >= 1) long else long * ratio.toFloat()
+            val h = if (ratio >= 1) long / ratio.toFloat() else long
+            val dash = if (aspect == AspectRatio.FREE) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null
+            drawRoundRect(
+                tint, Offset((size.width - w) / 2, (size.height - h) / 2), Size(w, h),
+                androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = Stroke(2.dp.toPx(), pathEffect = dash),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            shapeName(aspect), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) colors.primary else colors.onSurface,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        )
+        if (selected) Icon(painterResource(R.drawable.ic_check), null, tint = colors.primary)
+    }
+}
+
+/** "Straighten", the angle as a big number and the tick ruler. A tap on the number sets 0. */
+@Composable
+fun AngleZone(controller: EditorController, upright: ImageSize?) {
+    val tenths = controller.live.crop.angleTenths
+    val locale = LocalConfiguration.current.locales[0]
+    val valueText = formatAngle(tenths, locale)
+    val name = stringResource(R.string.crop_straighten)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val reset = stringResource(R.string.slider_value_reset, valueText)
+        TextButton(
+            onClick = { if (upright != null) controller.setAngle(0, upright) },
+            enabled = upright != null,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = reset }.testTag("angle"),
+        ) {
+            Text(valueText, style = MaterialTheme.typography.headlineSmall)
+        }
+        AngleRuler(
+            tenths = tenths,
+            name = name,
+            valueText = valueText,
+            enabled = upright != null,
+            onSlide = { if (upright != null) controller.slideAngle(it, upright) },
+            onEnd = controller::commitPending,
+            onSet = { if (upright != null) controller.setAngle(it, upright) },
+        )
+    }
+}
+
+/**
+ * One tick per degree, long every 5, the centre mark is the current angle. Dragging moves the
+ * ruler under the mark, so the ticks follow the finger. For TalkBack it is a slider in 0.1° steps.
+ */
+@Composable
+private fun AngleRuler(
+    tenths: Int,
+    name: String,
+    valueText: String,
+    enabled: Boolean,
+    onSlide: (Int) -> Unit,
+    onEnd: () -> Unit,
+    onSet: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val latest by rememberUpdatedState(tenths)
+    Canvas(
+        Modifier.fillMaxWidth().height(56.dp).testTag("ruler")
+            .semantics {
+                contentDescription = name
+                stateDescription = valueText
+                progressBarRangeInfo = ProgressBarRangeInfo(tenths / 10f, -45f..45f, steps = 2 * Crop.MAX_ANGLE_TENTHS - 1)
+                setProgress { value ->
+                    onSet((value * 10).roundToInt().coerceIn(-Crop.MAX_ANGLE_TENTHS, Crop.MAX_ANGLE_TENTHS))
+                    true
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val perTenth = RULER_DEGREE.toPx() / 10
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = latest
+                    val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        ?: return@awaitEachGesture
+                    var last = start
+                    horizontalDrag(down.id) { change ->
+                        change.consume()
+                        val t = (start - (change.position.x - slop.position.x) / perTenth).roundToInt()
+                            .coerceIn(-Crop.MAX_ANGLE_TENTHS, Crop.MAX_ANGLE_TENTHS)
+                        if (t != last) {
+                            if ((last < 0 && t >= 0) || (last > 0 && t <= 0)) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            last = t
+                            onSlide(t)
+                        }
+                    }
+                    onEnd()
+                }
+            },
+    ) {
+        val perDegree = RULER_DEGREE.toPx()
+        val cx = size.width / 2
+        val value = tenths / 10f
+        val tick = colors.onSurfaceVariant
+        for (k in -45..45) {
+            val x = cx + (k - value) * perDegree
+            if (x < -perDegree || x > size.width + perDegree) continue
+            val long = k % 5 == 0
+            val top = (if (long) 12 else 20).dp.toPx()
+            val bottom = (if (long) 44 else 36).dp.toPx()
+            drawLine(
+                tick.copy(alpha = if (long) 0.9f else 0.7f), Offset(x, top), Offset(x, bottom),
+                strokeWidth = (if (long) 2f else 1.5f).dp.toPx(),
+            )
+        }
+        // A dot below the zero tick shows where level is.
+        drawCircle(tick, 3.dp.toPx(), Offset(cx - value * perDegree, 50.dp.toPx()))
+        drawLine(colors.primary, Offset(cx, 6.dp.toPx()), Offset(cx, 50.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    }
+}

@@ -80,6 +80,20 @@
     <string name="area_crop">Crop</string>
     <string name="area_later">Comes in a later version.</string>
 
+    <string name="crop_rotate">Rotate 90°</string>
+    <string name="crop_mirror">Mirror</string>
+    <string name="crop_aspect_title">Aspect ratio</string>
+    <string name="crop_aspect_button">Aspect ratio, %1$s</string>
+    <string name="crop_portrait">Portrait</string>
+    <string name="crop_landscape">Landscape</string>
+    <string name="crop_shape_original">Original</string>
+    <string name="crop_shape_free">Free</string>
+    <string name="crop_shape_square">Square</string>
+    <string name="crop_shape_landscape">%1$s landscape</string>
+    <string name="crop_shape_portrait">%1$s portrait</string>
+    <string name="crop_straighten">Straighten</string>
+    <string name="crop_frame">Photo with crop frame</string>
+
     <string name="tool_auto">Auto</string>
     <string name="tool_exposure">Exposure</string>
     <string name="tool_brilliance">Brilliance</string>

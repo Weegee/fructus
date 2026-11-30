@@ -44,6 +44,7 @@ import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.io.Targets
+import de.wg.fructus.ui.Area
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
 import de.wg.fructus.ui.ExportSheetState
@@ -60,6 +61,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -138,10 +140,14 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             if (found != null && saved.get<Boolean>(KEY_EDITOR) == true) openDraft() else refreshCard()
         }
         viewModelScope.launch {
-            snapshotFlow { controller.live to originalBitmap }
+            // The crop area shows the whole upright image, so leaving or entering it renders again.
+            snapshotFlow { Triple(controller.live, originalBitmap, controller.area == Area.CROP) }
+                .map { (state, source, cropping) ->
+                    source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }
+                }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { (state, source) -> if (source != null) preview = render(source, state.toRenderParams(ImageSize(source.width, source.height))) }
+                .collect { next -> if (next != null) preview = render(next.first, next.second) }
         }
     }
 

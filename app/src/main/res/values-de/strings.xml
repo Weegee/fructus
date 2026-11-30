@@ -78,6 +78,20 @@
     <string name="area_crop">Zuschneiden</string>
     <string name="area_later">Kommt in einer späteren Version.</string>
 
+    <string name="crop_rotate">Um 90° drehen</string>
+    <string name="crop_mirror">Spiegeln</string>
+    <string name="crop_aspect_title">Seitenverhältnis</string>
+    <string name="crop_aspect_button">Seitenverhältnis, %1$s</string>
+    <string name="crop_portrait">Hochformat</string>
+    <string name="crop_landscape">Querformat</string>
+    <string name="crop_shape_original">Original</string>
+    <string name="crop_shape_free">Frei</string>
+    <string name="crop_shape_square">Quadrat</string>
+    <string name="crop_shape_landscape">%1$s quer</string>
+    <string name="crop_shape_portrait">%1$s hoch</string>
+    <string name="crop_straighten">Begradigen</string>
+    <string name="crop_frame">Foto mit Zuschnittrahmen</string>
+
     <string name="tool_auto">Auto</string>
     <string name="tool_exposure">Belichtung</string>
     <string name="tool_brilliance">Brillanz</string>

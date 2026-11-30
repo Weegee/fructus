@@ -5,8 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import de.wg.fructus.core.edit.Adjustment
+import de.wg.fructus.core.edit.AspectRatio
+import de.wg.fructus.core.edit.Crop
+import de.wg.fructus.core.edit.CropHandle
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.History
+import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SliderMath
 
 /** Areas of the bottom navigation bar. */
@@ -34,7 +38,18 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
 
     val hasChanges: Boolean get() = !live.isDefault
 
+    /** The crop as it was when the running crop drag began; null between drags. */
+    var cropBase: Crop? by mutableStateOf(null)
+        private set
+
+    /** True while a handle, the image or the straighten ruler is being dragged. */
+    val cropDragging: Boolean get() = cropBase != null
+
+    /** What Reset undoes: only the geometry in the crop area, everything elsewhere. */
+    val canReset: Boolean get() = if (area == Area.CROP) !live.crop.isDefault else hasChanges
+
     fun replace(next: History) {
+        cropBase = null
         history = next
         live = next.present
     }
@@ -75,16 +90,54 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
 
     fun reset() {
         commitPending()
-        update(history.reset())
+        if (area == Area.CROP) commit(live.withCrop(Crop())) else update(history.reset())
+    }
+
+    /** Turns the picture a quarter to the left: one step. */
+    fun rotateLeft() = commit(live.withCrop(live.crop.rotatedLeft()))
+
+    /** Mirrors the picture left to right: one step. */
+    fun mirror() = commit(live.withCrop(live.crop.mirrored()))
+
+    /** A new frame shape; [landscape] null lets the frame follow the image's orientation. */
+    fun setAspect(aspect: AspectRatio, landscape: Boolean?, upright: ImageSize) {
+        commitPending()
+        commit(live.withCrop(live.crop.withAspect(aspect, landscape, upright)))
+    }
+
+    /** A handle was dragged by [dx], [dy] upright pixels since the drag began; committed on release. */
+    fun resizeCrop(handle: CropHandle, dx: Double, dy: Double, upright: ImageSize, minPx: Double) {
+        val base = cropBase ?: live.crop.also { cropBase = it }
+        live = live.withCrop(base.resized(handle, dx, dy, upright, minPx))
+    }
+
+    /** The image was dragged by [dx], [dy] upright pixels since the drag began; the crop goes the other way. */
+    fun moveCrop(dx: Double, dy: Double, upright: ImageSize) {
+        val base = cropBase ?: live.crop.also { cropBase = it }
+        live = live.withCrop(base.moved(-dx, -dy, upright))
+    }
+
+    /** The ruler was dragged to [tenths]; committed on release. */
+    fun slideAngle(tenths: Int, upright: ImageSize, minPx: Double = Crop.MIN_PX) {
+        val base = cropBase ?: live.crop.also { cropBase = it }
+        live = live.withCrop(base.withAngle(tenths, upright, minPx))
+    }
+
+    /** The angle was set by a single action (accessibility, tap on the value): one step. */
+    fun setAngle(tenths: Int, upright: ImageSize) {
+        commitPending()
+        commit(live.withCrop(live.crop.withAngle(tenths, upright)))
     }
 
     private fun commit(next: EditState) {
+        cropBase = null
         live = next
         update(history.commit(next))
     }
 
     private fun update(next: History) {
         val changed = next != history
+        cropBase = null
         history = next
         live = next.present
         if (changed) onCommit(next)
