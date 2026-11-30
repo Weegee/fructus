@@ -91,15 +91,15 @@ class ScreenshotTest {
         val state = ExportSheetState(
             format = if (screenshot) ImageFormat.PNG else ImageFormat.JPEG,
             options = ExportOptions(),
-            sizeText = if (screenshot) "1,4 MB" else "4,2 MB",
+            sizeText = if (screenshot) "1,4\u00A0MB" else "4,2\u00A0MB",
             failed = false,
             replace = if (screenshot) ReplaceState.Direct else ReplaceState.AfterPrompt,
             copyAndDelete = screenshot,
             busy = false,
-            originalSizeText = if (screenshot) "1,1 MB" else "3,8 MB",
+            originalSizeText = if (screenshot) "1,1\u00A0MB" else "3,8\u00A0MB",
             canKeepHdr = !screenshot,
             hasLocation = !screenshot,
-            otherSizeText = if (screenshot) null else "1,6 MB",
+            otherSizeText = if (screenshot) null else "1,6\u00A0MB",
         )
         compose.setContent {
             FructusTheme(dark = dark) {

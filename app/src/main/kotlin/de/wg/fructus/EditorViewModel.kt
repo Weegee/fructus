@@ -311,6 +311,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             }
         }
 
+    /** "133 kB" with a non-breaking space, so number and unit never part at a line end. */
+    private fun sizeText(bytes: Long): String =
+        Formatter.formatShortFileSize(getApplication(), bytes).replace(' ', '\u00A0')
+
     /** Opens the export sheet and starts the export in the background. */
     fun openExport() {
         val d = draft ?: return
@@ -324,7 +328,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             replace = ReplaceState.Checking,
             copyAndDelete = false,
             busy = false,
-            originalSizeText = Formatter.formatShortFileSize(getApplication(), store.sourceFile.length()),
+            originalSizeText = sizeText(store.sourceFile.length()),
         )
         startExport()
         val ref = d.source
@@ -361,7 +365,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             val file = job.await() ?: return@launch
             val sheet = exportSheet ?: return@launch
             if (sheet.options.quality == options.quality) {
-                exportSheet = sheet.copy(otherSizeText = Formatter.formatShortFileSize(getApplication(), file.bytes))
+                exportSheet = sheet.copy(otherSizeText = sizeText(file.bytes))
             }
         }
     }
@@ -596,7 +600,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun showExport(file: ExportedFile?) {
         val sheet = exportSheet ?: return
         exportSheet = if (file == null) sheet.copy(failed = true, sizeText = null)
-        else sheet.copy(failed = false, sizeText = Formatter.formatShortFileSize(getApplication(), file.bytes), canKeepHdr = file.canKeepHdr)
+        else sheet.copy(failed = false, sizeText = sizeText(file.bytes), canKeepHdr = file.canKeepHdr)
     }
 
     override fun onCleared() {

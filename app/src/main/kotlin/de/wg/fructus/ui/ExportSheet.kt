@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
@@ -181,8 +183,10 @@ private fun MainPage(state: ExportSheetState, actions: ExportActions, onFormat: 
             // Replacing changes the original, so it does not look like the main action.
             ActionButton(R.drawable.ic_replace, R.string.export_replace, stringResource(replaceDetail(state.replace)),
                 Kind.OUTLINED, enabled && replaceOk, actions.onReplace)
-            OutlinedAction(R.drawable.ic_share, R.string.export_share, enabled, actions.onShare)
-            if (!state.copyAndDelete) OutlinedAction(R.drawable.ic_copy, R.string.export_copy, enabled, actions.onCopy)
+            ActionButton(R.drawable.ic_share, R.string.export_share, stringResource(R.string.export_share_detail), Kind.OUTLINED, enabled, actions.onShare)
+            if (!state.copyAndDelete) {
+                ActionButton(R.drawable.ic_copy, R.string.export_copy, stringResource(R.string.export_copy_detail), Kind.OUTLINED, enabled, actions.onCopy)
+            }
         }
     }
 }
@@ -200,8 +204,8 @@ private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
             state.sizeText ?: stringResource(R.string.export_size_calculating),
         ) + when {
             !state.hasLocation -> ""
-            state.options.removeLocation -> " · " + stringResource(R.string.export_no_location)
-            else -> " · " + stringResource(R.string.export_with_location)
+            state.options.removeLocation -> " · " + stringResource(R.string.export_location_removed)
+            else -> " · " + stringResource(R.string.export_location_kept)
         }
     }
     // A filled field with a chevron, so that it reads as something to tap, not as a heading.
@@ -220,7 +224,8 @@ private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
             Text(stringResource(R.string.export_format_row), style = MaterialTheme.typography.bodyLarge)
             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Full contrast: the chevron is what says "tap here".
+        Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -268,7 +273,9 @@ private fun ActionButton(
             Spacer(Modifier.size(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(label))
-                Text(detail, style = MaterialTheme.typography.bodySmall)
+                // A disabled button fades its text; the reason stays readable.
+                val reasonColor = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = reasonColor)
             }
         }
     }
@@ -277,17 +284,6 @@ private fun ActionButton(
         Kind.FILLED -> Button(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
         Kind.TONAL -> FilledTonalButton(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
         Kind.OUTLINED -> OutlinedButton(onClick, modifier, enabled, contentPadding = ActionPadding) { content() }
-    }
-}
-
-@Composable
-private fun OutlinedAction(@DrawableRes icon: Int, @StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
-    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled, contentPadding = ActionPadding) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), contentDescription = null)
-            Spacer(Modifier.size(16.dp))
-            Text(stringResource(label), Modifier.weight(1f))
-        }
     }
 }
 
@@ -304,43 +300,37 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
             Spacer(Modifier.size(8.dp))
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         }
-        Note(if (state.format == ImageFormat.HEIF) stringResource(R.string.format_heic) else stringResource(R.string.format_same, format.label()))
+        val same = if (state.format == ImageFormat.HEIF) stringResource(R.string.format_heic) else stringResource(R.string.format_same, format.label())
+        // The original's size appears once here; each option carries its own size in its detail line.
+        Note(state.originalSizeText?.let { stringResource(R.string.format_detail_join, same, it) } ?: same)
         val smallerOk = format != ImageFormat.PNG
         val smaller = (options.quality as? ExportQuality.Smaller)?.takeIf { smallerOk }
-        val size = state.sizeText
-        // The size belongs to the picked option, so it sits right under it.
-        val sizeNote: @Composable () -> Unit = {
-            Note(
-                if (size == null) stringResource(R.string.export_size_calculating)
-                else if (state.originalSizeText != null) stringResource(R.string.format_size, size, state.originalSizeText)
-                else size,
-                start = 64.dp,
-            )
-        }
+        val calculating = stringResource(R.string.export_size_calculating)
+        // sizeText belongs to the picked option, otherSizeText to the other one.
+        val optimalSize = (if (smaller == null) state.sizeText else state.otherSizeText) ?: calculating
+        val smallerSize = (if (smaller != null) state.sizeText else state.otherSizeText)
+        val smallerQuality = smaller?.value ?: ExportOptions.DEFAULT_SMALLER
         Column(Modifier.selectableGroup()) {
             Choice(
                 selected = smaller == null,
                 enabled = true,
                 title = stringResource(R.string.export_quality_optimal),
-                detail = if (smaller != null && state.otherSizeText != null) stringResource(R.string.format_optimal_detail_size, state.otherSizeText)
-                else stringResource(R.string.format_optimal_detail),
+                detail = stringResource(R.string.format_detail_join, stringResource(R.string.format_optimal_detail), optimalSize),
             ) { onOptions(options.copy(quality = ExportQuality.Optimal)) }
-            if (smaller == null) sizeNote()
             Choice(
                 selected = smaller != null,
                 enabled = smallerOk,
                 title = stringResource(R.string.format_smaller),
-                detail = when {
-                    !smallerOk -> stringResource(R.string.format_smaller_png)
-                    smaller == null && state.otherSizeText != null ->
-                        stringResource(R.string.format_smaller_detail_size, state.otherSizeText, ExportOptions.DEFAULT_SMALLER)
-                    else -> stringResource(R.string.format_smaller_detail)
-                },
+                detail = if (!smallerOk) stringResource(R.string.format_smaller_png)
+                else stringResource(
+                    R.string.format_detail_join,
+                    stringResource(R.string.format_smaller_detail),
+                    smallerSize?.let { stringResource(R.string.format_smaller_size, it, smallerQuality) } ?: calculating,
+                ),
             ) { onOptions(options.copy(quality = ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER))) }
         }
         if (smaller != null) {
-            QualitySlider(smaller.value) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
-            sizeNote()
+            QualitySlider(smaller.value, state.sizeText ?: calculating) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
         }
         // A divider with nothing below reads as cut-off content, so it only separates the toggles.
         if (state.canKeepHdr || state.hasLocation) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
@@ -389,7 +379,7 @@ private fun Choice(selected: Boolean, enabled: Boolean, title: String, detail: S
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QualitySlider(value: Int, onChange: (Int) -> Unit) {
+private fun QualitySlider(value: Int, sizeText: String, onChange: (Int) -> Unit) {
     // The export runs again only on release; dragging just moves the number.
     // The state runs from 0 to 1 like the editor's sliders; 98 steps give the values 1 to 100.
     val state = remember(value) { SliderState(value = (value - 1) / 99f, steps = 98) }
@@ -399,7 +389,8 @@ private fun QualitySlider(value: Int, onChange: (Int) -> Unit) {
     Column(Modifier.padding(start = 64.dp, end = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text(shown.toString(), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            // The value and the live size of that value, side by side.
+            Text(stringResource(R.string.format_quality_value, shown, sizeText), style = MaterialTheme.typography.labelLarge, color = colors.primary)
         }
         Slider(
             state = state,
@@ -417,6 +408,11 @@ private fun QualitySlider(value: Int, onChange: (Int) -> Unit) {
                 }
             },
         )
+        Row(Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.format_quality_smaller_end), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Spacer(Modifier.size(16.dp))
+            Text(stringResource(R.string.format_quality_better_end), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.End)
+        }
     }
 }
 

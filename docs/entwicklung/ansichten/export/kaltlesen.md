@@ -48,3 +48,19 @@ Alle Befunde auf Wunsch des Nutzers (2026-11-30) umgesetzt:
 - Unterzeile von „Kopieren und Screenshot löschen“ nennt Zwischenablage und Papierkorb.
 - Bei Schrift 200 % zeigt ein Verlauf am unteren Rand, dass mehr folgt; mehr Abstand unten; hellere Blattfläche für die Kante im Dunkelmodus.
 - Bleibt: „Optimal“ darf größer sein als das Original (verlustfrei gegenüber dem bearbeiteten Bild, PLAN 6.7).
+
+## Round 2 (acceptance test kgn-xqa, 2026-11-30)
+
+Cold read of phone screenshots and renders of the sheet and the format page. Done:
+
+1. Replace original says what it does: "Overwrites the photo after one prompt from Android" or "…, no prompt".
+2. Share and Copy to clipboard have subtitles.
+3. The chevron of "Format and size" has full contrast.
+4. The disabled replace reason reads "Original no longer available. Use Save as copy." in readable contrast.
+5. Each format option carries its own size in the same place; the original size stands once under the title.
+6. The quality slider has end labels and shows the size next to its value.
+7. Sizes keep number and unit together (no-break space).
+8. The summary card says "Location kept" or "Location removed".
+9. The format page drops its divider when no toggle follows.
+
+Not done, against the chosen variants: hiding Done and close while the sheet is open (editor variant A, the scrim covers them), and moving "Copy and delete screenshot" from the primary place (export variant A, qhw-nf6). "Optimal" being larger than the original goes to the release step (performance and size).
