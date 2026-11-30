@@ -4,6 +4,7 @@ package de.wg.fructus.io
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.annotation.WorkerThread
 import androidx.core.content.FileProvider
+import de.wg.fructus.MainActivity
 import de.wg.fructus.core.io.ExportNames
 import java.io.File
 import java.io.IOException
@@ -78,7 +80,10 @@ object Targets {
             clipData = ClipData.newUri(context.contentResolver, name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, title)
+        return Intent.createChooser(send, title).apply {
+            // Fructus refuses its own FileProvider as a source, so it must not offer itself here.
+            putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, MainActivity::class.java)))
+        }
     }
 
     /**

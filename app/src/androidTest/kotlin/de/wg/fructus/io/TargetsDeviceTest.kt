@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.io
 
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,9 +10,10 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.exifinterface.media.ExifInterface
+import de.wg.fructus.MainActivity
 import de.wg.fructus.core.codec.Codec
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.io.ExportNames
@@ -20,6 +22,7 @@ import de.wg.fructus.core.io.SafeReplace
 import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.RenderParams
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -29,7 +32,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Export pipeline and targets on the phone; none of these need the screen. Entries the tests
@@ -169,5 +171,7 @@ class TargetsDeviceTest {
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         assertEquals("image/jpeg", send.type)
         assertArrayEquals(out.file.readBytes(), resolver.openInputStream(uri)!!.use { it.readBytes() })
+        val excluded = chooser.getParcelableArrayExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ComponentName::class.java)!!
+        assertEquals(listOf(ComponentName(context, MainActivity::class.java)), excluded.toList())
     }
 }

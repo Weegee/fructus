@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // A recreated activity (rotation, process death) already holds its image in the draft.
         if (savedInstanceState == null) openFrom(intent)
-        setContent { FructusTheme { FructusApp(model, ::returnResult) } }
+        setContent { FructusTheme { FructusApp(model, ::returnResult, ::leaveEditor) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -63,6 +63,15 @@ class MainActivity : ComponentActivity() {
         model.open(Uri.parse(incoming.uri), incoming.via, incoming.write, incoming.persistable)
     }
 
+    /**
+     * Back and close in the editor: with an image from another app (VIEW, EDIT, SEND), back to
+     * that app; opened from the start view, back to it (PLAN 4.1). The draft stays either way.
+     */
+    private fun leaveEditor() {
+        model.close()
+        if (SourceAccess.incoming(this, intent) != null) finish()
+    }
+
     /** An app that asked to EDIT gets the saved or replaced image back when Fructus closes. */
     private fun returnResult(uri: Uri) {
         if (intent?.action == IncomingIntent.ACTION_EDIT) {
@@ -77,7 +86,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit) {
+private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEditor: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) model.open(uri, Via.PICKER)
@@ -137,12 +146,12 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit) {
             snackbar = snackbar,
         )
         Screen.EDITOR -> {
-            BackHandler(onBack = model::close)
+            BackHandler(onBack = onLeaveEditor)
             EditorScreen(
                 controller = model.controller,
                 original = model.original,
                 preview = model.preview,
-                onClose = model::close,
+                onClose = onLeaveEditor,
                 onDone = model::openExport,
                 snackbar = snackbar,
             )

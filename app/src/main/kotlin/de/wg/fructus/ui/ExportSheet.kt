@@ -342,7 +342,8 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
             QualitySlider(smaller.value) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
             sizeNote()
         }
-        HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        // A divider with nothing below reads as cut-off content, so it only separates the toggles.
+        if (state.canKeepHdr || state.hasLocation) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (state.canKeepHdr) {
             Toggle(stringResource(R.string.format_hdr), stringResource(R.string.format_hdr_detail), options.keepHdr) {
                 onOptions(options.copy(keepHdr = it))
