@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Filter C</title>
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="filter.css">
+<script src="mock.js"></script>
+<script src="filter.js"></script>
+</head>
+<body>
+<script>
+// C: vertical list; "Ohne" stays pinned on top; the chosen row opens the slider in place.
+function row(i) {
+  const [k, name] = FILTERS[i], on = k === SELECTED;
+  return `<div class="frow${on ? ' on' : ''}${k === 'none' ? ' none' : ''}">
+    <button class="rb" role="radio" aria-checked="${on}" aria-label="${label(i, name, on)}">${thumb(i, k)}<span class="nm">${name}</span>${on ? ICON.check.replace('class="i"', 'class="i mark"') : ''}</button>
+    ${on ? `<div class="sl"><span>Stärke</span>${slider(STRENGTH)}${valueBtn(STRENGTH)}</div>` : ''}</div>`;
+}
+document.body.innerHTML = topBar + canvas('short') + actions +
+  `<div class="flist" role="radiogroup" aria-label="Filter">${FILTERS.map((_, i) => row(i)).join('')}</div>` + nav;
+const list = document.querySelector('.flist'), on = list.querySelector('.on');
+list.scrollTop = on.offsetTop - 64 - 24;   // chosen row just below the pinned "Original" row
+</script>
+</body>
+</html>

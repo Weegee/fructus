@@ -1,0 +1,38 @@
+/* Filter area mock-ups (filter-a, filter-b, filter-c). Builds on mock.css. Not app code. */
+.canvas img.photo { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+/* tile: thumbnail of the user's own photo with the name below */
+.ftile { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; min-width: 88px; width: max-content; font-size: .75rem; line-height: 1.25; color: var(--on-surface-variant); text-align: center; }
+.fthumb { position: relative; width: 88px; height: 66px; border-radius: 12px; background: var(--surface-high); display: grid; place-items: center; color: var(--on-surface-variant); flex: none; }
+.fthumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; display: block; }
+.fthumb.none { border: 1px solid var(--outline); }
+.fthumb .tick { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; border-radius: 10px; background: var(--primary); color: var(--on-primary); display: none; place-items: center; }
+.fthumb .tick svg { width: 16px; height: 16px; }
+.ftile.on { color: var(--on-surface); font-weight: 500; }
+.ftile.on .fthumb { outline: 3px solid var(--primary); outline-offset: 2px; }
+.ftile.on .tick { display: grid; }
+
+/* variant A: one row */
+.fstrip { display: flex; gap: 12px; overflow-x: auto; padding: 8px 14px 2px; flex: none; scrollbar-width: none; }
+/* variant B: two rows that scroll sideways together */
+.fgrid { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: max-content; gap: 4px 12px; overflow-x: auto; padding: 6px 14px 4px; flex: none; scrollbar-width: none; }
+.fgrid .ftile { min-width: 76px; }
+.fgrid .fthumb { width: 76px; height: 57px; }
+.sliderline { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 16px; flex: none; }
+.sliderline b { font-weight: 500; font-size: .875rem; min-width: 4.5em; }
+.sliderline .value { min-width: 56px; padding: 0 8px; text-align: right; }
+
+/* variant C: vertical list, the chosen row carries the slider */
+.flist { position: relative; flex: 1 1 0; min-height: 120px; overflow-y: auto; background: var(--surface-low); }
+.frow { border-bottom: 1px solid var(--outline-variant); background: var(--surface-low); }
+.frow .rb { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 4px 16px; width: 100%; text-align: left; font-size: 1rem; color: var(--on-surface); }
+.frow .fthumb { width: 64px; height: 48px; border-radius: 8px; }
+.frow .fthumb img { border-radius: 8px; }
+.frow .nm { flex: 1; }
+.frow .mark { color: var(--primary); }
+.frow.on { background: var(--secondary-container); }
+.frow.on .rb { font-weight: 500; color: var(--on-secondary-container); }
+.frow.on .fthumb { outline: 3px solid var(--primary); outline-offset: 1px; }
+.frow.none { position: sticky; top: 0; z-index: 1; }
+.frow .sl { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px 16px; font-size: .875rem; color: var(--on-secondary-container); }
+.frow .sl .value { color: var(--on-secondary-container); }

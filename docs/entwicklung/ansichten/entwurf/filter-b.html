@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Filter B</title>
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="filter.css">
+<script src="mock.js"></script>
+<script src="filter.js"></script>
+</head>
+<body>
+<script>
+// B: two rows of thumbnails that scroll sideways together; the slider sits above them as one line.
+document.body.innerHTML = topBar + canvas() + actions +
+  `<div class="sliderline"><b>Stärke</b>${slider(STRENGTH)}${valueBtn(STRENGTH)}</div>
+  <div class="fgrid" role="radiogroup" aria-label="Filter">${FILTERS.map((_, i) => tile(i)).join('')}</div>` + nav;
+const grid = document.querySelector('.fgrid'), on = grid.querySelector('.on');
+grid.scrollLeft = on.offsetLeft - grid.clientWidth / 2 + on.offsetWidth / 2;
+</script>
+</body>
+</html>
