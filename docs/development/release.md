@@ -69,10 +69,14 @@ stays the tested one.
 
 ## Obtainium
 
-Add the app with the source `https://github.com/Weegee/fructus`. Then, in the app's settings:
+The badge in the README adds the app with these settings through an Obtainium app link
+(`https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/<URL-encoded JSON>`; the JSON holds `id`, `url`,
+`author`, `name` and `additionalSettings` as a JSON string). By hand: add the source
+`https://github.com/Weegee/fructus`, then set in the app's settings:
 
-- **Include pre-releases**: on for test builds, off for the full release.
-- **Filter APKs by regular expression**: `fructus-.*\.apk$`, so the checksum file is ignored.
+- **Include pre-releases**: on for test builds, off for the full release. The badge link sets
+  `"includePrereleases":true`; set it to `false` in the README link with the first full release.
+- **Filter APKs by regular expression**: `fructus-.*\.apk$` (`apkFilterRegEx`), so the checksum file is ignored.
 - The version comes from the tag; no extra pattern is set.
 
 UNVERIFIED: the exact names of these Obtainium settings and that it accepts the tag format as

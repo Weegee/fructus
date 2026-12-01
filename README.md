@@ -8,14 +8,15 @@ It needs Android 17 or newer.
 
 ## Install
 
-1. Open the [latest release](https://github.com/Weegee/fructus/releases/latest) and download `fructus-*.apk`.
+On the phone, with [Obtainium](https://obtainium.imranr.dev/) installed, tap the badge. Obtainium adds Fructus with
+the right settings; tap **Install** there, and it keeps Fructus up to date.
+
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22de.wg.fructus%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FWeegee%2Ffructus%22%2C%22author%22%3A%22Weegee%22%2C%22name%22%3A%22Fructus%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22fructus-.%2A%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D"><img src="docs/images/badge-obtainium.png" alt="Get it on Obtainium" height="48"></a>
+
+Without Obtainium:
+
+1. Open the [releases](https://github.com/Weegee/fructus/releases) and download `fructus-*.apk` from the newest one.
 2. Open the file and allow your browser or file manager to install apps when Android asks.
-
-To get updates, add this address to [Obtainium](https://obtainium.imranr.dev/) as an app source:
-
-```text
-https://github.com/Weegee/fructus
-```
 
 The releases are signed with a key whose SHA-256 fingerprint is
 `CE:25:F2:19:27:0F:D3:DC:3A:E9:B3:3C:20:8A:B6:3D:C4:AF:A9:11:25:3F:F7:84:2E:C6:BA:FD:80:40:95:2E`;
