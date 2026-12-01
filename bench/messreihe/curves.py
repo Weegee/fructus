@@ -4,7 +4,7 @@
 
 Reads `messwerte.json` (the output of `auswertung.py measure`) and replaces the "tables" key of
 core/render/src/main/assets/shader/sliders.json; every other key stays as it is. The tables are
-the model of Highlights, Shadows (negative) and Brightness (negative) in the shader chain:
+the model of Highlights and Shadows (negative) in the shader chain:
 
 - curve: output code over the input code on the grey ramp, 129 knots over the coded input;
 - chroma: gain s of the colour patches in out - m' = s * (in - m) with m the plain mean of
@@ -28,7 +28,6 @@ CHROMA_KNOTS = 33
 SOURCES = {  # table name: (series code, measured values)
     "highlights": ("HIG", (-100, -50, 50, 100)),
     "shadows": ("SHA", (-100, -50)),
-    "brightnessDown": ("BRT", (-100, -50)),
 }
 CHROMA_DEGREE = 3
 MIN_CHROMA = 0.12  # patches closer to grey say little about the chroma gain
@@ -36,7 +35,7 @@ MAX_DIRECTION_ERROR = 0.03  # patches whose chroma direction changed (clipped) a
 
 HELP = f"""usage: {PROG} MESSWERTE_JSON [--out FILE]
 
-Fits the curve tables of Highlights, Shadows and Brightness from the measurements and writes
+Fits the curve tables of Highlights and Shadows from the measurements and writes
 them into sliders.json.
 
 Example:
@@ -103,10 +102,8 @@ def build_tables(doc: dict) -> dict:
     series = load_auswertung().Series(doc)
     tables = {}
     for name, (code, values) in SOURCES.items():
-        entry = {"values": list(values), "curve": [curve_knots(series, code, v) for v in values]}
-        if name != "brightnessDown":
-            entry["chroma"] = [chroma_knots(series, code, v) for v in values]
-        tables[name] = entry
+        tables[name] = {"values": list(values), "curve": [curve_knots(series, code, v) for v in values],
+                        "chroma": [chroma_knots(series, code, v) for v in values]}
     return tables
 
 

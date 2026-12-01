@@ -26,16 +26,20 @@ KEYS = {"EXP": "exposure", "BLK": "black_point", "BRT": "brightness", "CON": "co
         "HIG": "highlights", "SHA": "shadows", "SAT": "saturation", "VIB": "vibrance",
         "WRM": "warmth", "TNT": "tint"}
 MEASURED = ("wedge64", "chart24", "gamut18")  # grey: wedge64 luminance; colour: chart24 and gamut18 patches
-# Target per slider and sign: the model error of messreihe-ergebnis.md plus one code step.
-# (metric, limit); no entry means provisional or local: reported, not judged.
+# Targets per slider and sign: the model error of messreihe-ergebnis.md plus one code step, as pairs of
+# (metric, limit); all must hold. The sliders whose colours follow a formula from the analysis notes
+# (Brightness, Contrast, Warmth, Tint, Saturation and Vibrance) also have a limit on the mean colour error.
+# No entry means local: reported, not judged.
 TARGETS = {
-    ("EXP", 0): ("grey_max", 2.0), ("BLK", 0): ("grey_max", 1.5), ("CON", 0): ("grey_max", 1.6),
-    ("BRT", 1): ("grey_max", 1.9), ("BRT", -1): ("grey_max", 1.5),
-    ("HIG", 0): ("grey_max", 1.5), ("SHA", -1): ("grey_max", 1.5),
-    ("SAT", -1): ("colour_max", 2.9), ("VIB", 0): ("colour_median", 3.0),
+    ("EXP", 0): (("grey_max", 2.0),), ("BLK", 0): (("grey_max", 1.5),),
+    ("CON", 0): (("grey_max", 1.6), ("colour_mean", 1.5)),
+    ("BRT", 0): (("grey_max", 1.5), ("colour_mean", 1.5)),
+    ("HIG", 0): (("grey_max", 1.5),), ("SHA", -1): (("grey_max", 1.5),),
+    ("SAT", -1): (("colour_max", 2.9),), ("SAT", 1): (("colour_mean", 1.5),),
+    ("VIB", 0): (("colour_median", 3.0), ("colour_mean", 1.5)),
+    ("WRM", 0): (("grey_max", 1.5), ("colour_mean", 1.5)), ("TNT", 0): (("grey_max", 1.5), ("colour_mean", 1.5)),
 }
-PROVISIONAL = {("SAT", 1): "Saturation +: provisional, M3b", ("SHA", 1): "Shadows +: local, other builder",
-               ("WRM", 0): "Warmth: provisional, M3b", ("TNT", 0): "Tint: provisional, M3b"}
+PROVISIONAL = {("SHA", 1): "Shadows +: local, other builder"}
 
 HELP = f"""usage: {PROG} --manifest FILE --measurements FILE [options]
 
@@ -110,13 +114,12 @@ def compare_edit(renderer, fr, layout: dict, original: np.ndarray, measured: dic
             "colour_mean": colour[1], "colour_median": colour[2]}
 
 
-def judge(code: str, sign: int, worst: dict) -> tuple[str, float | None, str]:
-    """(verdict, limit, metric) for the worst errors of one slider and sign."""
-    target = TARGETS.get((code, sign)) or TARGETS.get((code, 0))
-    if target is None:
-        return ("provisional" if (code, sign) in PROVISIONAL or (code, 0) in PROVISIONAL else "not judged"), None, ""
-    metric, limit = target
-    return ("ok" if worst[metric] <= limit else "ABOVE TARGET"), limit, metric
+def judge(code: str, sign: int, worst: dict) -> tuple[str, list[tuple[str, float]]]:
+    """(verdict, targets) for the worst errors of one slider and sign."""
+    targets = TARGETS.get((code, sign)) or TARGETS.get((code, 0))
+    if targets is None:
+        return ("provisional" if (code, sign) in PROVISIONAL or (code, 0) in PROVISIONAL else "not judged"), []
+    return ("ok" if all(worst[metric] <= limit for metric, limit in targets) else "ABOVE TARGET"), list(targets)
 
 
 def collect(doc: dict, only: set[str]) -> list[dict]:
@@ -169,22 +172,22 @@ def summarise(results: list[dict]) -> list[dict]:
     for (code, sign), items in groups.items():
         worst = {k: max(i[k] for i in items) for k in
                  ("grey_max", "grey_mean", "colour_max", "colour_mean", "colour_median")}
-        verdict, limit, metric = judge(code, sign, worst)
-        rows.append({"slider": code, "sign": sign, **worst, "verdict": verdict, "limit": limit,
-                     "metric": metric, "note": PROVISIONAL.get((code, sign)) or PROVISIONAL.get((code, 0), "")})
+        verdict, targets = judge(code, sign, worst)
+        rows.append({"slider": code, "sign": sign, **worst, "verdict": verdict, "targets": targets,
+                     "note": PROVISIONAL.get((code, sign)) or PROVISIONAL.get((code, 0), "")})
     order = list(KEYS)
     return sorted(rows, key=lambda r: (order.index(r["slider"]), -r["sign"]))
 
 
 def table(rows: list[dict]) -> str:
-    head = f"{'slider':<8}{'grey max':>9}{'grey mean':>10}{'colour max':>11}{'colour mean':>12}{'target':>20}  verdict"
+    head = f"{'slider':<8}{'grey max':>9}{'grey mean':>10}{'colour max':>11}{'colour mean':>12}{'target':>36}  verdict"
     lines = [head]
     for r in rows:
-        target = f"{r['metric']} {r['limit']:.1f}" if r["limit"] is not None else "-"
+        target = ", ".join(f"{m} {limit:.1f}" for m, limit in r["targets"]) or "-"
         name = f"{r['slider']}{'+' if r['sign'] > 0 else '-'}"
         verdict = r["verdict"] + (f" ({r['note']})" if r["note"] else "")
         lines.append(f"{name:<8}{r['grey_max']:>9.2f}{r['grey_mean']:>10.2f}{r['colour_max']:>11.2f}"
-                     f"{r['colour_mean']:>12.2f}{target:>20}  {verdict}")
+                     f"{r['colour_mean']:>12.2f}{target:>36}  {verdict}")
     return "\n".join(lines)
 
 
@@ -226,7 +229,7 @@ def main(argv: list[str]) -> int:
         print(f"{PROG}: error: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     rows = summarise(results)
-    judged = [r for r in rows if r["limit"] is not None]
+    judged = [r for r in rows if r["targets"]]
     bad = [r for r in judged if r["verdict"] != "ok"]
     if flags["--json"]:
         print(json.dumps({"summary": rows, "edits": results}, indent=1))

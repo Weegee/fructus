@@ -1,5 +1,5 @@
 {
- "comment": "Scales of the point sliders, measured on the reference phone (docs/entwicklung/messreihe-ergebnis.md). core/render (SliderMapping.kt) and bench/slidermap.py read this file and turn slider values into the uniforms of the shaders; values between the measured ones are interpolated. 'tables' is written by bench/messreihe/curves.py.",
+ "comment": "Scales of the point sliders, measured on the reference phone (docs/entwicklung/messreihe-ergebnis.md), and the constants of the formulas fitted to them (docs/entwicklung/entscheidungen/point-tone.md and point-colour.md). core/render (SliderMapping.kt) and bench/slidermap.py read this file and turn slider values into the uniforms of the shaders; values between the measured ones are interpolated. 'tables' (Highlights and Shadows -) is written by bench/messreihe/curves.py.",
  "version": 1,
  "stages": {
   "highlights": 1,
@@ -9,7 +9,8 @@
   "contrast": 16,
   "warmthTint": 32,
   "saturation": 64,
-  "vibrance": 128
+  "vibrance": 128,
+  "clip": 256
  },
  "knots": {
   "curve": 129,
@@ -29,10 +30,7 @@
  },
  "blackPointPerUnit": 0.0005,
  "exposureEvPerUnit": 0.02,
- "brightnessUp": {
-  "values": [50, 100],
-  "s": [0.1388, 0.2573]
- },
+ "brightnessPerUnit": 0.01,
  "sharpness": {
   "comment": "Step 13, unsharp mask on the luma of the encoded colours (entscheidungen/sharpness.md). sigma is in pixels at refEdge pixels on the long edge of the output and scales with it; amount is linear between the measured points and down to 0 at 0; limit is the cut of the detail in codes.",
   "sigma": 1.72,
@@ -46,30 +44,14 @@
   "dark": {"values": [50, 100], "strength": [0.83, 0.955], "r0": [0.47, 0.46], "r1": [1.06, 1.0]},
   "bright": {"values": [50, 100], "strength": [2.2, 2.5], "r0": [0.63, 0.62], "r1": [1.16, 1.12]}
  },
- "contrastAmplitude": 1.7,
- "saturationGainUp": 1.5,
- "vibrance": {
-  "values": [50, 100],
-  "a": [1.8, 4.0],
-  "p": [1.0, 1.5]
- },
- "warmth": {
-  "values": [-100, -50, 50, 100],
-  "gains": [
-   [0.725, 1.0, 1.156],
-   [0.849, 1.0, 1.089],
-   [1.131, 1.0, 0.887],
-   [1.199, 1.0, 0.804]
-  ]
- },
- "tint": {
-  "values": [-100, -50, 50, 100],
-  "gains": [
-   [0.838, 1.0, 0.865],
-   [0.915, 1.0, 0.928],
-   [1.111, 1.0, 1.093],
-   [1.247, 1.0, 1.213]
-  ]
+ "contrastPerUnit": 0.034,
+ "saturationGainUp": 3.0,
+ "vibranceAmountPerUnit": 0.01,
+ "colourShift": {
+  "scale": 0.25,
+  "warmthTemp": 0.5,
+  "temp": [0.9615, -0.1923],
+  "tint": [0.0385, 0.1923]
  },
  "local": {
   "comment": "Steps 2, 6 and 11 (entscheidungen/shadows-brilliance.md, definition.md, noise-reduction.md). Shadows above 0 and Brilliance: the measured model out = m + a(m) + k(m) (in - m) in codes, tables k and a at the local means 8, 40, ..., 232 for one measured value, scaled by a strength that is linear between the measured values and down to 0 at 0; Shadows and Brilliance add their offsets and the deviations of their gains from 1. Definition: a = 0, one gain 1 + strength, with the detail gain limited to cap (codes / 255). Noise Reduction: the threshold of the wavelet shrinkage in units of the local noise level, chroma times the factor; margin is the number of texels the passes read around a tile. guide: sigma as a fraction of the long edge of the analysis image, edge in codes / 255.",
@@ -114,13 +96,6 @@
    "chroma": [
     [1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0817, 1.0808, 1.0788, 1.0786, 1.0798, 1.0818, 1.0843, 1.0869, 1.0891, 1.0906, 1.0909, 1.0895, 1.0862, 1.0804, 1.0718, 1.0631, 1.0631, 1.0631, 1.0631, 1.0631, 1.0631],
     [1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0582, 1.0563, 1.0509, 1.0472, 1.0449, 1.0437, 1.0434, 1.0436, 1.0441, 1.0446, 1.0448, 1.0446, 1.0435, 1.0413, 1.0378, 1.0341, 1.0341, 1.0341, 1.0341, 1.0341, 1.0341]
-   ]
-  },
-  "brightnessDown": {
-   "values": [-100, -50],
-   "curve": [
-    [0.0, 0.24, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.29, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.03, 1.65, 5.14, 8.16, 12.14, 16.1, 19.08, 22.16, 25.57, 28.56, 31.52, 34.52, 37.51, 40.0, 42.98, 45.97, 48.95, 51.47, 54.43, 57.39, 60.35, 63.38, 66.4, 69.39, 72.38, 75.34, 78.37, 81.33, 84.38, 87.34, 90.33, 93.3, 96.71, 99.78, 102.74, 105.75, 109.25, 112.22, 115.58, 118.66, 121.61, 125.15, 128.52, 131.66, 135.16, 138.5, 141.62, 145.11, 148.45, 151.6, 155.49, 158.57, 162.39, 165.53, 169.36, 172.51, 176.33, 179.48, 183.3, 186.95, 190.2, 194.19, 197.91, 201.16, 205.17, 208.9, 212.17, 216.16, 220.14, 224.16, 227.88, 231.16, 235.11, 239.06, 243.05, 247.03, 251.02, 254.0],
-    [0.0, 0.99, 2.24, 3.23, 4.74, 5.23, 6.72, 7.94, 9.23, 10.73, 11.92, 13.71, 14.91, 16.21, 17.7, 18.88, 20.19, 21.87, 23.19, 24.69, 25.84, 27.17, 28.67, 29.82, 31.66, 32.81, 34.16, 35.66, 36.78, 38.65, 39.77, 41.62, 42.75, 44.1, 45.73, 47.1, 48.72, 50.1, 51.7, 53.1, 54.69, 56.61, 57.67, 59.6, 60.66, 62.65, 64.06, 65.63, 67.63, 69.04, 70.61, 72.6, 74.53, 75.59, 77.58, 79.57, 81.56, 83.52, 84.55, 86.54, 88.53, 90.52, 92.52, 94.51, 96.5, 98.49, 100.48, 102.48, 104.47, 106.46, 108.45, 110.45, 112.44, 114.43, 116.42, 118.41, 120.87, 123.4, 125.39, 127.38, 129.38, 132.33, 134.36, 136.35, 138.78, 141.34, 143.33, 145.71, 148.31, 150.3, 153.17, 155.29, 157.63, 160.27, 162.27, 165.15, 167.25, 170.11, 172.23, 175.1, 177.6, 180.21, 182.57, 185.2, 188.03, 190.5, 193.17, 195.99, 198.48, 201.15, 203.95, 206.41, 209.13, 211.91, 214.88, 217.41, 220.39, 223.09, 225.87, 228.87, 231.83, 234.35, 237.35, 240.32, 243.3, 246.28, 249.27, 252.25, 254.5]
    ]
   }
  }

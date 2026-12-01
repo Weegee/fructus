@@ -18,9 +18,9 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   | --- | --- | --- |
   | 1 | `linearize` | undoes the sRGB curve (sRGB and Display P3) |
   | 2 | `noise_*` | Noise Reduction: five-level a trous wavelet in Y'CbCr of the sRGB-encoded colours, soft threshold from the local noise level, stronger on chroma |
-  | 4 | `exposure` | Black Point and Exposure in linear light, then a clip per channel to the Display P3 range |
+  | 4 | `exposure` | Warmth and Tint (shift of I and Q in a fourth-root YIQ space), then Black Point and Exposure in linear light; values outside 0 to 1 stay |
   | 6 | `local` | Shadows above 0 and Brilliance: out = m + a(m) + k(m) (in − m) on the luminance, m from the guide |
-  | 8 | `tone` | Highlights, Shadows −, Brightness, Contrast, Warmth, Tint, Saturation, Vibrance, then the same clip |
+  | 8 | `tone` | Highlights, Shadows −, Brightness, Contrast, Saturation, Vibrance, then one clip per channel to the Display P3 range (also when only Exposure or Black Point is set) |
   | 11 | `definition` | Definition: the same shader, a = 0 and one gain on the detail, limited by a soft cap |
   | 12 | `geometry` | quarter turns, mirror, crop; exact, no resampling |
   | 13 | `sharpen_encode`, `sharpen_blur_x`, `sharpen_blur_y`, `sharpen` | Sharpness: unsharp mask on the luma of the sRGB-encoded colours, Gaussian radius 1.72 px at 4032 px on the long edge of the output, the detail cut to ±21 codes |
@@ -53,7 +53,7 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   `bench/referenz/mapping-check.json` ties them together. A stage that is not set costs nothing, so an
   unedited image stays exact. The tables of the local sliders are in its `local` section.
   Which model each slider uses and how well it fits: [entscheidungen/point-tone.md](entscheidungen/point-tone.md),
-  [entscheidungen/point-colour.md](entscheidungen/point-colour.md), [entscheidungen/sharpness.md](entscheidungen/sharpness.md),
+  [entscheidungen/point-colour.md](entscheidungen/point-colour.md) (tone and colour sliders are formulas for the iPhone's behaviour, fitted to the series, plus tables for Highlights and Shadows −), [entscheidungen/sharpness.md](entscheidungen/sharpness.md),
   [entscheidungen/vignette.md](entscheidungen/vignette.md), [entscheidungen/shadows-brilliance.md](entscheidungen/shadows-brilliance.md),
   [entscheidungen/definition.md](entscheidungen/definition.md) and [entscheidungen/noise-reduction.md](entscheidungen/noise-reduction.md).
 

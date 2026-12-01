@@ -124,12 +124,18 @@ class ChainTest(unittest.TestCase):
         decoded = ((np.array([200, 60, 20]) / 255 + 0.055) / 1.055) ** 2.4
         np.testing.assert_allclose(lin[0, 0, :3], np.full(3, decoded.mean()), atol=2e-3)
 
-    def test_warmth_and_tint_keep_exact_greys(self):
+    def test_warmth_and_tint_move_greys_by_at_most_four_code_steps(self):
+        """The phone moves greys too, by up to 3.5 codes at +100 (the primaries of the model are not neutral)."""
         source = ramp()
         plain, _ = render(source)
+
+        def codes(lin: np.ndarray) -> np.ndarray:
+            c = np.clip(lin[..., :3], 0.0, 1.0)
+            return 255.0 * np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
         for key in ("warmth", "tint"):
             lin, _ = render(source, sliders={key: 100})
-            np.testing.assert_allclose(lin, plain, atol=1e-3)
+            self.assertLessEqual(float(np.abs(codes(lin) - codes(plain)).max()), 4.0, key)
 
 
 if __name__ == "__main__":

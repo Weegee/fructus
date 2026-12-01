@@ -4,8 +4,9 @@ Result: all 80 test-image edits of the measurement series came back and were mat
 sliders follow a closed formula within 2 code steps, two more a measured curve table, and the
 six spatial sliders a model with radius and strength. The order of the sliders is fixed, and iOS
 edits absolute linear light at least as wide as Display P3. This settles item 10.4-10 of the
-[device probe report](device-probe.md). Without a model so far: Warmth, Tint, Saturation +,
-Vibrance + and the colour handling of Contrast and Brightness.
+[device probe report](device-probe.md). The models that came out of it are in
+[entscheidungen/point-tone.md](entscheidungen/point-tone.md) and [point-colour.md](entscheidungen/point-colour.md);
+the table below is the first reading of the series, the later models replace its colour rows.
 
 Measured in the Photos app of an iPhone 15 Pro with iOS 26.5 on 2026-11-30, one edit per image, as in
 [messreihe.md](messreihe.md). Everything below is inferred from the images, not documented by
@@ -41,15 +42,15 @@ Apple. Numbers, curve tables, plots and filter recipes: [messreihe-belege.md](me
 | Warmth (Wärme), Tint (Farbton) | point operation; shifts colours but keeps exact greys; no white-balance model fits | 5 to 13 mean | open |
 
 On colours, Contrast and Brightness fit neither per channel nor as a luminance gain (best:
-luminance gain, 7.8 steps mean at Contrast +50).
+luminance gain, 7.8 steps mean at Contrast +50). Later formulas for both fit within 1 step mean.
 
 ## Order and working space
 
 - The order in which the sliders are set does not matter: B01 and B02, the same pair in reverse
   order, agree within 0.15 steps mean, 3.3 max.
 - The chain is Black Point → Exposure → Brightness → Contrast, each pair tested in both orders
-  (B01, B03, B04). Where Brightness sits relative to Exposure, and the place of the colour
-  sliders, is open.
+  (B01, B03, B04). Where Brightness sits relative to Exposure is open. Warmth acts before Exposure
+  (B08); the other colour sliders come after the tone sliders.
 - Exposure on the Display P3 copy equals the absolute gain with a clip per channel to the P3
   range (0.35 steps mean), the same as on the sRGB image. iOS does not work on the file's own
   code values. Every export is Display P3, JPEG with 4:2:0 chroma.
@@ -80,14 +81,14 @@ iPhone too.
 
 Most important first:
 
-1. Warmth and Tint: the operation that keeps exact greys, and its weight near grey.
-2. Saturation +: the gain per colour, and why the mean grey changes by a factor of 0.74 to 1.80.
-3. Contrast and Brightness on colours.
+1. Warmth and Tint: the operation that keeps exact greys, and its weight near grey (settled).
+2. Saturation +: the gain per colour, and why the mean grey changes by a factor of 0.74 to 1.80 (settled).
+3. Contrast and Brightness on colours (settled).
 4. The guide of the local sliders (bilateral grid or pyramid); about 6 steps remain after the
    Shadows + and Brilliance models.
-5. Brightness −: the curve family.
+5. Brightness −: the curve family (settled: the same curve as +, with the opposite sign).
 6. Vibrance +50 and +100: median gain 1.12 and 1.13, largest 1.81 and 2.36. Both values were
-   set correctly on the phone, so the effect saturates above +50; the limiting formula is open.
+   set correctly on the phone, so the effect saturates above +50 (settled: the gain falls with the saturation of the colour).
 7. Noise Reduction threshold; Sharpness at pixel-aligned steps and between 25 and 50.
 8. Filters: strength below the default, working space, the Noir mix.
 
