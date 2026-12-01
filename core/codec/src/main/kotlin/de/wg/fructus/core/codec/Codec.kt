@@ -129,7 +129,7 @@ object Codec {
     /**
      * Ultra HDR JPEG through the platform: `Bitmap.compress` writes the main image, the gainmap
      * and their metadata (XMP hdrgm and ISO 21496-1). The main image then comes from the
-     * platform encoder (4:2:0) instead of jpegli; docs/entwicklung/hdr-gainmap.md says why.
+     * platform encoder (4:2:0) instead of jpegli; docs/development/hdr-gainmap.md says why.
      */
     fun encodeUltraHdr(bitmap: Bitmap, gainmap: Gainmap, quality: Int): ByteArray {
         // Set on the bitmap only for this call; a copy would double the memory at 50 MP.

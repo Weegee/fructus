@@ -30,7 +30,7 @@ Examples:
   Show the looks and their error:
     python3 bench/{PROG} list
   Write the sheets for the pick (photos stay outside the repository):
-    python3 bench/{PROG} sheet --photos ~/Bilder/fructus-filter/bilder --out ~/Bilder/fructus-filter/blaetter
+    python3 bench/{PROG} sheet --photos ~/Bilder/fructus-filter/images --out ~/Bilder/fructus-filter/sheets
   Render one look at strength 70:
     python3 bench/{PROG} render photo.jpg --look 5 --strength 70 --out result.png
   Time every look on 12 MP:
@@ -39,7 +39,7 @@ Examples:
 Options:
   -h, --help   show this help; `COMMAND --help` shows the options of a command
 Exit status: 0 done, 1 error, 2 usage error.
-Docs: docs/entwicklung/entscheidungen/filters.md
+Docs: docs/development/decisions/filters.md
 """
 
 

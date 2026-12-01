@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 /**
  * The basics that a shrunk build could lose: the app starts, the native codec loads, and the EXIF tags that
  * the exporter finds by reflection survive. It runs with `make test-device` on the debug build; the same
- * checks by hand on the release APK are in docs/entwicklung/device-checks.md.
+ * checks by hand on the release APK are in docs/development/device-checks.md.
  */
 @RunWith(AndroidJUnit4::class)
 class ReleaseSmokeDeviceTest {

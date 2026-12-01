@@ -3,7 +3,7 @@
 // Guide, step 4: the guided filter coefficients a = var / (var + eps), b = mean * (1 - a). Edges
 // stronger than sqrt(eps) keep a close to 1, so the local mean follows them. The variance is a small
 // difference of two float32 numbers, divided by eps, so GPUs differ in a by about 1e-4; the guide is
-// therefore kept in RGBA32F, never rounded to a half float (see docs/entwicklung/rendering.md).
+// therefore kept in RGBA32F, never rounded to a half float (see docs/development/rendering.md).
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_src; // blurred (L, L*L), RGBA32F

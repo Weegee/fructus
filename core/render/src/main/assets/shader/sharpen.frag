@@ -3,7 +3,7 @@
 // Step 13, pass 4 of 4 (sharpness): unsharp mask on the luma of the encoded colours.
 // Y' = Y'in + amount * clamp(Y'in - blur, -limit, limit); the change is added to R, G and B, which
 // are then taken back to linear light. The cut of the detail to +-limit keeps the halo at a large
-// edge at amount * limit (candidate d of docs/entwicklung/entscheidungen/sharpness.md); there is no
+// edge at amount * limit (candidate d of docs/development/decisions/sharpness.md); there is no
 // threshold for the Sharpness slider (u_threshold stays 0). The Gym filter (step 10) runs the same pass
 // with a threshold: details below it are left alone and larger ones lose it. Alpha comes from the geometry result.
 precision highp float;

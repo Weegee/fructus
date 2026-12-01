@@ -2,7 +2,7 @@
  "id": "dark",
  "number": 14,
  "label": "Dark",
- "origin": "fitted to the measured table D09 of the iPhone series; starting recipe in docs/entwicklung/messreihe-belege.md (Filters)",
+ "origin": "fitted to the measured table D09 of the iPhone series; starting recipe in docs/development/measurements-evidence.md (Filters)",
  "tone": [
   0.1535,
   0.14403,

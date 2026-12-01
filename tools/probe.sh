@@ -27,7 +27,7 @@ Commands:
   pick KIND        open the photo picker (picker) or the file picker (saf)
   recheck          check whether the image from mode p09 is still readable
   pull             fetch the results into build/probe/results.jsonl
-  report           write docs/entwicklung/device-probe.md from build/probe/
+  report           write docs/development/device-probe.md from build/probe/
 
 Examples:
   tools/probe.sh run
@@ -225,5 +225,5 @@ case $cmd in
     pull ;;
   report)
     python3 -I tools/probe_report.py build/probe/*.jsonl \
-      --out docs/entwicklung/device-probe.md --evidence docs/entwicklung/device-probe-evidence.jsonl ;;
+      --out docs/development/device-probe.md --evidence docs/development/device-probe-evidence.jsonl ;;
 esac

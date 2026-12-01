@@ -95,7 +95,7 @@ class ToneUniforms(
 /**
  * Slider values to shader numbers, from the scales measured on the reference phone. The scales
  * and curve tables are in `shader/sliders.json`; `bench/slidermap.py` is the Python twin and
- * both are checked against `bench/referenz/mapping-check.json`. Shadows above 0 is a local
+ * both are checked against `bench/reference/mapping-check.json`. Shadows above 0 is a local
  * slider and sets nothing here; the spatial sliders go through [spatial] and the local ones through [local].
  */
 class SliderTables(json: String) {

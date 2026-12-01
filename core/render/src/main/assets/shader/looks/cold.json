@@ -2,7 +2,7 @@
  "id": "cold",
  "number": 4,
  "label": "Cold",
- "origin": "fitted to the measured table D03 of the iPhone series; starting recipe in docs/entwicklung/messreihe-belege.md (Filters)",
+ "origin": "fitted to the measured table D03 of the iPhone series; starting recipe in docs/development/measurements-evidence.md (Filters)",
  "tone": [
   0.11847,
   0.13293,

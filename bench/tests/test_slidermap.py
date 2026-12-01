@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-import referenz
+import reference
 import slidermap
 
 
@@ -127,9 +127,9 @@ class SpatialMappingTest(unittest.TestCase):
 class CheckFileTest(unittest.TestCase):
     def test_the_check_file_matches_the_mapping(self):
         """SliderMappingTest.kt reads the same file, so both mappings agree within float rounding."""
-        stored = json.loads((referenz.REF_DIR / "mapping-check.json").read_text(encoding="utf-8"))
+        stored = json.loads((reference.REF_DIR / "mapping-check.json").read_text(encoding="utf-8"))
         self.assertEqual(stored, json.loads(json.dumps(slidermap.check_file())),
-                         "run `LIBGL_ALWAYS_SOFTWARE=1 python3 bench/referenz.py generate`")
+                         "run `LIBGL_ALWAYS_SOFTWARE=1 python3 bench/reference.py generate`")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ class SliderMappingTest {
     private val tables = SliderTables(File("src/main/assets/shader/sliders.json").readText())
 
     private fun check(): List<Map<*, *>> =
-        ((MiniJson.parse(File("../../bench/referenz/mapping-check.json").readText()) as Map<*, *>)["cases"] as List<*>).map { it as Map<*, *> }
+        ((MiniJson.parse(File("../../bench/reference/mapping-check.json").readText()) as Map<*, *>)["cases"] as List<*>).map { it as Map<*, *> }
 
     private fun sliders(m: Map<*, *>): PointSliders {
         fun v(key: String) = (m[key] as Number?)?.toInt() ?: 0

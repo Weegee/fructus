@@ -11,9 +11,9 @@ from pathlib import Path
 import numpy as np
 
 import fructus_render as fr
-from messreihe import auswertung as aw
-from messreihe import compare
-from messreihe import testbilder as tb
+from measurements import analysis as aw
+from measurements import compare
+from measurements import testimages as tb
 
 SCRIPT = Path(compare.__file__).resolve()
 

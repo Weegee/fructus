@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A/B tool for the spatial sliders Sharpness and Vignette (milestone M3, plan steps 13 and 14).
 
-Runs the candidate shaders in bench/kandidaten/spatial/ on Mesa through the passes of
+Runs the candidate shaders in bench/candidates/spatial/ on Mesa through the passes of
 fructus_render and compares them with the iPhone exports of the measurement series. Candidate d
 and the circle moved into the shared chain (core/render, steps 13 and 14); the candidate `chain`
 and the shape `chain` render the original through that chain with the slider value, so the numbers
@@ -25,10 +25,10 @@ import numpy as np
 from PIL import Image
 
 import fructus_render as fr
-from messreihe import auswertung as aw
+from measurements import analysis as aw
 
 PROG = "spatial_ab.py"
-CANDIDATES_DIR = Path(__file__).resolve().parent / "kandidaten" / "spatial"
+CANDIDATES_DIR = Path(__file__).resolve().parent / "candidates" / "spatial"
 
 # --- What the iPhone measurements say --------------------------------------------------------------
 
@@ -636,7 +636,7 @@ Options:
 
 HELP_ALL = f"""
 Notes:
-  The shaders are the files in bench/kandidaten/spatial/. The tool renders on the GPU with Mesa
+  The shaders are the files in bench/candidates/spatial/. The tool renders on the GPU with Mesa
   EGL, passes linearize and output come from core/render. Results are code steps of the 8-bit
   sRGB values of linear sRGB light. The candidates are compared after a Display P3 JPEG
   round trip with the quantisation tables of the iPhone export (4:2:0), so the chroma loss of the

@@ -30,7 +30,7 @@ Options:
   --limit X      mark passes whose largest difference is above X (default 2e-4)
 """
 
-IMAGES = Path(__file__).resolve().parent / "referenz" / "input"
+IMAGES = Path(__file__).resolve().parent / "reference" / "input"
 # image, case name, sliders, tile: the same as in TraceDeviceTest.kt
 CASES = [
     ("gradient", "sbd", {"exposure": 8, "shadows": 60, "brilliance": -50, "definition": 100}, None),

@@ -4,7 +4,7 @@
 The names are the owner's final choice (one English adjective each, the same in every language); the number is the place in the strip (1 is the body filter Athletic).
 A look starts from one of two sources:
   table   a measured 33 x 33 x 33 table of the iPhone series (local only, never in the repo); the
-          look is fitted to it and only the fitted parameters are kept (messreihe-belege.md, Filters)
+          look is fitted to it and only the fitted parameters are kept (measurements-evidence.md, Filters)
   recipe  a CSS recipe from css_recipes.json (CSSgram values, MIT, or own values)
 """
 
@@ -68,7 +68,7 @@ def build(entry: Entry, evaluator: NodeEvaluator, tables: Path | None, log=None)
             raise ValueError(f"look {entry.id} needs the measured tables: pass --tables")
         target = find_table(tables, entry.table)
         start.origin = (f"fitted to the measured table {entry.table} of the iPhone series; starting recipe in "
-                        f"docs/entwicklung/messreihe-belege.md (Filters)")
+                        f"docs/development/measurements-evidence.md (Filters)")
         if entry.mono:
             start.mixer = np.tile(np.array(entry.mono), (3, 1))
         extras = {}

@@ -29,7 +29,7 @@ data class EncodeSpec(
         /**
          * JPEG quality of the "Optimal" level for jpegli: the lowest quality at which at least
          * 90 % of the bench test images reach SSIMULACRA2 [OPTIMAL_TARGET]. Source:
-         * docs/entwicklung/entscheidungen/encoder.md.
+         * docs/development/decisions/encoder.md.
          */
         const val OPTIMAL_JPEG_QUALITY: Int = 97
 

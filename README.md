@@ -47,7 +47,7 @@ make build
 ```
 
 The debug APK is then in `app/build/outputs/apk/debug/app-debug.apk`. Tests, lint, the
-release build and the modules are in [docs/entwicklung/building.md](docs/entwicklung/building.md);
-how a release is made is in [docs/entwicklung/release.md](docs/entwicklung/release.md).
+release build and the modules are in [docs/development/building.md](docs/development/building.md);
+how a release is made is in [docs/development/release.md](docs/development/release.md).
 
 License: GPL-3.0-or-later, see [LICENSE](LICENSE).

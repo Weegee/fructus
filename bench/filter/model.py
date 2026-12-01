@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 import fructus_render as fr
-from lokal.gpu import Gpu, Tex
+from local.gpu import Gpu, Tex
 
 FILTER_DIR = Path(__file__).resolve().parent
 SHADER_DIR = FILTER_DIR.parent.parent / "core" / "render" / "src" / "main" / "assets" / "shader"

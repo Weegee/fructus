@@ -2,7 +2,7 @@
  "id": "classic",
  "number": 13,
  "label": "Classic",
- "origin": "fitted to the measured table D07 of the iPhone series; starting recipe in docs/entwicklung/messreihe-belege.md (Filters)",
+ "origin": "fitted to the measured table D07 of the iPhone series; starting recipe in docs/development/measurements-evidence.md (Filters)",
  "tone": [
   0.0661,
   0.07828,

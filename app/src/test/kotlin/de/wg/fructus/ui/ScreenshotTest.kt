@@ -36,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Renders the views for the render check: 448 and 360 dp wide, light, dark and text at 200 %;
  * the editor also in landscape (997 × 448 and 800 × 360 dp).
- * Files land in app/build/screenshots/; docs/entwicklung/building.md ("Screenshots of the views") says how to look at them.
+ * Files land in app/build/screenshots/; docs/development/building.md ("Screenshots of the views") says how to look at them.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -82,35 +82,35 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun editorLight448() = shoot("editor-hell-448", dark = false) { editor() }
+    fun editorLight448() = shoot("editor-light-448", dark = false) { editor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun editorDark448() = shoot("editor-dunkel-448", dark = true) { editor() }
+    fun editorDark448() = shoot("editor-dark-448", dark = true) { editor() }
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun editorFont200at360() = shoot("editor-schrift200-360", dark = false, fontScale = 2f) { editor() }
+    fun editorFont200at360() = shoot("editor-font200-360", dark = false, fontScale = 2f) { editor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun editorFont200at448() = shoot("editor-schrift200-448", dark = false, fontScale = 2f) { editor() }
+    fun editorFont200at448() = shoot("editor-font200-448", dark = false, fontScale = 2f) { editor() }
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
-    fun editorEnglishDark360() = shoot("editor-en-dunkel-360", dark = true) { editor() }
+    fun editorEnglishDark360() = shoot("editor-en-dark-360", dark = true) { editor() }
 
     @Test @Config(qualifiers = "de-w997dp-h448dp-land-xhdpi")
-    fun editorLandscapeLight() = shoot("editor-quer-hell-997", dark = false) { editor() }
+    fun editorLandscapeLight() = shoot("editor-landscape-light-997", dark = false) { editor() }
 
     @Test @Config(qualifiers = "de-w997dp-h448dp-land-night-xhdpi")
-    fun editorLandscapeDark() = shoot("editor-quer-dunkel-997", dark = true) { editor() }
+    fun editorLandscapeDark() = shoot("editor-landscape-dark-997", dark = true) { editor() }
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
-    fun editorLandscapeFont200() = shoot("editor-quer-schrift200-800", dark = false, fontScale = 2f) { editor() }
+    fun editorLandscapeFont200() = shoot("editor-landscape-font200-800", dark = false, fontScale = 2f) { editor() }
 
     /** The filter area as variant A shows it: Matte at 70 %, tiles from the sheet of the pick (the real shader on a synthetic image). */
     @Composable
     private fun filterEditor(chosen: String? = "matte") {
         val photo = remember { samplePhoto().asImageBitmap() }
         val tiles = remember {
-            val dir = java.io.File("../docs/entwicklung/ansichten/filter/thumbs")
+            val dir = java.io.File("../docs/development/views/filter/thumbs")
             FilterKeys.ALL.associate<String, String?, android.graphics.Bitmap> { key ->
                 key to (dir.resolve("$key.png").takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } ?: samplePhoto(160, 120))
             }.mapKeys { it.key as String? } + (null as String? to samplePhoto(160, 120))
@@ -122,43 +122,43 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun filterLight448() = shoot("filter-hell-448", dark = false) { filterEditor() }
+    fun filterLight448() = shoot("filter-light-448", dark = false) { filterEditor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun filterDark448() = shoot("filter-dunkel-448", dark = true) { filterEditor() }
+    fun filterDark448() = shoot("filter-dark-448", dark = true) { filterEditor() }
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun filterFont200at360() = shoot("filter-schrift200-360", dark = false, fontScale = 2f) { filterEditor() }
+    fun filterFont200at360() = shoot("filter-font200-360", dark = false, fontScale = 2f) { filterEditor() }
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
-    fun filterEnglishDark360() = shoot("filter-en-dunkel-360", dark = true) { filterEditor() }
+    fun filterEnglishDark360() = shoot("filter-en-dark-360", dark = true) { filterEditor() }
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun filterNoneLight360() = shoot("filter-ohne-hell-360", dark = false) { filterEditor(chosen = null) }
+    fun filterNoneLight360() = shoot("filter-none-light-360", dark = false) { filterEditor(chosen = null) }
 
     @Test @Config(qualifiers = "de-w997dp-h448dp-land-xhdpi")
-    fun filterLandscapeLight() = shoot("filter-quer-hell-997", dark = false) { filterEditor() }
+    fun filterLandscapeLight() = shoot("filter-landscape-light-997", dark = false) { filterEditor() }
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-night-xhdpi")
-    fun filterLandscapeFont200() = shoot("filter-quer-schrift200-800", dark = true, fontScale = 2f) { filterEditor() }
+    fun filterLandscapeFont200() = shoot("filter-landscape-font200-800", dark = true, fontScale = 2f) { filterEditor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun cropLight448() = shoot("zuschneiden-hell-448", dark = false) { cropEditor() }
+    fun cropLight448() = shoot("crop-light-448", dark = false) { cropEditor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun cropDark448() = shoot("zuschneiden-dunkel-448", dark = true) { cropEditor() }
+    fun cropDark448() = shoot("crop-dark-448", dark = true) { cropEditor() }
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun cropFont200at360() = shoot("zuschneiden-schrift200-360", dark = false, fontScale = 2f) { cropEditor() }
+    fun cropFont200at360() = shoot("crop-font200-360", dark = false, fontScale = 2f) { cropEditor() }
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
-    fun cropEnglishDark360() = shoot("zuschneiden-en-dunkel-360", dark = true) { cropEditor() }
+    fun cropEnglishDark360() = shoot("crop-en-dark-360", dark = true) { cropEditor() }
 
     @Test @Config(qualifiers = "de-w997dp-h448dp-land-xhdpi")
-    fun cropLandscapeLight() = shoot("zuschneiden-quer-hell-997", dark = false) { cropEditor() }
+    fun cropLandscapeLight() = shoot("crop-landscape-light-997", dark = false) { cropEditor() }
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-night-xhdpi")
-    fun cropLandscapeFont200() = shoot("zuschneiden-quer-schrift200-800", dark = true, fontScale = 2f) { cropEditor() }
+    fun cropLandscapeFont200() = shoot("crop-landscape-font200-800", dark = true, fontScale = 2f) { cropEditor() }
 
     /** The crop area while the right edge is dragged: the hint chip says the 4:3 shape is locked. */
     private fun shootCropHint(name: String, dark: Boolean, fontScale: Float = 1f) {
@@ -184,13 +184,13 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun cropHintLight448() = shootCropHint("zuschneiden-hinweis-hell-448", dark = false)
+    fun cropHintLight448() = shootCropHint("crop-hint-light-448", dark = false)
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
-    fun cropHintEnglishDark360() = shootCropHint("zuschneiden-hinweis-en-dunkel-360", dark = true)
+    fun cropHintEnglishDark360() = shootCropHint("crop-hint-en-dark-360", dark = true)
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun cropHintFont200at360() = shootCropHint("zuschneiden-hinweis-schrift200-360", dark = false, fontScale = 2f)
+    fun cropHintFont200at360() = shootCropHint("crop-hint-font200-360", dark = false, fontScale = 2f)
 
     /** The aspect ratio sheet over the crop area; a sheet is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)
@@ -203,13 +203,13 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun aspectSheetLight448() = shootAspectSheet("zuschneiden-blatt-hell-448", dark = false)
+    fun aspectSheetLight448() = shootAspectSheet("crop-sheet-light-448", dark = false)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun aspectSheetDark448() = shootAspectSheet("zuschneiden-blatt-dunkel-448", dark = true)
+    fun aspectSheetDark448() = shootAspectSheet("crop-sheet-dark-448", dark = true)
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun aspectSheetFont200at360() = shootAspectSheet("zuschneiden-blatt-schrift200-360", dark = false, fontScale = 2f)
+    fun aspectSheetFont200at360() = shootAspectSheet("crop-sheet-font200-360", dark = false, fontScale = 2f)
 
     /** The export sheet over the editor; a sheet is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)
@@ -244,41 +244,41 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun exportLight448() = shootSheet("export-hell-448", dark = false)
+    fun exportLight448() = shootSheet("export-light-448", dark = false)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun exportScreenshotDark448() = shootSheet("export-screenshot-dunkel-448", dark = true, screenshot = true)
+    fun exportScreenshotDark448() = shootSheet("export-screenshot-dark-448", dark = true, screenshot = true)
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun exportFont200at360() = shootSheet("export-schrift200-360", dark = false, fontScale = 2f)
+    fun exportFont200at360() = shootSheet("export-font200-360", dark = false, fontScale = 2f)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun formatLight448() = shootSheet("format-hell-448", dark = false, formatPage = true)
+    fun formatLight448() = shootSheet("format-light-448", dark = false, formatPage = true)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun formatDark448() = shootSheet("format-dunkel-448", dark = true, formatPage = true)
+    fun formatDark448() = shootSheet("format-dark-448", dark = true, formatPage = true)
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun formatFont200at360() = shootSheet("format-schrift200-360", dark = false, fontScale = 2f, formatPage = true)
+    fun formatFont200at360() = shootSheet("format-font200-360", dark = false, fontScale = 2f, formatPage = true)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun startLight448() = shoot("start-hell-448", dark = false) { start(withDraft = true) }
+    fun startLight448() = shoot("start-light-448", dark = false) { start(withDraft = true) }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun startDark448() = shoot("start-dunkel-448", dark = true) { start(withDraft = true) }
+    fun startDark448() = shoot("start-dark-448", dark = true) { start(withDraft = true) }
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun startFont200at360() = shoot("start-schrift200-360", dark = false, fontScale = 2f) { start(withDraft = true) }
+    fun startFont200at360() = shoot("start-font200-360", dark = false, fontScale = 2f) { start(withDraft = true) }
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
-    fun startEmptyEnglish360() = shoot("start-en-leer-360", dark = false) { start(withDraft = false) }
+    fun startEmptyEnglish360() = shoot("start-en-empty-360", dark = false) { start(withDraft = false) }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun exportFailedSpaceLight448() = shootSheet("export-fehler-speicher-hell-448", dark = false, failure = FailureKind.SPACE)
+    fun exportFailedSpaceLight448() = shootSheet("export-error-space-light-448", dark = false, failure = FailureKind.SPACE)
 
     @Test @Config(qualifiers = "de-w360dp-h740dp-xhdpi")
-    fun exportFailedLargeFont200at360() = shootSheet("export-fehler-gross-schrift200-360", dark = false, fontScale = 2f, failure = FailureKind.TOO_LARGE)
+    fun exportFailedLargeFont200at360() = shootSheet("export-error-large-font200-360", dark = false, fontScale = 2f, failure = FailureKind.TOO_LARGE)
 
     @Test @Config(qualifiers = "en-w360dp-h740dp-xhdpi")
-    fun exportNoteLoweredEnglishDark360() = shootSheet("export-hinweis-en-dunkel-360", dark = true, note = SizeNote.LOWERED)
+    fun exportNoteLoweredEnglishDark360() = shootSheet("export-hint-en-dark-360", dark = true, note = SizeNote.LOWERED)
 }

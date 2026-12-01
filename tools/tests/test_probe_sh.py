@@ -95,12 +95,12 @@ class ProbeRenderTest(unittest.TestCase):
             tools = Path(tmp, "tools")
             tools.mkdir()
             (tools / "probe_report.py").write_text((PROBE_SH.parent / "probe_report.py").read_text())
-            Path(tmp, "docs", "entwicklung").mkdir(parents=True)
+            Path(tmp, "docs", "development").mkdir(parents=True)
             env = dict(os.environ, ANDROID_HOME=str(Path(tmp, "sdk")),
                        FAKE_LINE=result("P16", "VERIFIED"))
             done = subprocess.run([str(PROBE_SH.parent / "probe-render.sh")], cwd=tmp, env=env,
                                   capture_output=True, text=True, check=False)
-            wrote = Path(tmp, "docs", "entwicklung", "device-probe.md").is_file()
+            wrote = Path(tmp, "docs", "development", "device-probe.md").is_file()
             return done, wrote
 
     def test_succeeds_when_gradle_passes(self):

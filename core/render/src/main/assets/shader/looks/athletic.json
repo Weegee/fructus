@@ -3,7 +3,7 @@
  "number": 1,
  "label": "Athletic",
  "kind": "gym",
- "origin": "own recipe of the body filter, tuned on public photos and one photo of the owner; see docs/entwicklung/entscheidungen/filters.md",
+ "origin": "own recipe of the body filter, tuned on public photos and one photo of the owner; see docs/development/decisions/filters.md",
  "params": {
   "denoise": 0.5,
   "shadow_offset": [

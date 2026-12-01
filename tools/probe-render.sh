@@ -11,7 +11,7 @@ usage() {
 usage: tools/probe-render.sh
 
 Runs the device tests of core/render on the phone connected by adb and writes row 10.4-11
-of docs/entwicklung/device-probe.md. The phone's log stays as it is; only result lines from
+of docs/development/device-probe.md. The phone's log stays as it is; only result lines from
 this run count.
 
 Example:
@@ -49,7 +49,7 @@ fi
   fail "the device test wrote no result line in this run" "See: adb logcat -d -s FructusRender AndroidRuntime"
 
 python3 -I tools/probe_report.py build/probe/render.jsonl \
-  --out docs/entwicklung/device-probe.md --evidence docs/entwicklung/device-probe-evidence.jsonl
+  --out docs/development/device-probe.md --evidence docs/development/device-probe-evidence.jsonl
 
 [ "$gradle_ok" -eq 1 ] ||
   fail "the device tests failed, so row 10.4-11 is not confirmed" "See the Gradle output above, fix the test and run: make probe-render"

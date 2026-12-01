@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 import fructus_render as fr
-import referenz
+import reference
 
 RENDERER = None
 
@@ -47,13 +47,13 @@ class ChainTest(unittest.TestCase):
 
 class ReferenceTest(unittest.TestCase):
     def test_every_render_matches_its_reference(self):
-        for result in referenz.compare(renderer()):
+        for result in reference.compare(renderer()):
             with self.subTest(image=result["image"], case=result["case"]):
                 self.assertTrue(result["ok"], result)
 
     def test_references_come_from_the_current_test_images(self):
-        for name, pixels in referenz.test_images().items():
-            stored = referenz.read_png(referenz.REF_DIR / "input" / f"{name}.png")
+        for name, pixels in reference.test_images().items():
+            stored = reference.read_png(reference.REF_DIR / "input" / f"{name}.png")
             np.testing.assert_array_equal(stored, pixels)
 
 
@@ -62,18 +62,18 @@ class ColourTest(unittest.TestCase):
 
     def test_identity_png_round_trip_keeps_every_level(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name, source in referenz.test_images().items():
+            for name, source in reference.test_images().items():
                 _, out = renderer().render(source, fr.Params())
                 path = Path(tmp) / f"{name}.png"
-                referenz.write_png(path, out)
-                back = referenz.read_png(path)
+                reference.write_png(path, out)
+                back = reference.read_png(path)
                 with self.subTest(image=name):
                     self.assertEqual(back.shape, source.shape)
                     self.assertLessEqual(int(np.abs(back.astype(int) - source.astype(int)).max()), 1)
                     np.testing.assert_array_equal(back[..., 3], source[..., 3])
 
     def test_levels_image_holds_all_256_levels_per_channel(self):
-        levels = referenz.test_images()["levels"]
+        levels = reference.test_images()["levels"]
         quadrants = {0: levels[0:32, 32:64, 0], 1: levels[32:64, 0:32, 1], 2: levels[32:64, 32:64, 2]}
         for channel, quadrant in quadrants.items():
             with self.subTest(channel=channel):
@@ -251,7 +251,7 @@ class StraightenTest(unittest.TestCase):
             self.assertLessEqual(int(np.abs(out.astype(int) - np.array((200, 120, 40, 255))).max()), 1)
 
     def test_tiled_export_equals_single_pass_with_an_angle(self):
-        source = referenz.test_images()["gradient"]
+        source = reference.test_images()["gradient"]
         geo = fr.Geometry(3, True, (4, 6, 44, 30), -6.5)
         params = fr.Params(sliders={"exposure": 10}, geometry=geo)
         linear, out = renderer().render(source, params)
@@ -262,10 +262,10 @@ class StraightenTest(unittest.TestCase):
 
 class TileTest(unittest.TestCase):
     def test_tiled_export_equals_single_pass(self):
-        source = referenz.test_images()["gradient"]
-        cases = referenz.load_cases()
+        source = reference.test_images()["gradient"]
+        cases = reference.load_cases()
         for case in cases["cases"]:
-            if "gradient" not in referenz.case_images(cases, case):
+            if "gradient" not in reference.case_images(cases, case):
                 continue
             params = fr.Params.from_json(case)
             linear, out = renderer().render(source, params)
@@ -276,10 +276,10 @@ class TileTest(unittest.TestCase):
 
     def test_tiled_export_equals_single_pass_for_the_spatial_sliders(self):
         """The sharpness passes read a margin around each tile, so tiles give the bytes of one pass."""
-        source = referenz.test_images()["detail"]
-        cases = referenz.load_cases()
+        source = reference.test_images()["detail"]
+        cases = reference.load_cases()
         for case in cases["cases"]:
-            if "detail" not in referenz.case_images(cases, case):
+            if "detail" not in reference.case_images(cases, case):
                 continue
             params = fr.Params.from_json(case)
             linear, out = renderer().render(source, params)
@@ -294,7 +294,7 @@ class SpatialTest(unittest.TestCase):
     """Steps 13 and 14: Sharpness and Vignette."""
 
     def test_sliders_at_zero_leave_the_image_exact(self):
-        for name, source in referenz.test_images().items():
+        for name, source in reference.test_images().items():
             plain_linear, plain = renderer().render(source, fr.Params())
             for sliders in ({"sharpness": 0}, {"vignette": 0}, {"sharpness": 0, "vignette": 0}):
                 linear, out = renderer().render(source, fr.Params(sliders=sliders))
@@ -320,7 +320,7 @@ class SpatialTest(unittest.TestCase):
         self.assertLessEqual(under, 2.21 * 21 + 1)
 
     def test_sharpness_keeps_alpha_and_a_grey_image_grey(self):
-        source = referenz.test_images()["detail"]
+        source = reference.test_images()["detail"]
         _, out = renderer().render(source, fr.Params(sliders={"sharpness": 75}, dither=0.0))
         np.testing.assert_array_equal(out[..., 3], renderer().render(source, fr.Params(dither=0.0))[1][..., 3])
         grey = renderer().render(source[:, 768:1024].copy(), fr.Params(sliders={"sharpness": 75}, dither=0.0))[1]
@@ -344,7 +344,7 @@ class SpatialTest(unittest.TestCase):
 
     def test_sharpness_radius_follows_the_output_size(self):
         """A crop is sharpened like an image of its own size: the radius comes from the output, not the source."""
-        source = referenz.test_images()["detail"]
+        source = reference.test_images()["detail"]
         by_crop = renderer().render(source, fr.Params(sliders={"sharpness": 100}, geometry=fr.Geometry(crop=(256, 0, 1024, 48))))[0]
         alone = renderer().render(source[:, 256:1280].copy(), fr.Params(sliders={"sharpness": 100}))[0]
         np.testing.assert_array_equal(by_crop, alone)

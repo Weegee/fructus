@@ -17,7 +17,7 @@ android {
     }
     sourceSets {
         // The device test compares against the same reference images as bench/ on Linux.
-        getByName("androidTest").assets.directories.add("../../bench/referenz")
+        getByName("androidTest").assets.directories.add("../../bench/reference")
     }
 }
 dependencies {

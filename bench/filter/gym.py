@@ -4,7 +4,7 @@
 The image shows a person more defined, with filter operations only (no warping) and without a person mask.
 Every amount below is the value at s = 100 and scales linearly with s / 100 from neutral:
 
-  1 luma denoise        wavelet shrinkage of luma by the local noise level (bench/kandidaten nr_*), chroma untouched
+  1 luma denoise        wavelet shrinkage of luma by the local noise level (bench/candidates nr_*), chroma untouched
   2 deeper shadows      offset a(m) on the local mean m of the edge-aware guide, none in the highlights, black point
   3 local contrast      gain k(m) on the detail around the guide, luma only (the guide of the local sliders), mid
                         frequencies: guide scale 5 % of the long edge
@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from lokal import pipelines as pl
-from lokal.gpu import Tex
+from local import pipelines as pl
+from local.gpu import Tex
 
 from .model import LUMA, FilterGpu, Rendered
 

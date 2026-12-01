@@ -4,7 +4,7 @@
 The model is the shader itself (look.frag, run on the node grid), so the fitted numbers are what the app
 will run. Levenberg-Marquardt with a finite-difference Jacobian; the error is the distance in Oklab
 times 100 (dE_ok x 100) over the whole cube, before the output pass fits colours into the sRGB range.
-Stages add parameters in the order of the evaluation in messreihe-belege.md: tone curve, chroma gain and
+Stages add parameters in the order of the evaluation in measurements-evidence.md: tone curve, chroma gain and
 white balance; then chroma per hue sector; then hue shift per sector and split toning; then the mixer.
 """
 

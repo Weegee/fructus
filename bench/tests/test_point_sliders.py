@@ -34,7 +34,7 @@ def render(source: np.ndarray, **params):
 
 # Where even the reference phone cannot reach 224 codes with a step of 4: these sliders move the
 # whole ramp into a smaller range or stretch it, so the floors are what it reaches (distinct codes,
-# largest gap between neighbouring codes; measured on its ramp, messreihe-ergebnis.md).
+# largest gap between neighbouring codes; measured on its ramp, measurements-results.md).
 IPHONE_FLOOR = {("exposure", -100): (138, 1), ("exposure", 100): (211, 7), ("black_point", -100): (194, 1),
                 ("contrast", -100): (213, 8)}
 

@@ -2,7 +2,7 @@
 """Slider values to shader uniforms; the Python twin of SliderMapping.kt in core/render.
 
 Both read core/render/src/main/assets/shader/sliders.json. `bench/tests/test_slidermap.py` and
-SliderMappingTest.kt check them against the same values in bench/referenz/mapping-check.json.
+SliderMappingTest.kt check them against the same values in bench/reference/mapping-check.json.
 Slider keys are those of the app (`Adjustment.key`): exposure, black_point, brightness, contrast,
 highlights, shadows, saturation, vibrance, warmth, tint; values are whole numbers, -100 to 100.
 The spatial sliders sharpness (0 to 100) and vignette (-100 to 100) are mapped by `spatial()`; they
@@ -259,8 +259,8 @@ def check_cases() -> list[dict]:
 
 
 def check_file() -> dict:
-    """The content of bench/referenz/mapping-check.json; SliderMappingTest.kt reads the same file."""
-    return {"comment": "Uniform summaries of slidermap.py, written by `referenz.py generate`; SliderMappingTest.kt "
+    """The content of bench/reference/mapping-check.json; SliderMappingTest.kt reads the same file."""
+    return {"comment": "Uniform summaries of slidermap.py, written by `reference.py generate`; SliderMappingTest.kt "
                        "and bench/tests/test_slidermap.py compare their own mapping with them.",
             "cases": [{**c, "uniforms": summary(uniforms(c["sliders"], c["primaries"]), spatial(c["sliders"], (4032, 3024)),
                                                       local(c["sliders"], (4032, 3024)))}

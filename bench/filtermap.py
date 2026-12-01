@@ -106,7 +106,7 @@ def _flat(value) -> list[float]:
 
 
 def check_file() -> dict:
-    """The content of bench/referenz/filter-check.json; FilterCatalogTest.kt reads the same file."""
+    """The content of bench/reference/filter-check.json; FilterCatalogTest.kt reads the same file."""
     cases = []
     for key, strength, source in CHECK_CASES:
         analysis = analysis_size(source)
@@ -114,5 +114,5 @@ def check_file() -> dict:
         cases.append({"key": key, "strength": strength, "source": list(source), "analysis": list(analysis),
                       "look": u["look"], "gym": u["gym"], "margin": u["margin"],
                       "groups": {g: {n: _flat(v) for n, v in sorted(vals.items())} for g, vals in sorted(u["groups"].items())}})
-    return {"comment": "Filter uniforms of bench/filtermap.py, written by `referenz.py generate`; FilterCatalogTest.kt and "
+    return {"comment": "Filter uniforms of bench/filtermap.py, written by `reference.py generate`; FilterCatalogTest.kt and "
                        "bench/tests/test_filter.py compare their own mapping with them.", "cases": cases}

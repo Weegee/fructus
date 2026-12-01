@@ -71,7 +71,7 @@ class FilterCatalogTest {
 
     @Test
     fun theNumbersAreThoseOfTheBenchTwin() {
-        val check = ((MiniJson.parse(File("../../bench/referenz/filter-check.json").readText()) as Map<*, *>)["cases"] as List<*>).map { it as Map<*, *> }
+        val check = ((MiniJson.parse(File("../../bench/reference/filter-check.json").readText()) as Map<*, *>)["cases"] as List<*>).map { it as Map<*, *> }
         assertTrue(check.size >= 6)
         for (c in check) {
             val source = (c["source"] as List<*>).map { (it as Number).toInt() }.let { PixelSize(it[0], it[1]) }

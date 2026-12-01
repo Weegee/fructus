@@ -22,7 +22,7 @@ android {
     buildFeatures {
         compose = true
     }
-    // The release key is never in the repository: it comes from the environment (docs/entwicklung/release.md).
+    // The release key is never in the repository: it comes from the environment (docs/development/release.md).
     // Without it the release APK stays unsigned; -Pfructus.debugSignRelease=true signs it with the debug key
     // for a local smoke test of the shrunk build.
     val releaseKeystore = providers.environmentVariable("FRUCTUS_KEYSTORE").orNull
@@ -56,7 +56,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                // Screenshots of the views for the render check (house HIG); see "Screenshots of the views" in docs/entwicklung/building.md.
+                // Screenshots of the views for the render check (house HIG); see "Screenshots of the views" in docs/development/building.md.
                 it.systemProperty("roborazzi.test.record", "true")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             }

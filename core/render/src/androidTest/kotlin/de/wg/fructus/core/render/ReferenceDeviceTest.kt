@@ -16,7 +16,7 @@ import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 
 /**
- * 10.4-11: renders the reference images of bench/referenz with the device driver and compares
+ * 10.4-11: renders the reference images of bench/reference with the device driver and compares
  * them with the results of Mesa. Each result is one JSON line in logcat (tag FructusRender); the
  * summary line for tools/probe_report.py (point P16) has the tag FructusProbe, because the test
  * app is uninstalled after the run (`make probe-render` fetches it).

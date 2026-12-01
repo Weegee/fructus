@@ -44,7 +44,7 @@ class ProbeReportTest(unittest.TestCase):
             self.assertIn("REFUTED", rows["10.4-2"])
             self.assertIn("UNVERIFIED (BLOCKED:", rows["M1-GAINMAP"])
             self.assertIn("| VERIFIED |", rows["10.4-5"])
-            self.assertIn("VERIFIED (measured in M3: see messreihe-ergebnis.md)", rows["10.4-10"])
+            self.assertIn("VERIFIED (measured in M3: see measurements-results.md)", rows["10.4-10"])
             self.assertIn("VERIFIED (measured in M3b: see legal-assessment.md)", rows["10.4-12"])
             self.assertIn("Result: 4 of 22 points verified, 1 refuted, 17 open.", text)
             self.assertIn("Measured on Pixel 8 Pro, API 37, build TEST.1, 2026-11-30.", text)

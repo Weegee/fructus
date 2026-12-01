@@ -3,7 +3,7 @@
 
 The synthetic master test image goes through the real chain (Mesa or the local GPU); banding is read off
 the full ramp, the halo off the slanted edge, colour loss and clipping over the whole image. The marks are
-those of bench/lokal/metrics.py. The number of codes that survive depends on how far a slider compresses
+those of bench/local/metrics.py. The number of codes that survive depends on how far a slider compresses
 the tone range, so each slider has its own floor, set from what the chain gives with a margin of a few
 codes; the largest step between neighbouring codes stays at 4 or less everywhere.
 """
@@ -15,8 +15,8 @@ import unittest
 import numpy as np
 
 import fructus_render as fr
-from lokal import metrics as mt
-from messreihe import testbilder as tb
+from local import metrics as mt
+from measurements import testimages as tb
 
 from tests.test_render import renderer
 
