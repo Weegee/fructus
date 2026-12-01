@@ -1,0 +1,73 @@
+#version 300 es
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Body filter, last pass: skin protection, split toning and a light vignette on linear light.
+//   skin weight w: 1 on the skin hue line (Oklab hue u_skinHue +- 12 degrees), falling to 0 at +-28 degrees,
+//     and only for moderate chroma and lightness, so sky, plants and clothes are left alone;
+//   skin: the hue of the input stays (the tint and the chroma gain do not rotate it), lightness drops by
+//     u_skinDark (a tan is darker and richer, not oranger), chroma grows by u_skinChroma only;
+//   everything else: chroma grows by u_chroma;
+//   split toning: offsets of Oklab (a, b), cool in the shadows, warm in the highlights, weights as in look.frag.
+// All amounts arrive already scaled by the slider (0 means no change).
+precision highp float;
+precision highp int;
+uniform highp sampler2D u_src; // linear light
+uniform float u_skinHue;       // degrees, Oklab hue of the skin line
+uniform float u_skinDark;      // lightness factor 1 - u_skinDark on skin
+uniform float u_skinChroma;    // chroma gain on skin
+uniform float u_chroma;        // chroma gain elsewhere
+uniform vec2 u_shadowTint;
+uniform vec2 u_highlightTint;
+uniform float u_vigA;
+uniform float u_vigR0;
+uniform float u_vigR1;
+uniform ivec2 u_full;
+uniform ivec2 u_origin;
+out vec4 o_color;
+
+const float PI = 3.14159265358979;
+
+vec3 toOklab(vec3 c) {
+    vec3 l = vec3(dot(vec3(0.4122214708, 0.5363325363, 0.0514459929), c),
+                  dot(vec3(0.2119034982, 0.6806995451, 0.1073969566), c),
+                  dot(vec3(0.0883024619, 0.2817188376, 0.6299787005), c));
+    l = sign(l) * pow(abs(l), vec3(1.0 / 3.0));
+    return vec3(dot(vec3(0.2104542553, 0.7936177850, -0.0040720468), l),
+                dot(vec3(1.9779984951, -2.4285922050, 0.4505937099), l),
+                dot(vec3(0.0259040371, 0.7827717662, -0.8086757660), l));
+}
+
+vec3 fromOklab(vec3 o) {
+    vec3 l = vec3(o.x + 0.3963377774 * o.y + 0.2158037573 * o.z,
+                  o.x - 0.1055613458 * o.y - 0.0638541728 * o.z,
+                  o.x - 0.0894841775 * o.y - 1.2914855480 * o.z);
+    l = l * l * l;
+    return vec3(dot(vec3(4.0767416621, -3.3077115913, 0.2309699292), l),
+                dot(vec3(-1.2684380046, 2.6097574011, -0.3413193965), l),
+                dot(vec3(-0.0041960863, -0.7034186147, 1.7076147010), l));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 src = texelFetch(u_src, p, 0);
+    vec3 lab = toOklab(src.rgb);
+    float chroma = length(lab.yz);
+    float hue = degrees(atan(lab.z, lab.y));
+    float away = abs(mod(hue - u_skinHue + 180.0, 360.0) - 180.0);
+    float w = (1.0 - smoothstep(12.0, 28.0, away))
+            * smoothstep(0.02, 0.05, chroma) * (1.0 - smoothstep(0.14, 0.20, chroma))
+            * smoothstep(0.25, 0.40, lab.x) * (1.0 - smoothstep(0.90, 0.97, lab.x));
+    float l = lab.x * (1.0 - u_skinDark * w);
+    vec2 ab = lab.yz * mix(u_chroma, u_skinChroma, w);
+    ab += (1.0 - l) * (1.0 - l) * u_shadowTint + l * l * u_highlightTint;
+    // On skin the hue of the input stays: keep the chroma of the toned colour, turn it back to the input hue.
+    vec2 kept = length(ab) * vec2(cos(radians(hue)), sin(radians(hue)));
+    ab = mix(ab, kept, w);
+    vec3 rgb = fromOklab(vec3(l, ab));
+    if (u_vigA != 0.0) {
+        vec2 d = vec2(u_origin + p) + 0.5 - vec2(u_full) * 0.5;
+        float r = length(d) / (0.5 * length(vec2(u_full)));
+        float t = clamp((r - u_vigR0) / (u_vigR1 - u_vigR0), 0.0, 1.0);
+        rgb *= 1.0 - u_vigA * (0.5 - 0.5 * cos(PI * t));
+    }
+    o_color = vec4(rgb, src.a);
+}
