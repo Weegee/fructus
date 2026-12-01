@@ -162,7 +162,7 @@ class Runner:
         def stage(cur: int, w: int, h: int) -> int:
             enc, tmp, blur, out = (self._f16(w, h) for _ in range(4))
             self._pass(self.progs["sharpen_encode"], [("u_src", cur)], w, h, enc,
-                       {"u_luma": fr.LUMA_SRGB, "u_encoded": int(cand.encoded)})
+                       {"u_luma": fr.LUMA["srgb"], "u_encoded": int(cand.encoded)})
             self._pass(self.progs["sharpen_blur"], [("u_src", enc)], w, h, tmp,
                        {"u_dir": (1, 0), "u_sigma": sigma})
             self._pass(self.progs["sharpen_blur"], [("u_src", tmp)], w, h, blur,
@@ -211,7 +211,7 @@ class Runner:
             dst = fr.Renderer._texture(w, h, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
             self.made.append(dst)
             self._pass(self.chain["output"], [("u_src", cur)], w, h, dst,
-                       {"u_transfer": 0, "u_luma": fr.LUMA_SRGB, "u_origin": (0, 0), "u_ditherAmount": dither})
+                       {"u_transfer": 0, "u_luma": fr.LUMA["srgb"], "u_origin": (0, 0), "u_ditherAmount": dither})
             out = fr._read(w, h, gl.GL_UNSIGNED_BYTE, np.uint8)
             return out[..., :3].copy(), seconds, linear
         finally:
