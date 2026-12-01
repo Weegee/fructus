@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
@@ -100,10 +102,21 @@ fun EditorScreen(
     onDone: () -> Unit,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     filterThumbnails: Map<String?, android.graphics.Bitmap> = emptyMap(),
+    previewOrientation: Orientation? = null,
+    previewSurface: PreviewSurfaceHost? = null,
 ) {
+    FramePerfLog()
+    HighFrameRate()
     val shown = if (controller.comparing) original else preview ?: original
+    // The crop area needs the whole picture in the orientation it was made for; the original stands in until
+    // the first preview or while the preview shows a crop.
+    val useOriginal = preview == null || previewOrientation?.cropped == true
+    val cropShown = if (useOriginal) original else preview
+    val cropShownIs = if (useOriginal) UPRIGHT_ORIGINAL else previewOrientation
     // The crop area works on the whole upright image; its size follows from the source and the turns.
-    val upright = original?.let { controller.live.crop.upright(ImageSize(it.width, it.height)) }
+    // Derived, so that a slider tick (which changes live) does not recompose the whole editor: only a turn does.
+    val upright by remember(original) { derivedStateOf { original?.let { controller.live.crop.upright(ImageSize(it.width, it.height)) } } }
+    val changed by remember(controller) { derivedStateOf { controller.hasChanges } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight && maxHeight < LANDSCAPE_MAX_HEIGHT) {
             Scaffold(
@@ -111,11 +124,11 @@ fun EditorScreen(
                 contentWindowInsets = WindowInsets.safeDrawing,
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxHeight())
+                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxHeight(), cropShown, cropShownIs, previewSurface)
                     // The slider and the area bar stay put; at large text only the part above scrolls (in the crop area the ruler scrolls too).
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            EditorTopBar(controller.hasChanges, onClose, onDone, insets = false)
+                            EditorTopBar(changed, onClose, onDone, insets = false)
                             ToolChoice(controller, upright, filterThumbnails)
                             // The crop area has more to reach than the tool areas, so its ruler scrolls with it.
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
@@ -128,11 +141,11 @@ fun EditorScreen(
         } else {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
-                topBar = { EditorTopBar(controller.hasChanges, onClose, onDone) },
+                topBar = { EditorTopBar(changed, onClose, onDone) },
                 bottomBar = { AreaBar(controller.area, controller::selectArea) },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth())
+                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth(), cropShown, cropShownIs, previewSurface)
                     ToolZone(controller, upright, filterThumbnails)
                 }
             }
@@ -148,11 +161,14 @@ private val PANEL_WIDTH = 400.dp
 
 /** The image: in the crop area the frame canvas, elsewhere the result with zoom. */
 @Composable
-private fun ImageArea(controller: EditorController, original: ImageBitmap?, shown: ImageBitmap?, upright: ImageSize?, modifier: Modifier) {
-    if (controller.area == Area.CROP && !controller.comparing && shown != null && upright != null) {
-        CropCanvas(controller, shown, upright, modifier)
+private fun ImageArea(
+    controller: EditorController, original: ImageBitmap?, shown: ImageBitmap?, upright: ImageSize?, modifier: Modifier,
+    cropShown: ImageBitmap?, cropShownIs: Orientation?, previewSurface: PreviewSurfaceHost?,
+) {
+    if (controller.area == Area.CROP && !controller.comparing && cropShown != null && upright != null) {
+        CropCanvas(controller, cropShown, upright, modifier, cropShownIs)
     } else {
-        ImageCanvas(original, shown, controller.comparing, modifier)
+        ImageCanvas(original, shown, controller.comparing, modifier, previewSurface)
     }
 }
 
@@ -212,7 +228,7 @@ private var SemanticsPropertyReceiver.imageZoom by ImageZoom
  * zoom lives here, so the original shown during Compare sits in the same place (T-CMP-1).
  */
 @Composable
-private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: Boolean, modifier: Modifier) {
+private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: Boolean, modifier: Modifier, surface: PreviewSurfaceHost? = null) {
     var scale by remember(original) { mutableFloatStateOf(1f) }
     var offset by remember(original) { mutableStateOf(Offset.Zero) }
     val transform = rememberTransformableState { zoom, pan, _ ->
@@ -230,6 +246,8 @@ private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: 
             .transformable(transform),
         contentAlignment = Alignment.Center,
     ) {
+        val frameSize = if (surface?.wanted == true) surface.frameSize else null
+        val onSurface = frameSize != null && !comparing
         if (shown == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
@@ -245,8 +263,22 @@ private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: 
                     scaleY = scale
                     translationX = offset.x
                     translationY = offset.y
+                    // Under the surface that shows the live picture the bitmap is the stale one: hide it, keep its semantics.
+                    alpha = if (onSurface) 0f else 1f
                 },
             )
+            if (surface != null && surface.wanted) {
+                // Zero-copy preview: the renderer draws straight to this surface; zoom and pan move it like the bitmap.
+                PreviewSurface(
+                    surface, frameSize ?: IntSize(shown.width, shown.height), visible = onSurface && !comparing,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+                )
+            }
             if (comparing) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
@@ -270,7 +302,9 @@ private fun ActionRow(controller: EditorController) {
         verticalArrangement = Arrangement.Center,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = controller::undo, enabled = controller.history.canUndo || controller.live != controller.history.present) {
+        val canUndo by remember(controller) { derivedStateOf { controller.history.canUndo || controller.live != controller.history.present } }
+        val canReset by remember(controller) { derivedStateOf { controller.canReset } }
+        IconButton(onClick = controller::undo, enabled = canUndo) {
             Icon(painterResource(R.drawable.ic_undo), stringResource(R.string.editor_undo))
         }
         IconButton(onClick = controller::redo, enabled = controller.history.canRedo) {
@@ -278,7 +312,7 @@ private fun ActionRow(controller: EditorController) {
         }
         Spacer(Modifier.weight(1f))
         CompareButton(controller)
-        TextButton(onClick = controller::reset, enabled = controller.canReset) {
+        TextButton(onClick = controller::reset, enabled = canReset) {
             Text(stringResource(if (controller.area == Area.CROP) R.string.crop_reset else R.string.editor_reset))
         }
     }

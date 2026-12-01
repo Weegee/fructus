@@ -13,6 +13,12 @@ interface TileSource {
     val size: PixelSize
 
     /**
+     * Names the pixels this source holds: the same number means the same pixels, so the preview may keep
+     * what it computed from them. 0 means "not known"; nothing is kept then.
+     */
+    val identity: Long get() = 0L
+
+    /**
      * Unpremultiplied RGBA, 8 bits per channel, rows top to bottom, tightly packed, as stored: in the
      * source's own colour space, which the shaders keep.
      */
@@ -25,8 +31,11 @@ interface TileSource {
  * result tags it with [Bitmap.getColorSpace] of the source. Any config works: HARDWARE and
  * RGBA_F16 are first copied to ARGB_8888 in the same colour space.
  */
-class BitmapTileSource(private val bitmap: Bitmap) : TileSource {
+class BitmapTileSource(internal val bitmap: Bitmap) : TileSource {
     override val size: PixelSize = PixelSize(bitmap.width, bitmap.height)
+
+    /** [Bitmap.getGenerationId] is unique per content, also across bitmaps; a source bitmap is never written to. */
+    override val identity: Long = bitmap.generationId.toLong() + 1L
 
     private val readable: Bitmap by lazy {
         if (bitmap.config == Bitmap.Config.HARDWARE) checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) else bitmap

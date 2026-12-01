@@ -17,8 +17,24 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
+/** Bytes the live preview may keep as results of passes, and as freed textures waiting for the next render. */
+private const val LIVE_CACHE_BYTES = 200L shl 20
+private const val POOL_BYTES = 96L shl 20
+
+/** Bitmaps of the live preview ring; one is on screen, the Compose pipeline may still hold the one before. */
+private const val RING_SIZE = 4
+
 /** The renderer could not set up OpenGL ES or a shader failed. */
 class RenderException(message: String) : RuntimeException(message)
+
+/** What one [GlesRenderer.renderLive] cost: [renderMs] in all, [copyMs] of it for copying the result into the bitmap, and how many passes were drawn or taken from the cache. */
+class LiveStats(val renderMs: Float, val copyMs: Float, val drawn: Int, val reused: Int)
+
+/** The preview bitmap of [GlesRenderer.renderLive] (premultiplied, ARGB_8888, in the colour space of the source) and what it cost. */
+class LiveFrame(val bitmap: Bitmap, val stats: LiveStats)
+
+/** A picture [GlesRenderer.renderLiveSurface] drew to the display surface: its size in pixels and what it cost (copyMs is 0). */
+class SurfaceFrame(val width: Int, val height: Int, val stats: LiveStats)
 
 /** Result of one render: the 8-bit output and, on request, the linear RGBA16F values before step 15. */
 class RenderResult(val output: Bitmap, val linear: FloatArray?)
@@ -107,20 +123,35 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     /** GL_MAX_TEXTURE_SIZE of the driver. */
     val maxTextureSize: Int
 
+    private val assetManager = assets
+    private var vertexSource = ""
+
+    /** The configuration of the context when it can also make window surfaces; null when it cannot. */
+    private var windowConfig: EGLConfig? = null
+    private var windowSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var blit = 0
+
     init {
         val version = IntArray(2)
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) throw RenderException("eglInitialize failed")
-        val attribs = intArrayOf(
+        fun choose(attribs: IntArray): EGLConfig? {
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            return if (EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) && count[0] > 0) configs[0] else null
+        }
+        // One configuration for the pbuffer and for the window surface of the zero-copy preview, so that the
+        // context fits both; without such a configuration the renderer works as before and has no display.
+        windowConfig = choose(intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT or EGL14.EGL_WINDOW_BIT,
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_NONE,
+        ))
+        val config = windowConfig ?: choose(intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
             EGL14.EGL_NONE,
-        )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val count = IntArray(1)
-        if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] == 0) {
-            throw RenderException("no OpenGL ES 3 pbuffer configuration")
-        }
-        val config = configs[0]!!
+        )) ?: throw RenderException("no OpenGL ES 3 pbuffer configuration")
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         if (context == EGL14.EGL_NO_CONTEXT) throw RenderException("eglCreateContext failed")
@@ -133,6 +164,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         maxTextureSize = IntArray(1).also { GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, it, 0) }[0]
         val chain = JSONObject(assets.readText("shader/chain.json"))
         val vertex = assets.readText("shader/" + chain.getString("vertex"))
+        vertexSource = vertex
         val compiled = HashMap<String, Int>() // passes that share a fragment share one program
         fun programOf(fragment: String) = compiled.getOrPut(fragment) { program(vertex, assets.readText("shader/$fragment"), fragment) }
         fun pass(pass: JSONObject): PassDef {
@@ -236,6 +268,230 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         return output
     }
 
+    // -- the live preview: what is kept from one render to the next so that a slider drag costs only what changed ----
+
+    /** The results of the passes of the last live render, by pass name; see [renderLive]. */
+    private val liveCache = PassCache(LIVE_CACHE_BYTES)
+    private var cache: PassCache? = null
+    private val liveNames = HashSet<String>()
+    private var drawnCount = 0
+    private var reusedCount = 0
+
+    private var scaledFrom: Bitmap? = null
+    private var scaledTo: Bitmap? = null
+    private var liveSource: BitmapTileSource? = null
+    private var liveBuffer: ByteBuffer? = null
+    private var ring: Ring? = null
+
+    /** A few bitmaps to read the preview into, one after the other: the one on screen is never written to. */
+    private class Ring(val width: Int, val height: Int, val space: ColorSpace, val alpha: Boolean) {
+        private val bitmaps = Array(RING_SIZE) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, alpha, space) }
+        private var next = 0
+        fun fits(w: Int, h: Int, s: ColorSpace, a: Boolean) = w == width && h == height && s == space && a == alpha
+        fun take(): Bitmap = bitmaps[next].also { next = (next + 1) % bitmaps.size }
+    }
+
+    /**
+     * Renders the preview of [source] for the screen: the same image as [renderPreview], made for being redrawn
+     * on every move of a slider. What does not change between two calls is kept on the GPU: the source texture,
+     * the guides of the local sliders and the result of every pass whose inputs and uniforms are the same as in
+     * the render before, so a slider only runs the passes from its stage on. The result is read straight into one
+     * of a ring of bitmaps, premultiplied by the shader, without a pass over the pixels on the CPU. Call it on
+     * the thread of this renderer; the bitmap stays valid for the next [RING_SIZE] - 1 calls.
+     */
+    fun renderLive(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): LiveFrame {
+        val r = live(source, params, longEdge, false)!!
+        return LiveFrame(r.bitmap!!, r.stats)
+    }
+
+    /** Why the display surface does not work (a failed render into it, a lost surface); null while it does. */
+    var displayFailure: String? = null
+        private set
+
+    /** Whether the context can make window surfaces, so that [attachDisplay] can work. */
+    val displayCapable: Boolean get() = windowConfig != null
+
+    /** Whether a display surface is attached. */
+    val hasDisplay: Boolean get() = windowSurface != EGL14.EGL_NO_SURFACE
+
+    /**
+     * Makes [target] (the surface of the preview on screen) the place [renderLiveSurface] draws to. Call it on the
+     * thread of this renderer; it throws [RenderException] when the surface cannot be used.
+     */
+    fun attachDisplay(target: android.view.Surface) {
+        val config = windowConfig ?: throw RenderException("no EGL configuration for window surfaces")
+        detachDisplay()
+        displayFailure = null
+        if (blit == 0) blit = program(vertexSource, assetManager.readText("shader/blit.frag"), "blit")
+        val ws = EGL14.eglCreateWindowSurface(display, config, target, intArrayOf(EGL14.EGL_NONE), 0)
+        if (ws == EGL14.EGL_NO_SURFACE) {
+            throw RenderException("eglCreateWindowSurface failed: 0x" + Integer.toHexString(EGL14.eglGetError()))
+        }
+        val current = EGL14.eglMakeCurrent(display, ws, ws, context)
+        // The swap must not wait for the display: the preview is redrawn as fast as the sliders move.
+        if (current) EGL14.eglSwapInterval(display, 0)
+        val error = EGL14.eglGetError()
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        if (!current) {
+            EGL14.eglDestroySurface(display, ws)
+            throw RenderException("eglMakeCurrent on the display surface failed: 0x" + Integer.toHexString(error))
+        }
+        windowSurface = ws
+    }
+
+    /** Lets go of the display surface; call it before the surface is released. */
+    fun detachDisplay() {
+        val ws = windowSurface
+        if (ws == EGL14.EGL_NO_SURFACE) return
+        windowSurface = EGL14.EGL_NO_SURFACE
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        EGL14.eglDestroySurface(display, ws)
+    }
+
+    /**
+     * Like [renderLive], but the picture goes straight to the display surface: no readback, no bitmap. Returns the
+     * size of the picture, which the surface should have, or null when nothing was drawn (no surface, a source
+     * whose colours the surface cannot carry, a picture larger than one texture, a lost surface; [displayFailure]
+     * says which when it is an error): the caller then calls [renderLive].
+     */
+    fun renderLiveSurface(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): SurfaceFrame? {
+        if (windowSurface == EGL14.EGL_NO_SURFACE) return null
+        // A window surface carries no colour profile: only sRGB pictures look the same there as in a bitmap.
+        if (source.config != Bitmap.Config.ARGB_8888 || source.colorSpace != ColorSpace.get(ColorSpace.Named.SRGB)) return null
+        val r = live(source, params, longEdge, true) ?: return null
+        return SurfaceFrame(r.size.width, r.size.height, r.stats)
+    }
+
+    private class LiveResult(val bitmap: Bitmap?, val size: PixelSize, val stats: LiveStats)
+
+    private fun live(source: Bitmap, params: RenderParams, longEdge: Int, display: Boolean): LiveResult? {
+        val started = System.nanoTime()
+        val full = PixelSize(source.width, source.height)
+        val target = previewSize(full, longEdge)
+        val scaled = when {
+            target == full -> source
+            scaledFrom === source && scaledTo?.let { it.width == target.width && it.height == target.height } == true -> scaledTo!!
+            else -> Bitmap.createScaledBitmap(source, target.width, target.height, true).also { scaledFrom = source; scaledTo = it }
+        }
+        val tileSource = liveSource?.takeIf { it.bitmap === scaled } ?: BitmapTileSource(scaled).also { liveSource = it }
+        val previewParams = params.copy(geometry = params.geometry.scaled(full, target), primaries = Primaries.of(source.colorSpace))
+        val size = previewParams.geometry.outputSize(tileSource.size)
+        val spatial = sliderTables.spatial(previewParams.spatial, size)
+        val local = sliderTables.local(previewParams.sliders, previewParams.local, tileSource.size, analysis.edge)
+        val filter = filters.uniforms(previewParams.filter, tileSource.size, local.analysis)
+        val frame = Frame(previewParams, sliderTables.uniforms(previewParams.sliders, previewParams.primaries), spatial, local, filter, tileSource.size, size)
+        val limit = tileLimit(previewParams.geometry, maxTextureSize - 2 * (spatial.margin + frame.preMargin))
+        if (limit < maxOf(size.width, size.height)) {
+            // Too large for one texture (a huge preview size): take the tiled path, which keeps nothing.
+            if (display) return null
+            return LiveResult(renderPreview(source, params, longEdge), size, LiveStats((System.nanoTime() - started) / 1e6f, 0f, 0, 0))
+        }
+        val space = source.colorSpace?.takeIf { it is ColorSpace.Rgb } ?: ColorSpace.get(ColorSpace.Named.SRGB)
+        val bitmap = if (display) null else (ring?.takeIf { it.fits(size.width, size.height, space, scaled.hasAlpha()) }
+            ?: Ring(size.width, size.height, space, scaled.hasAlpha()).also { ring = it }).take()
+        val buffer = if (display) null else liveBuffer?.takeIf { it.capacity() == size.width * size.height * 4 }
+            ?: ByteBuffer.allocateDirect(size.width * size.height * 4).order(ByteOrder.nativeOrder()).also { liveBuffer = it }
+        cache = liveCache
+        pooling = true
+        liveNames.clear()
+        drawnCount = 0
+        reusedCount = 0
+        var readStart = 0L
+        try {
+            val keys = HashMap<String, Long>()
+            val guides = if ("local" in frame.active || "definition" in frame.active || "gym" in frame.active) analyse(tileSource, frame, keys) else emptyMap()
+            try {
+                renderTile(tileSource, frame, guides, PixelRect(0, 0, size.width, size.height), false, keys, buffer, display)
+            } finally {
+                guides.values.forEach { release(it) }
+            }
+            liveCache.retainOnly(liveNames).forEach { delete(it.texture) }
+            readStart = System.nanoTime()
+            if (buffer != null && bitmap != null) {
+                buffer.rewind()
+                bitmap.copyPixelsFromBuffer(buffer)
+            }
+        } catch (e: Throwable) {
+            // A failed render leaves unknown state behind: keep nothing of it.
+            pooling = false
+            cache = null
+            dropLiveState()
+            throw e
+        } finally {
+            cache = null
+            pooling = false
+        }
+        if (display && displayFailure != null) {
+            // The surface was lost or refused the frame: let go of it, the caller draws a bitmap instead.
+            detachDisplay()
+            return null
+        }
+        val end = System.nanoTime()
+        return LiveResult(bitmap, size, LiveStats((end - started) / 1e6f, (end - readStart) / 1e6f, drawnCount, reusedCount))
+    }
+
+    /**
+     * Draws [texture] (the finished picture, row 0 on top) to the display surface, upside down because the
+     * default framebuffer has row 0 at the bottom, and swaps. Scales if the surface does not have the picture's
+     * size yet (a change of size reaches the surface one frame late). Sets [displayFailure] instead of throwing.
+     */
+    private fun present(texture: Int) {
+        val ws = windowSurface
+        if (ws == EGL14.EGL_NO_SURFACE) {
+            displayFailure = "the display surface is gone"
+            return
+        }
+        if (!EGL14.eglMakeCurrent(display, ws, ws, context)) {
+            displayFailure = "eglMakeCurrent on the display surface failed: 0x" + Integer.toHexString(EGL14.eglGetError())
+            EGL14.eglMakeCurrent(display, surface, surface, context)
+            return
+        }
+        try {
+            val size = IntArray(1)
+            EGL14.eglQuerySurface(display, ws, EGL14.EGL_WIDTH, size, 0)
+            val width = size[0]
+            EGL14.eglQuerySurface(display, ws, EGL14.EGL_HEIGHT, size, 0)
+            val height = size[0]
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, width, height)
+            GLES30.glUseProgram(blit)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            uniform1i(blit, "u_src", 0)
+            uniform2f(blit, "u_size", width.toFloat(), height.toFloat())
+            GLES30.glBindVertexArray(vao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            val glError = GLES30.glGetError()
+            if (glError != GLES30.GL_NO_ERROR) displayFailure = "GL error 0x" + Integer.toHexString(glError) + " drawing to the display"
+            else if (!EGL14.eglSwapBuffers(display, ws)) {
+                displayFailure = "eglSwapBuffers failed: 0x" + Integer.toHexString(EGL14.eglGetError())
+            }
+        } finally {
+            EGL14.eglMakeCurrent(display, surface, surface, context)
+        }
+    }
+
+    /** Frees everything the live preview keeps: its cache, the pool of textures and the buffers. */
+    fun releasePreviewCaches() {
+        cache = null
+        pooling = false
+        dropLiveState()
+        liveBuffer = null
+        ring = null
+    }
+
+    private fun dropLiveState() {
+        liveCache.clear().forEach { delete(it.texture) }
+        drainPool()
+        scaledFrom = null
+        scaledTo = null
+        liveSource = null
+    }
+
     /** Whether [pass] runs: all the stages it names are set. */
     private fun runs(pass: PassDef, active: Set<String>) = active.containsAll(pass.stages)
 
@@ -268,7 +524,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         uniform1i(program, "u_transfer", params.transfer.uniform)
         uploadTone(program, frame.tone)
         uniform1f(program, "u_ditherAmount", params.dither)
-        location(program, "u_luma")?.let { GLES30.glUniform3fv(it, 1, params.primaries.lumaWeights, 0) }
+        uniform3fv(program, "u_luma", params.primaries.lumaWeights)
         uniform1f(program, "u_amount", spatial.amount)
         uniform1f(program, "u_limit", spatial.limit)
         uniform1f(program, "u_sigma", spatial.sigma)
@@ -277,7 +533,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         uniform1f(program, "u_r0", spatial.r0)
         uniform1f(program, "u_r1", spatial.r1)
         uniform2i(program, "u_full", frame.output.width, frame.output.height)
-        location(program, "u_k")?.let { GLES30.glUniform3fv(it, 1, frame.local.noiseK, 0) }
+        uniform3fv(program, "u_k", frame.local.noiseK)
         uniform2i(program, "u_srcSize", frame.source.width, frame.source.height)
     }
 
@@ -290,77 +546,147 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     /**
      * Runs [run] on textures of [w] x [h]: the passes read what [resolve] says, every texture is freed after its
-     * last read except those in [keep], and [extra] sets uniforms on top of the common and pass ones.
+     * last read except those in [keep], and [extra] sets uniforms on top of the common and pass ones. With the
+     * live cache on and [keys] given, a pass whose inputs and uniforms are unchanged since the last render is not
+     * drawn: its texture is taken from the cache and its key stored in [keys].
      */
     private fun runChain(
         run: List<PassDef>, textures: MutableMap<String, Int>, keep: Set<String>, w: Int, h: Int, first: String,
-        frame: Frame, extra: (Int) -> Unit,
+        frame: Frame, keys: MutableMap<String, Long>? = null, extra: (Int) -> Unit,
     ) {
         val reads = resolve(run, textures.keys.toSet(), first)
         val lastRead = HashMap<String, Int>()
         reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
         run.forEachIndexed { i, pass ->
-            val target = target(pass, w, h)
-            draw(pass.program, reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }, target, w, h) {
+            val setup = {
                 commonUniforms(pass.program, frame)
                 passUniforms(pass, frame)
                 extra(pass.program)
             }
-            trace?.invoke("an:" + pass.name, w, h, readFloat(0, 0, w, h))
-            textures[pass.name] = target
-            for ((name, last) in lastRead) {
-                if (last == i && name !in keep && name != pass.name) textures.remove(name)?.let { delete(it) }
+            val key = if (keys != null) keyOf(pass, reads[i], keys, w, h, setup) else null
+            val target = produce(pass, key, w, h, reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }, setup) {
+                trace?.invoke("an:" + pass.name, w, h, readFloat(0, 0, w, h))
             }
-            if (pass.name !in lastRead && pass.name !in keep) textures.remove(pass.name)?.let { delete(it) } // nobody reads it
+            textures[pass.name] = target
+            if (keys != null) {
+                if (key != null) keys[pass.name] = key else keys.remove(pass.name)
+            }
+            for ((name, last) in lastRead) {
+                if (last == i && name !in keep && name != pass.name) textures.remove(name)?.let { release(it) }
+            }
+            if (pass.name !in lastRead && pass.name !in keep) textures.remove(pass.name)?.let { release(it) } // nobody reads it
         }
+    }
+
+    /** The key of [pass]: what it reads (their keys), its size and its uniforms; null when an input has no key. */
+    private fun keyOf(pass: PassDef, reads: Map<String, String>, keys: Map<String, Long>, w: Int, h: Int, setup: () -> Unit): Long? {
+        if (cache == null) return null
+        val seed = KeyHash().mix(pass.name).mix(pass.program).mix(w).mix(h)
+        for ((sampler, name) in reads) seed.mix(sampler).mix(keys[name] ?: return null)
+        liveNames += pass.name
+        return passKey(seed, setup)
+    }
+
+    /**
+     * The texture of [pass]: from the live cache when [key] is known there, else drawn with [setup] into a
+     * new one (and offered to the cache). [afterDraw] runs after a draw, for the trace.
+     */
+    private fun produce(
+        pass: PassDef, key: Long?, w: Int, h: Int, inputs: List<Pair<String, Int>>, setup: () -> Unit, afterDraw: () -> Unit,
+    ): Int {
+        val live = cache
+        if (live != null && key != null) {
+            live.hit(pass.name, key)?.let { reusedCount++; return it.texture }
+            live.take(pass.name)?.let { delete(it.texture) }
+        }
+        val target = target(pass, w, h)
+        draw(pass.program, inputs, target, w, h, setup)
+        afterDraw()
+        drawnCount++
+        if (live != null && key != null) live.offer(pass.name, PassCache.Entry(key, target, textureInfo.getValue(target).bytes))
+        return target
     }
 
     /**
      * The guide textures (`guide_local`, `guide_definition`): the source goes through the chunk passes in pieces of
      * `chunk` pixels and is averaged to the analysis size, then the analysis passes of `chain.json` turn that into
      * the guides. The result does not depend on the pieces, so tiles, preview and export share the same guide.
+     * With the live cache on and [keys] given, what is unchanged since the last render is taken from the cache.
      */
-    private fun analyse(source: TileSource, frame: Frame): Map<String, Int> {
+    private fun analyse(source: TileSource, frame: Frame, keys: MutableMap<String, Long>? = null): Map<String, Int> {
         requireFloatTargets()
         val size = source.size
         val (aw, ah) = frame.local.analysis.let { it.width to it.height }
         val first = passes.filter { it.name in analysis.chunkPasses }
-        var acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(aw * ah * 16).order(ByteOrder.nativeOrder()))
-        for (y0 in 0 until size.height step analysis.chunk) {
-            for (x0 in 0 until size.width step analysis.chunk) {
-                val rect = PixelRect(x0, y0, minOf(analysis.chunk, size.width - x0), minOf(analysis.chunk, size.height - y0))
-                val textures = hashMapOf("source" to texture(rect.width, rect.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(rect)))
-                runChain(first, textures, setOf(first.last().name), rect.width, rect.height, "source", frame) { program ->
-                    uniform2i(program, "u_srcOrigin", x0, y0)
-                }
-                val result = textures.remove(first.last().name)!!
-                val next = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null)
-                draw(analysis.accumulate, listOf("u_src" to result, "u_acc" to acc), next, aw, ah) {
-                    uniform2i(analysis.accumulate, "u_chunk", x0, y0)
-                    uniform2i(analysis.accumulate, "u_srcSize", size.width, size.height)
-                }
-                trace?.invoke("an:acc_${x0}_$y0", aw, ah, readFloat(0, 0, aw, ah))
-                delete(result)
-                delete(acc)
-                textures.values.forEach { delete(it) }
-                acc = next
+        val live = cache
+        // The key of the summed analysis image: the pixels and the uniforms of the chunk passes.
+        var accKey: Long? = null
+        if (live != null && keys != null && source.identity != 0L) {
+            val seed = KeyHash().mix(source.identity).mix(aw).mix(ah).mix(analysis.chunk)
+            for (pass in first) {
+                seed.mix(pass.name).mix(passKey(KeyHash()) {
+                    commonUniforms(pass.program, frame)
+                    passUniforms(pass, frame)
+                    uniform2i(pass.program, "u_srcOrigin", 0, 0)
+                })
             }
+            accKey = seed.value
+            liveNames += "an:acc"
+        }
+        var acc: Int
+        val cached = accKey?.let { live!!.hit("an:acc", it) }
+        if (cached != null) {
+            acc = cached.texture
+            reusedCount++
+        } else {
+            if (accKey != null) live!!.take("an:acc")?.let { delete(it.texture) }
+            acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(aw * ah * 16).order(ByteOrder.nativeOrder()))
+            for (y0 in 0 until size.height step analysis.chunk) {
+                for (x0 in 0 until size.width step analysis.chunk) {
+                    val rect = PixelRect(x0, y0, minOf(analysis.chunk, size.width - x0), minOf(analysis.chunk, size.height - y0))
+                    val textures = hashMapOf("source" to texture(rect.width, rect.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(rect)))
+                    runChain(first, textures, setOf(first.last().name), rect.width, rect.height, "source", frame) { program ->
+                        uniform2i(program, "u_srcOrigin", x0, y0)
+                    }
+                    val result = textures.remove(first.last().name)!!
+                    val next = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null)
+                    draw(analysis.accumulate, listOf("u_src" to result, "u_acc" to acc), next, aw, ah) {
+                        uniform2i(analysis.accumulate, "u_chunk", x0, y0)
+                        uniform2i(analysis.accumulate, "u_srcSize", size.width, size.height)
+                    }
+                    trace?.invoke("an:acc_${x0}_$y0", aw, ah, readFloat(0, 0, aw, ah))
+                    delete(result)
+                    delete(acc)
+                    textures.values.forEach { delete(it) }
+                    acc = next
+                }
+            }
+            drawnCount++
+            if (accKey != null) live!!.offer("an:acc", PassCache.Entry(accKey, acc, textureInfo.getValue(acc).bytes), force = true)
         }
         val run = analysis.passes.filter { runs(it, frame.active) }
         val textures = hashMapOf("analysis" to acc)
         val keep = setOf("guide_local", "guide_definition", "guide_gym")
-        runChain(run, textures, keep, aw, ah, "source", frame) { program ->
+        if (keys != null) {
+            if (accKey != null) keys["analysis"] = accKey else keys.remove("analysis")
+        }
+        runChain(run, textures, keep, aw, ah, "source", frame, keys) { program ->
             uniform2i(program, "u_srcOrigin", 0, 0)
             uniform2i(program, "u_srcSize", aw, ah)
         }
         val guides = textures.filterKeys { it in keep }
-        textures.filterKeys { it !in keep }.values.forEach { delete(it) }
+        textures.filterKeys { it !in keep }.values.forEach { release(it) }
         checkError("analysis")
         return guides
     }
 
+    /**
+     * Draws the tile [t]. With [live] (a direct buffer of the tile's size) the result is read into it, premultiplied,
+     * and the live cache is used, with [keys] holding the keys of the guides and of everything drawn on the way.
+     */
     private fun renderTile(
         source: TileSource, frame: Frame, guides: Map<String, Int>, t: PixelRect, keepLinear: Boolean,
+        keys: MutableMap<String, Long>? = null, live: ByteBuffer? = null, display: Boolean = false,
     ): Pair<ByteBuffer, FloatArray?> {
         val params = frame.params
         val spatial = frame.spatial
@@ -372,7 +698,11 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         // The passes before the geometry (noise reduction) work on the source for a still larger area.
         val base = withMargin(t, full, spatial.margin + frame.preMargin)
         val region = geo.sourceRegion(source.size, base, frame.preMargin)
-        val src = texture(region.width, region.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(region))
+        val sourceKey = if (cache != null && keys != null && source.identity != 0L) {
+            KeyHash().mix(source.identity).mix(region.left).mix(region.top).mix(region.width).mix(region.height).value
+        } else null
+        val src = sourceTexture(source, region, sourceKey)
+        if (sourceKey != null && keys != null) keys["source"] = sourceKey
         // Exact path: the source texel of the area's first output texel and the axes of the output.
         // With an angle: the source texel of upright texel (0, 0) and the axes of the upright image.
         val (first, axisX, axisY) = if (geo.isStraight) geo.uprightAffine(source.size) else geo.affine(source.size)
@@ -396,15 +726,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 w = area.width
                 h = area.height
             }
-            val target = if (pass.name == "output") {
-                // The attachment still holds the result before step 15.
-                if (keepLinear) linear = readFloat(t.left - area.left, t.top - area.top, t.width, t.height)
-                texture(w, h, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, null)
-            } else {
-                target(pass, w, h)
-            }
-            val inputs = reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }
-            draw(pass.program, inputs, target, w, h) {
+            val setup = {
                 val program = pass.program
                 commonUniforms(program, frame)
                 uniform2i(program, "u_offset", mapped.x - relative.x, mapped.y - relative.y)
@@ -420,19 +742,58 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 uniform2f(program, "u_centre", (upright.width / 2.0 - 0.5).toFloat(), (upright.height / 2.0 - 0.5).toFloat())
                 uniform2f(program, "u_max", (upright.width - 1).toFloat(), (upright.height - 1).toFloat())
                 passUniforms(pass, frame)
+                // Set on every pass of every render, as the program keeps the value of the last one.
+                uniform1i(program, "u_premul", if (live != null || display) 1 else 0)
             }
-            if (pass.name != "output") trace?.invoke("t:" + pass.name, w, h, readFloat(0, 0, w, h))
+            val inputs = reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }
+            val target: Int
+            if (pass.name == "output") {
+                // The attachment still holds the result before step 15.
+                if (keepLinear) linear = readFloat(t.left - area.left, t.top - area.top, t.width, t.height)
+                target = texture(w, h, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, null)
+                draw(pass.program, inputs, target, w, h, setup)
+                drawnCount++
+            } else {
+                val key = if (keys != null) keyOf(pass, reads[i], keys, w, h, setup) else null
+                target = produce(pass, key, w, h, inputs, setup) {
+                    if (trace != null) trace?.invoke("t:" + pass.name, w, h, readFloat(0, 0, w, h))
+                }
+                if (keys != null) {
+                    if (key != null) keys[pass.name] = key else keys.remove(pass.name)
+                }
+            }
             textures[pass.name] = target
             for ((name, last) in lastRead) {
-                if (last == i && name !in guides) textures.remove(name)?.let { delete(it) }
+                if (last == i && name !in guides) textures.remove(name)?.let { release(it) }
             }
         }
-        val out = ByteBuffer.allocateDirect(t.width * t.height * 4).order(ByteOrder.nativeOrder())
-        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
-        GLES30.glReadPixels(t.left - area.left, t.top - area.top, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
-        textures.filterKeys { it !in guides }.values.forEach { delete(it) }
+        val out: ByteBuffer
+        if (display) {
+            // Zero copy: the picture goes from its texture to the display surface, nothing is read back.
+            present(textures.getValue("output"))
+            out = ByteBuffer.allocate(0)
+        } else {
+            out = live ?: ByteBuffer.allocateDirect(t.width * t.height * 4).order(ByteOrder.nativeOrder())
+            out.clear()
+            GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+            GLES30.glReadPixels(t.left - area.left, t.top - area.top, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
+        }
+        textures.filterKeys { it !in guides }.values.forEach { release(it) }
         checkError("render")
         return out to linear
+    }
+
+    /** The source texture of [region]: kept by the live cache under [key] while the pixels stay the same, else uploaded. */
+    private fun sourceTexture(source: TileSource, region: PixelRect, key: Long?): Int {
+        val live = cache
+        if (live != null && key != null) {
+            liveNames += "source"
+            live.hit("source", key)?.let { reusedCount++; return it.texture }
+            live.take("source")?.let { delete(it.texture) }
+        }
+        val tex = texture(region.width, region.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(region))
+        if (live != null && key != null) live.offer("source", PassCache.Entry(key, tex, textureInfo.getValue(tex).bytes), force = true)
+        return tex
     }
 
     /** The float targets of the analysis need EXT_color_buffer_float (core in OpenGL ES 3.2). */
@@ -449,16 +810,16 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         uniform1f(program, "u_blackPoint", t.blackPoint)
         uniform1f(program, "u_ev", t.ev)
         uniform1i(program, "u_stages", t.stages)
-        location(program, "u_curve")?.let { GLES30.glUniform4fv(it, t.curve.size / 4, t.curve, 0) }
-        location(program, "u_chroma")?.let { GLES30.glUniform4fv(it, t.chroma.size / 4, t.chroma, 0) }
+        uniform4fv(program, "u_curve", t.curve)
+        uniform4fv(program, "u_chroma", t.chroma)
         uniform1f(program, "u_brightness", t.brightness)
         uniform1f(program, "u_contrast", t.contrast)
-        location(program, "u_wbGain")?.let { GLES30.glUniform3fv(it, 1, t.wbGain, 0) }
+        uniform3fv(program, "u_wbGain", t.wbGain)
         uniform1f(program, "u_saturation", t.saturation)
-        location(program, "u_vibrance")?.let { GLES30.glUniform3fv(it, 1, t.vibrance, 0) }
+        uniform3fv(program, "u_vibrance", t.vibrance)
         // The matrices are row-major here and column-major in GL: transpose on upload.
-        location(program, "u_clipTo")?.let { GLES30.glUniformMatrix3fv(it, 1, true, t.clipTo, 0) }
-        location(program, "u_clipFrom")?.let { GLES30.glUniformMatrix3fv(it, 1, true, t.clipFrom, 0) }
+        uniformMatrix3(program, "u_clipTo", t.clipTo)
+        uniformMatrix3(program, "u_clipFrom", t.clipFrom)
     }
 
     /** Reads the part ([x], [y], [w], [h]) of the attached target as floats. */
@@ -490,8 +851,34 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         checkError("draw of program $program with ${inputs.size} inputs ${inputs.joinToString { it.first }}")
     }
 
+    private class TexInfo(val width: Int, val height: Int, val internal: Int, val type: Int) {
+        val bytes: Long get() = width.toLong() * height * when (internal) {
+            GLES30.GL_RGBA32F -> 16
+            GLES30.GL_RGBA16F -> 8
+            else -> 4
+        }
+    }
+
+    /** Every texture this renderer made and still has, for the pool and for the size of the live caches. */
+    private val textureInfo = HashMap<Int, TexInfo>()
+
+    /**
+     * Textures that were freed during the live preview and wait to be drawn into again: the next render
+     * needs the same sizes, and a new texture is a new allocation in the driver. Empty outside the live
+     * preview, so the export frees at once.
+     */
+    private val pool = HashMap<List<Int>, ArrayDeque<Int>>()
+    private var pooling = false
+    private var pooledBytes = 0L
+
     /** A texture read with nearest filtering only: the shaders make their own interpolation from texelFetch. */
     private fun texture(w: Int, h: Int, internal: Int, type: Int, data: ByteBuffer?): Int {
+        if (data == null && pooling) {
+            pool[listOf(w, h, internal, type)]?.removeFirstOrNull()?.let { reused ->
+                pooledBytes -= textureInfo.getValue(reused).bytes
+                return reused
+            }
+        }
         val tex = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
         val filter = GLES30.GL_NEAREST
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
@@ -501,6 +888,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internal, w, h, 0, GLES30.GL_RGBA, type, data)
+        textureInfo[tex] = TexInfo(w, h, internal, type)
         return tex
     }
 
@@ -509,7 +897,32 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         if (pass.f32) texture(w, h, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null)
         else texture(w, h, GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT, null)
 
-    private fun delete(texture: Int) = GLES30.glDeleteTextures(1, intArrayOf(texture), 0)
+    /** Frees [texture], or keeps it in the pool while the live preview runs. */
+    private fun delete(texture: Int) {
+        val info = textureInfo[texture]
+        if (pooling && info != null && pooledBytes + info.bytes <= POOL_BYTES) {
+            pool.getOrPut(listOf(info.width, info.height, info.internal, info.type)) { ArrayDeque() }.addLast(texture)
+            pooledBytes += info.bytes
+            return
+        }
+        textureInfo.remove(texture)
+        GLES30.glDeleteTextures(1, intArrayOf(texture), 0)
+    }
+
+    /** Frees a texture the live caches might own: the cache frees its own when it drops them. */
+    private fun release(texture: Int) {
+        if (cache?.owns(texture) != true) delete(texture)
+    }
+
+    /** Really frees everything the pool holds. */
+    private fun drainPool() {
+        for (queue in pool.values) for (t in queue) {
+            textureInfo.remove(t)
+            GLES30.glDeleteTextures(1, intArrayOf(t), 0)
+        }
+        pool.clear()
+        pooledBytes = 0
+    }
 
     private fun program(vertex: String, fragment: String, name: String): Int {
         fun compile(kind: Int, source: String): Int {
@@ -529,17 +942,81 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         return program
     }
 
-    private fun location(program: Int, name: String): Int? =
-        GLES30.glGetUniformLocation(program, name).takeIf { it >= 0 }
+    private val locations = HashMap<Int, HashMap<String, Int>>()
 
-    private fun uniform1i(program: Int, name: String, v: Int) { location(program, name)?.let { GLES30.glUniform1i(it, v) } }
-    private fun uniform1f(program: Int, name: String, v: Float) { location(program, name)?.let { GLES30.glUniform1f(it, v) } }
-    private fun uniform2f(program: Int, name: String, x: Float, y: Float) { location(program, name)?.let { GLES30.glUniform2f(it, x, y) } }
-    private fun uniform2i(program: Int, name: String, x: Int, y: Int) { location(program, name)?.let { GLES30.glUniform2i(it, x, y) } }
+    /** The location of [name] in [program], asked from the driver once; null when the program does not use it. */
+    private fun location(program: Int, name: String): Int? =
+        locations.getOrPut(program) { HashMap() }.getOrPut(name) { GLES30.glGetUniformLocation(program, name) }.takeIf { it >= 0 }
+
+    /**
+     * While [dry], the uniform functions only mix the names and values of the uniforms the program uses into
+     * [dryKey] and do not call OpenGL: running the setup of a pass dry gives the key under which its result
+     * can be reused ([passKey]).
+     */
+    private var dry = false
+    private var dryKey = KeyHash()
+
+    private fun uniform1i(program: Int, name: String, v: Int) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(v) else GLES30.glUniform1i(at, v)
+    }
+
+    private fun uniform1f(program: Int, name: String, v: Float) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(v) else GLES30.glUniform1f(at, v)
+    }
+
+    private fun uniform2f(program: Int, name: String, x: Float, y: Float) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(x).mix(y) else GLES30.glUniform2f(at, x, y)
+    }
+
+    private fun uniform2i(program: Int, name: String, x: Int, y: Int) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(x).mix(y) else GLES30.glUniform2i(at, x, y)
+    }
+
+    private fun uniform3fv(program: Int, name: String, v: FloatArray) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(v) else GLES30.glUniform3fv(at, 1, v, 0)
+    }
+
+    /** A `vec4` array: [v] holds four floats per element. */
+    private fun uniform4fv(program: Int, name: String, v: FloatArray) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(v) else GLES30.glUniform4fv(at, v.size / 4, v, 0)
+    }
+
+    /** A row-major 3 x 3 matrix, transposed on upload. */
+    private fun uniformMatrix3(program: Int, name: String, v: FloatArray) {
+        val at = location(program, name) ?: return
+        if (dry) dryKey.mix(name).mix(v) else GLES30.glUniformMatrix3fv(at, 1, true, v, 0)
+    }
+
+    /** The key of a pass: [seed] (what it reads) and the uniforms that [setup] sets, which is run dry. */
+    private inline fun passKey(seed: KeyHash, setup: () -> Unit): Long {
+        dryKey = seed
+        dry = true
+        try {
+            setup()
+        } finally {
+            dry = false
+        }
+        return seed.value
+    }
 
     /** Sets a uniform by the type of its value: `Int`, `Float`, or a `FloatArray` (2 floats a `vec2`, 3 a `vec3`, more a float array). */
     private fun uniform(program: Int, name: String, value: Any) {
         val at = location(program, name) ?: return
+        if (dry) {
+            dryKey.mix(name)
+            when (value) {
+                is Int -> dryKey.mix(value)
+                is Float -> dryKey.mix(value)
+                is FloatArray -> dryKey.mix(value)
+            }
+            return
+        }
         when (value) {
             is Int -> GLES30.glUniform1i(at, value)
             is Float -> GLES30.glUniform1f(at, value)
@@ -567,6 +1044,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     }
 
     override fun close() {
+        detachDisplay()
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)

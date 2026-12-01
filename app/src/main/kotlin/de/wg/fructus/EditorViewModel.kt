@@ -10,8 +10,10 @@ import android.net.Uri
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.util.Log
+import android.view.Surface
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -43,6 +45,10 @@ import de.wg.fructus.core.io.Via
 import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
+import androidx.compose.ui.unit.IntSize
+import de.wg.fructus.ui.Orientation
+import de.wg.fructus.ui.PreviewPath
+import de.wg.fructus.ui.PreviewSurfaceHost
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.io.ExportOptions
@@ -66,6 +72,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -75,6 +82,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -86,7 +94,7 @@ enum class Screen { START, EDITOR }
  * (T-ROT-1, T-PROC-1). The source is always read from the session copy, never from its URI.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class EditorViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
+class EditorViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app), PreviewSurfaceHost {
     private val store = DraftStore(File(app.filesDir, "session"))
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val glThread = Executors.newSingleThreadExecutor { Thread(it, "FructusPreview") }
@@ -122,6 +130,52 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     var original by mutableStateOf<ImageBitmap?>(null)
         private set
     var preview by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    /**
+     * Which way the preview reaches the screen. Auto is the surface with the bitmap as fallback; the debug build
+     * takes Surface or Bitmap from the intent extra [de.wg.fructus.ui.EXTRA_PREVIEW_PATH] to compare both on the phone.
+     */
+    var previewPath by mutableStateOf(PreviewPath.AUTO)
+
+    /** Set when the surface path failed (the reason is in the log under [PERF]): the editor then shows bitmaps only. */
+    private var surfaceFailed by mutableStateOf(false)
+
+    /** Counts surfaces coming and going, so that the preview renders again for the new place. */
+    private var surfaces by mutableIntStateOf(0)
+
+    override val wanted: Boolean get() = previewPath != PreviewPath.BITMAP && !surfaceFailed
+
+    override var frameSize by mutableStateOf<IntSize?>(null)
+        private set
+
+    override fun attach(surface: Surface) {
+        glThread.execute {
+            try {
+                val r = glRenderer()
+                r.attachDisplay(surface)
+                Log.i(PERF, "surface path on (${r.rendererName})")
+            } catch (e: Throwable) {
+                failSurface("attach: ${e.message}")
+            }
+            viewModelScope.launch { surfaces++ }
+        }
+    }
+
+    override fun detach() {
+        // The surface is released right after this returns: wait until the renderer has let go of it.
+        runCatching { glThread.submit { renderer?.detachDisplay() }.get(2, TimeUnit.SECONDS) }
+        frameSize = null
+        viewModelScope.launch { surfaces++ }
+    }
+
+    private fun failSurface(reason: String) {
+        Log.w(PERF, "surface path off, using bitmaps: $reason")
+        viewModelScope.launch { surfaceFailed = true }
+    }
+
+    /** What [preview] shows: turns, mirror and whether the crop is applied. It changes together with [preview]. */
+    var previewOrientation by mutableStateOf<Orientation?>(null)
         private set
 
     /** A message for the snackbar, as a string resource; null when there is none. */
@@ -174,13 +228,32 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
         viewModelScope.launch {
             // The crop area shows the whole upright image, so leaving or entering it renders again.
-            snapshotFlow { Triple(controller.live, originalBitmap, controller.area == Area.CROP) }
-                .map { (state, source, cropping) ->
-                    source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }
+            // The way to the screen is part of the key: a new surface or another path draws the picture again.
+            snapshotFlow { Triple(controller.live, originalBitmap, controller.area == Area.CROP) to (surfaces to previewPath) }
+                .map { (key, way) ->
+                    val (state, source, cropping) = key
+                    source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) } to way
                 }
                 .distinctUntilChanged()
+                .onEach { changedAt = System.nanoTime() }
                 .conflate()
-                .collect { next -> if (next != null) preview = render(next.first, next.second) }
+                .collect { (next, _) ->
+                    if (next != null) {
+                        val shown = render(next.first, next.second)
+                        val g = next.second.geometry
+                        when (shown) {
+                            // On the surface the picture is already on screen; [preview] and its orientation stay
+                            // as they were, for the crop area and for Compare.
+                            is Shown.OnSurface -> frameSize = shown.size
+                            is Shown.AsBitmap -> {
+                                frameSize = null
+                                previewOrientation = Orientation(g.quarterTurns, g.mirror, cropped = g.crop != null)
+                                preview = shown.image
+                            }
+                        }
+                        Log.d(PERF, "update latency=%.1f ms".format((System.nanoTime() - changedAt) / 1e6))
+                    }
+                }
         }
         viewModelScope.launch {
             // The tiles render only while the filter area is open; leaving it keeps them for the same image.
@@ -280,6 +353,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val finished = exportedState != null && exportedState == controller.live
         show(Screen.START)
         if (finished) discardDraft() else refreshCard()
+        glThread.execute { renderer?.releasePreviewCaches() }
     }
 
     /** Deletes the session: the source copy, the draft and the persistable grant of its source. */
@@ -337,6 +411,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (TrimAction.SAVE_DRAFT in actions) controller.commitPending()
         if (TrimAction.DROP_CACHES in actions) {
             thumbnails.clear()
+            glThread.execute { renderer?.releasePreviewCaches() }
             otherJob?.cancel()
             otherJob = null
             exportSheet = exportSheet?.copy(otherSizeText = null)
@@ -455,13 +530,36 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun glRenderer(): GlesRenderer =
         renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
 
-    private suspend fun render(source: Bitmap, params: de.wg.fructus.core.render.RenderParams): ImageBitmap =
+    /** When the edit last changed, for the latency in the log under [PERF]. */
+    private var changedAt = 0L
+
+    /** How a render reached the screen. */
+    private sealed interface Shown {
+        class OnSurface(val size: IntSize) : Shown
+        class AsBitmap(val image: ImageBitmap) : Shown
+    }
+
+    private suspend fun render(source: Bitmap, params: de.wg.fructus.core.render.RenderParams): Shown =
         withContext(gl) {
             try {
-                glRenderer().renderPreview(source, params).asImageBitmap()
+                val r = glRenderer()
+                if (previewPath != PreviewPath.BITMAP && r.hasDisplay) {
+                    val drawn = r.renderLiveSurface(source, params)
+                    if (drawn != null) {
+                        val s = drawn.stats
+                        Log.d(PERF, "surface render=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.drawn, s.reused))
+                        return@withContext Shown.OnSurface(IntSize(drawn.width, drawn.height))
+                    }
+                    // Not drawn: a source the surface cannot show, or a failure; the bitmap path takes over.
+                    r.displayFailure?.let { failSurface(it) }
+                }
+                val frame = r.renderLive(source, params)
+                val s = frame.stats
+                Log.d(PERF, "preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.copyMs, s.drawn, s.reused))
+                Shown.AsBitmap(frame.bitmap.asImageBitmap())
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
-                source.asImageBitmap()
+                Shown.AsBitmap(source.asImageBitmap())
             }
         }
 
@@ -752,6 +850,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exporter.export(store.sourceFile, d.sourceName, params, opts, name, unchanged) { bitmap, p ->
             withContext(gl) {
                 val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
+                // The export needs the memory the live preview keeps; the next preview render fills it again.
+                r.releasePreviewCaches()
                 r.render(BitmapTileSource(bitmap), p).output
             }
         }
@@ -777,6 +877,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private companion object {
         const val TAG = "Fructus"
+
+        /** Log tag of the timings of the preview; read with `adb logcat -s FructusPerf`. */
+        const val PERF = "FructusPerf"
 
         fun versionName(app: Application): String =
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"

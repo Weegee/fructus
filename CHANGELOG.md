@@ -5,7 +5,7 @@
 First release.
 
 - Open a photo from the picker, a file or another app; JPEG, PNG, WebP and HEIC up to 120 megapixels.
-- Adjust with 15 sliders, with undo, redo, compare and reset; apply one of 14 filters with a strength slider.
+- Adjust with 15 sliders, with undo, redo, compare and reset; apply one of 14 filters with a strength slider. The preview follows without waiting, and turning or mirroring animates.
 - Crop with a frame or a fixed aspect ratio, rotate by 90°, mirror and straighten up to 45°.
 - Save a copy to Pictures/Fructus, replace the original, share, or copy to the clipboard; screenshots can be copied and trashed in one step.
 - "Optimal" never makes the file larger than the original; "Smaller", HDR and removing the location are in "Format and size".
