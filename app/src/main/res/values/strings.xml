@@ -125,4 +125,30 @@
     <string name="error_read">Can\'t open the image: the app it came from no longer allows reading it. Open it from there again.</string>
     <string name="error_space">Can\'t copy the image: the phone is low on free space. Free some space and try again.</string>
     <string name="error_replaced_elsewhere">Another image was opened in Fructus, so this edit was closed.</string>
+
+    <!-- Filters: the names are English adjectives in every language, so they are not translated. -->
+    <string name="filter_name_athletic" translatable="false">Athletic</string>
+    <string name="filter_name_strong" translatable="false">Strong</string>
+    <string name="filter_name_sunny" translatable="false">Sunny</string>
+    <string name="filter_name_cold" translatable="false">Cold</string>
+    <string name="filter_name_moody" translatable="false">Moody</string>
+    <string name="filter_name_analog" translatable="false">Analog</string>
+    <string name="filter_name_matte" translatable="false">Matte</string>
+    <string name="filter_name_airy" translatable="false">Airy</string>
+    <string name="filter_name_rosy" translatable="false">Rosy</string>
+    <string name="filter_name_gritty" translatable="false">Gritty</string>
+    <string name="filter_name_nostalgic" translatable="false">Nostalgic</string>
+    <string name="filter_name_retro" translatable="false">Retro</string>
+    <string name="filter_name_classic" translatable="false">Classic</string>
+    <string name="filter_name_dark" translatable="false">Dark</string>
+    <string name="filter_none">None</string>
+    <string name="filter_title">Filter</string>
+    <string name="filter_strength">Strength</string>
+    <string name="filter_strength_value">%1$d %%</string>
+    <string name="filter_strength_description">Filter strength, %1$d percent</string>
+    <string name="filter_tile_selected">%1$s filter, selected</string>
+    <string name="filter_tile_not_selected">%1$s filter, not selected</string>
+    <string name="filter_none_selected">No filter, selected</string>
+    <string name="filter_none_not_selected">No filter, not selected</string>
+    <string name="filter_reset">Reset filter</string>
 </resources>
