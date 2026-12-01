@@ -7,7 +7,7 @@ edits absolute linear light at least as wide as Display P3. This settles item 10
 [device probe report](device-probe.md). Without a model so far: Warmth, Tint, Saturation +,
 Vibrance + and the colour handling of Contrast and Brightness.
 
-Measured in the Photos app of an iPhone 15 Pro on 2026-11-30, one edit per image, as in
+Measured in the Photos app of an iPhone 15 Pro with iOS 26.5 on 2026-11-30, one edit per image, as in
 [messreihe.md](messreihe.md). Everything below is inferred from the images, not documented by
 Apple. Numbers, curve tables, plots and filter recipes: [messreihe-belege.md](messreihe-belege.md).
 
@@ -86,8 +86,8 @@ Most important first:
 4. The guide of the local sliders (bilateral grid or pyramid); about 6 steps remain after the
    Shadows + and Brilliance models.
 5. Brightness −: the curve family.
-6. Vibrance +50 and +100: median gain 1.12 and 1.13, largest 1.81 and 2.36; saturation of the
-   effect or a setting error on the phone.
+6. Vibrance +50 and +100: median gain 1.12 and 1.13, largest 1.81 and 2.36. Both values were
+   set correctly on the phone, so the effect saturates above +50; the limiting formula is open.
 7. Noise Reduction threshold; Sharpness at pixel-aligned steps and between 25 and 50.
 8. Filters: strength below the default, working space, the Noir mix.
 
