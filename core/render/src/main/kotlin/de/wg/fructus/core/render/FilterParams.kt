@@ -14,7 +14,7 @@ data class FilterParams(val key: String? = null, val strength: Int = 100) {
 /** The filters in the order of the strip, as `shader/filters.json` lists them (a test keeps both in step). */
 object FilterKeys {
     val ALL: List<String> = listOf(
-        "bold", "sunny", "crisp", "moody", "analog", "matte", "airy",
-        "nostalgic", "rosy", "gritty", "classic", "stark", "retro", "athletic",
+        "athletic", "strong", "sunny", "cold", "moody", "analog", "matte",
+        "airy", "rosy", "gritty", "nostalgic", "retro", "classic", "dark",
     )
 }
