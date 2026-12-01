@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
@@ -22,11 +23,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +50,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,10 +59,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -66,8 +70,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -99,6 +103,7 @@ import androidx.compose.ui.unit.dp
 import de.wg.fructus.R
 import de.wg.fructus.core.edit.AspectRatio
 import de.wg.fructus.core.edit.Crop
+import de.wg.fructus.core.edit.CropRect
 import de.wg.fructus.core.edit.ImageSize
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -117,6 +122,9 @@ private val RULER_LABEL_TOP = 57.dp
 
 /** Pixels per degree of the straighten ruler. */
 private val RULER_DEGREE = 12.dp
+
+/** Room on both ends of the ruler's scale for the numbers under the last ticks. */
+private val RULER_OVERHANG = 24.dp
 
 /**
  * The crop canvas: the whole upright picture turned by the angle, dimmed outside the frame, with
@@ -137,26 +145,33 @@ fun CropCanvas(
         val margin = with(density) { CANVAS_MARGIN.toPx() }
         val touch = with(density) { HANDLE_TOUCH.toPx() }
         val minFrame = with(density) { MIN_FRAME.toPx() }
-        val crop = controller.live.crop
-        val rect = crop.rect(upright)
-        val target = fitView(rect, width, height, margin)
-        val view = remember { Animatable(target, CropView.Converter) }
+        // A drag changes the crop with every step of the finger. Only the drawing reads it; the composition sees what
+        // changes seldom (the turns, the frame shape, where the view comes to rest), so a step composes nothing.
+        fun fit() = fitView(controller.live.crop.rect(upright), width, height, margin)
+        val restView by remember(controller, upright, width, height, margin) {
+            derivedStateOf { if (controller.cropDragging) null else fit() }
+        }
+        val view = remember { Animatable(Snapshot.withoutReadObservation { fit() }, CropView.Converter) }
         // The picture on screen may be older than the turns and the mirror: it is drawn turned to the current ones,
         // never stretched to the new shape, and a spin or flip covers the time until the new preview arrives.
-        val current = Orientation(crop.quarterTurns, crop.mirror)
-        val reorient = reorientation(shownIs ?: current, current)
+        val current by remember(controller) {
+            derivedStateOf { controller.live.crop.let { Orientation(it.quarterTurns, it.mirror) } }
+        }
+        val aspect by remember(controller) { derivedStateOf { controller.live.crop.aspect } }
         val spin = remember { SpinState() }
         // While the image is dragged the frame stays on the screen and the view follows the crop.
         var moving by remember { mutableStateOf(false) }
-        val dragging = controller.cropDragging
         // The hint chip shows while a handle is dragged and fades out a moment after release.
         var handleDragging by remember { mutableStateOf(false) }
-        val hintAlpha by animateFloatAsState(
+        val hintAlpha = animateFloatAsState(
             if (handleDragging) 1f else 0f,
             tween(durationMillis = if (handleDragging) 120 else 400, delayMillis = if (handleDragging) 0 else 1000),
             label = "crop hint",
         )
-        LaunchedEffect(target, dragging, current) {
+        val hintShown by remember { derivedStateOf { hintAlpha.value > 0f } }
+        // The view keeps still during a drag ([restView] is null then) and fits the frame again on release.
+        LaunchedEffect(restView, current) {
+            val target = restView ?: return@LaunchedEffect
             if (current != spin.settled) {
                 // Turn or mirror: the frame and the picture start in the old orientation and move into the new one.
                 val change = reorientation(spin.settled ?: current, current)
@@ -165,15 +180,16 @@ fun CropCanvas(
                 spin.fit = target.scale
                 view.snapTo(target)
                 spin.progress.animateTo(1f, tween(SPIN_MS))
-            } else if (!dragging) {
+            } else {
                 spin.fit = target.scale
                 view.animateTo(target, tween(250))
             }
         }
         if (spin.settled == null) spin.settled = current
-        if (spin.fit == 0f) spin.fit = target.scale
-        val shownView = if (moving) view.value.copy(cx = rect.centerX.toFloat(), cy = rect.centerY.toFloat()) else view.value
-        val latest by rememberUpdatedState(Triple(shownView, rect, upright))
+        if (spin.fit == 0f) spin.fit = view.targetValue.scale
+        fun shownView(rect: CropRect): CropView =
+            if (moving) view.value.copy(cx = rect.centerX.toFloat(), cy = rect.centerY.toFloat()) else view.value
+        val latestUpright by rememberUpdatedState(upright)
 
         Canvas(
             Modifier.fillMaxSize().testTag("crop-canvas")
@@ -187,7 +203,9 @@ fun CropCanvas(
                 .pointerInput(width, height) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val (startView, startRect, sz) = latest
+                        val sz = latestUpright
+                        val startRect = controller.live.crop.rect(sz)
+                        val startView = shownView(startRect)
                         val frame = frameOnScreen(startRect, startView, width, height)
                         val handle = hitHandle(frame, down.position, touch)
                         if (handle == null && !frame.contains(down.position)) return@awaitEachGesture
@@ -215,9 +233,13 @@ fun CropCanvas(
                     }
                 },
         ) {
-            drawCrop(shown, upright, crop, shownView, frameOnScreen(rect, shownView, width, height), reorient)
+            val crop = controller.live.crop
+            val rect = crop.rect(upright)
+            val shownView = shownView(rect)
+            val now = Orientation(crop.quarterTurns, crop.mirror)
+            drawCrop(shown, upright, crop, shownView, frameOnScreen(rect, shownView, width, height), reorientation(shownIs ?: now, now))
         }
-        if (hintAlpha > 0f) AspectHint(crop.aspect, Modifier.align(Alignment.TopCenter).alpha(hintAlpha))
+        if (hintShown) AspectHint(aspect, Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = hintAlpha.value })
     }
 }
 
@@ -291,18 +313,22 @@ private fun DrawScope.drawCrop(
         drawRect(Color.Black.copy(alpha = 0.6f))
     }
 
+    // Lines and rectangles only: the GPU draws them directly. A stroked path the size of the frame is rasterised
+    // on the CPU and uploaded again for every frame in which the frame or the turn of the canvas changes.
     val dp = density
     val shadow = Color.Black.copy(alpha = 0.35f)
     val white = Color.White
     // Thirds.
-    val grid = Path().apply {
+    for (pass in 0..1) {
+        val color = if (pass == 0) shadow else white.copy(alpha = 0.6f)
+        val width = (if (pass == 0) 2f else 1f) * dp
         for (i in 1..2) {
-            moveTo(frame.left + frame.width * i / 3, frame.top); lineTo(frame.left + frame.width * i / 3, frame.bottom)
-            moveTo(frame.left, frame.top + frame.height * i / 3); lineTo(frame.right, frame.top + frame.height * i / 3)
+            val x = frame.left + frame.width * i / 3
+            val y = frame.top + frame.height * i / 3
+            drawLine(color, Offset(x, frame.top), Offset(x, frame.bottom), width)
+            drawLine(color, Offset(frame.left, y), Offset(frame.right, y), width)
         }
     }
-    drawPath(grid, shadow, style = Stroke(2f * dp))
-    drawPath(grid, white.copy(alpha = 0.6f), style = Stroke(1f * dp))
     // Frame line.
     drawRect(shadow, frame.topLeft, frame.size, style = Stroke(3f * dp))
     drawRect(white, frame.topLeft, frame.size, style = Stroke(1.5f * dp))
@@ -310,19 +336,24 @@ private fun DrawScope.drawCrop(
     val t = 4f * dp
     val arm = 22f * dp
     val bar = 12f * dp
-    val handles = Path().apply {
-        for ((px, dx) in listOf(frame.left to 1f, frame.right to -1f)) for ((py, dy) in listOf(frame.top to 1f, frame.bottom to -1f)) {
-            moveTo(px + dx * arm, py - dy * t / 2)
-            lineTo(px - dx * t / 2, py - dy * t / 2)
-            lineTo(px - dx * t / 2, py + dy * arm)
+    for (pass in 0..1) {
+        val color = if (pass == 0) shadow else white
+        val w = if (pass == 0) t + 2f * dp else t
+        for (c in 0..3) {
+            val dx = if (c % 2 == 0) 1f else -1f
+            val dy = if (c < 2) 1f else -1f
+            // The L sits outside the corner; its line runs half a stroke away from the frame.
+            val x = (if (dx > 0) frame.left else frame.right) - dx * t / 2
+            val y = (if (dy > 0) frame.top else frame.bottom) - dy * t / 2
+            // The arm along the edge takes the corner square, the other one starts next to it, so the shadow is not laid twice.
+            drawLine(color, Offset(x - dx * w / 2, y), Offset(x + dx * (arm + t / 2), y), w)
+            drawLine(color, Offset(x, y + dy * w / 2), Offset(x, y + dy * (arm + t / 2)), w)
         }
-        moveTo(frame.center.x - bar, frame.top); lineTo(frame.center.x + bar, frame.top)
-        moveTo(frame.center.x - bar, frame.bottom); lineTo(frame.center.x + bar, frame.bottom)
-        moveTo(frame.left, frame.center.y - bar); lineTo(frame.left, frame.center.y + bar)
-        moveTo(frame.right, frame.center.y - bar); lineTo(frame.right, frame.center.y + bar)
+        drawLine(color, Offset(frame.center.x - bar, frame.top), Offset(frame.center.x + bar, frame.top), w)
+        drawLine(color, Offset(frame.center.x - bar, frame.bottom), Offset(frame.center.x + bar, frame.bottom), w)
+        drawLine(color, Offset(frame.left, frame.center.y - bar), Offset(frame.left, frame.center.y + bar), w)
+        drawLine(color, Offset(frame.right, frame.center.y - bar), Offset(frame.right, frame.center.y + bar), w)
     }
-    drawPath(handles, shadow, style = Stroke(t + 2f * dp))
-    drawPath(handles, white, style = Stroke(t))
 }
 
 /** Turn, mirror and the frame shape; the sheet with the shapes opens from the last button. */
@@ -345,7 +376,11 @@ fun CropRow(controller: EditorController, upright: ImageSize?) {
             controller::mirror, upright != null, Modifier.testTag("mirror"),
         )
         Spacer(Modifier.weight(1f))
-        val label = if (upright == null) "" else shapeLabel(controller.live.crop, upright)
+        // Derived, so that a step of a crop drag composes the row only when the shape changes.
+        val shape by remember(controller, upright) {
+            derivedStateOf { upright?.let { controller.live.crop.aspect to controller.live.crop.effectiveLandscape(it) } }
+        }
+        val label = shape?.let { (aspect, landscape) -> shapeLabel(aspect, landscape) } ?: ""
         val description = stringResource(R.string.crop_aspect_button, label)
         FilledTonalButton(
             onClick = { sheet = true },
@@ -392,14 +427,11 @@ private fun LabeledIconButton(
 
 /** "4:3 landscape", "Free", "Original" or "Square": the shape as the button and the list show it. */
 @Composable
-private fun shapeLabel(crop: Crop, upright: ImageSize): String = when (crop.aspect) {
+private fun shapeLabel(aspect: AspectRatio, landscape: Boolean): String = when (aspect) {
     AspectRatio.ORIGINAL -> stringResource(R.string.crop_shape_original)
     AspectRatio.FREE -> stringResource(R.string.crop_shape_free)
     AspectRatio.SQUARE -> stringResource(R.string.crop_shape_square)
-    else -> stringResource(
-        if (crop.effectiveLandscape(upright)) R.string.crop_shape_landscape else R.string.crop_shape_portrait,
-        crop.aspect.key,
-    )
+    else -> stringResource(if (landscape) R.string.crop_shape_landscape else R.string.crop_shape_portrait, aspect.key)
 }
 
 @Composable
@@ -499,24 +531,32 @@ private fun AspectRow(aspect: AspectRatio, selected: Boolean, landscape: Boolean
 /** "Straighten", the angle as a big number and the tick ruler. A tap on the number sets 0. */
 @Composable
 fun AngleZone(controller: EditorController, upright: ImageSize?) {
-    val tenths = controller.live.crop.angleTenths
     val locale = LocalConfiguration.current.locales[0]
-    val valueText = formatAngle(tenths, locale)
+    // What accessibility services read is the angle at rest, the committed one. During a drag it stands still, so
+    // a step of the ruler changes neither the composition nor the semantics nor the layout, only what is drawn.
+    val settled by remember(controller) { derivedStateOf { controller.history.present.crop.angleTenths } }
+    val settledText = formatAngle(settled, locale)
     val name = stringResource(R.string.crop_straighten)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val reset = stringResource(R.string.slider_value_reset, valueText)
+        val reset = stringResource(R.string.slider_value_reset, settledText)
         TextButton(
             onClick = { if (upright != null) controller.setAngle(0, upright) },
             enabled = upright != null,
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = reset }.testTag("angle"),
         ) {
-            Text(valueText, style = MaterialTheme.typography.headlineSmall)
+            LiveValueText(
+                text = { formatAngle(controller.live.crop.angleTenths, locale) },
+                settled = settledText,
+                widest = remember(locale) { listOf(-444, -388, -450).map { formatAngle(it, locale) } },
+                style = MaterialTheme.typography.headlineSmall,
+            )
         }
         AngleRuler(
-            tenths = tenths,
+            tenths = { controller.live.crop.angleTenths },
+            settled = settled,
             name = name,
-            valueText = valueText,
+            settledText = settledText,
             enabled = upright != null,
             onSlide = { if (upright != null) controller.slideAngle(it, upright) },
             onEnd = controller::commitPending,
@@ -528,12 +568,14 @@ fun AngleZone(controller: EditorController, upright: ImageSize?) {
 /**
  * One tick per degree, long every 5, the centre mark is the current angle. Dragging moves the
  * ruler under the mark, so the ticks follow the finger. For TalkBack it is a slider in 0.1° steps.
+ * [tenths] is read where the ruler is drawn; [settled] is the angle at rest for accessibility services.
  */
 @Composable
 private fun AngleRuler(
-    tenths: Int,
+    tenths: () -> Int,
+    settled: Int,
     name: String,
-    valueText: String,
+    settledText: String,
     enabled: Boolean,
     onSlide: (Int) -> Unit,
     onEnd: () -> Unit,
@@ -541,18 +583,21 @@ private fun AngleRuler(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val latest by rememberUpdatedState(tenths)
     val locale = LocalConfiguration.current.locales[0]
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
     // Room for the ticks and the dot, and under them one line of numbers that grows with the text size.
     val labelLine = with(LocalDensity.current) { labelStyle.lineHeight.toDp() }
-    Canvas(
-        Modifier.fillMaxWidth().height(RULER_LABEL_TOP + labelLine + 4.dp).testTag("ruler")
+    // The numbers every 15 degrees are laid out once, not for every frame of a drag.
+    val labels = remember(locale, labelStyle, measurer) {
+        (-45..45 step 15).map { it to measurer.measure(formatRulerLabel(it, locale), labelStyle, softWrap = false) }
+    }
+    Box(
+        Modifier.fillMaxWidth().height(RULER_LABEL_TOP + labelLine + 4.dp).testTag("ruler").clipToBounds()
             .semantics {
                 contentDescription = name
-                stateDescription = valueText
-                progressBarRangeInfo = ProgressBarRangeInfo(tenths / 10f, -45f..45f, steps = 2 * Crop.MAX_ANGLE_TENTHS - 1)
+                stateDescription = settledText
+                progressBarRangeInfo = ProgressBarRangeInfo(settled / 10f, -45f..45f, steps = 2 * Crop.MAX_ANGLE_TENTHS - 1)
                 setProgress { value ->
                     onSet((value * 10).roundToInt().coerceIn(-Crop.MAX_ANGLE_TENTHS, Crop.MAX_ANGLE_TENTHS))
                     true
@@ -563,7 +608,7 @@ private fun AngleRuler(
                 val perTenth = RULER_DEGREE.toPx() / 10
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val start = latest
+                    val start = tenths()
                     val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                         ?: return@awaitEachGesture
                     var last = start
@@ -581,30 +626,36 @@ private fun AngleRuler(
                 }
             },
     ) {
-        val perDegree = RULER_DEGREE.toPx()
-        val cx = size.width / 2
-        val value = tenths / 10f
-        val tick = colors.onSurfaceVariant
-        for (k in -45..45) {
-            val x = cx + (k - value) * perDegree
-            if (x < -perDegree || x > size.width + perDegree) continue
-            val long = k % 5 == 0
-            val top = (if (long) 12 else 20).dp.toPx()
-            val bottom = (if (long) 44 else 36).dp.toPx()
-            drawLine(
-                tick.copy(alpha = if (long) 0.9f else 0.7f), Offset(x, top), Offset(x, bottom),
-                strokeWidth = (if (long) 2f else 1.5f).dp.toPx(),
-            )
+        // The scale from -45 to 45 degrees is drawn once into a layer of its own, wider than the screen and centred
+        // on level; a drag only shifts that layer under the mark, so a step neither records nor draws the ticks again.
+        Canvas(
+            Modifier.requiredWidth(RULER_DEGREE * 90 + RULER_OVERHANG * 2).fillMaxHeight().graphicsLayer {
+                translationX = -tenths() / 10f * RULER_DEGREE.toPx()
+                compositingStrategy = CompositingStrategy.Offscreen
+            },
+        ) {
+            val perDegree = RULER_DEGREE.toPx()
+            val cx = size.width / 2
+            val tick = colors.onSurfaceVariant
+            for (k in -45..45) {
+                val x = cx + k * perDegree
+                val long = k % 5 == 0
+                val top = (if (long) 12 else 20).dp.toPx()
+                val bottom = (if (long) 44 else 36).dp.toPx()
+                drawLine(
+                    tick.copy(alpha = if (long) 0.9f else 0.7f), Offset(x, top), Offset(x, bottom),
+                    strokeWidth = (if (long) 2f else 1.5f).dp.toPx(),
+                )
+            }
+            // The numbers every 15 degrees, centred under their tick.
+            for ((k, text) in labels) drawText(text, topLeft = Offset(cx + k * perDegree - text.size.width / 2, RULER_LABEL_TOP.toPx()))
+            // A dot below the zero tick shows where level is.
+            drawCircle(tick, 3.dp.toPx(), Offset(cx, 50.dp.toPx()))
         }
-        // The numbers every 15 degrees, centred under their tick and moving with the ruler.
-        for (k in -45..45 step 15) {
-            val x = cx + (k - value) * perDegree
-            val text = measurer.measure(formatRulerLabel(k, locale), labelStyle, softWrap = false)
-            if (x + text.size.width / 2 < 0 || x - text.size.width / 2 > size.width) continue
-            drawText(text, topLeft = Offset(x - text.size.width / 2, RULER_LABEL_TOP.toPx()))
+        // The mark in the middle is the current angle.
+        Canvas(Modifier.matchParentSize()) {
+            val cx = size.width / 2
+            drawLine(colors.primary, Offset(cx, 6.dp.toPx()), Offset(cx, 50.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
         }
-        // A dot below the zero tick shows where level is.
-        drawCircle(tick, 3.dp.toPx(), Offset(cx - value * perDegree, 50.dp.toPx()))
-        drawLine(colors.primary, Offset(cx, 6.dp.toPx()), Offset(cx, 50.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
     }
 }

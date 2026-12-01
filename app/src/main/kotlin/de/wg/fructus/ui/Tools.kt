@@ -3,6 +3,25 @@ package de.wg.fructus.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import de.wg.fructus.R
 import de.wg.fructus.core.edit.Adjustment
 
@@ -66,4 +85,28 @@ fun formatAngle(tenths: Int, locale: java.util.Locale): String {
 fun formatRulerLabel(degrees: Int, locale: java.util.Locale): String {
     val digits = java.text.NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false }.format(kotlin.math.abs(degrees))
     return if (degrees < 0) "−$digits" else digits
+}
+
+/**
+ * A value that changes with every step of a drag, drawn without composing or laying out again: the box keeps the
+ * room of the widest of [widest], and [text] is read where it is drawn. Accessibility services and tests read
+ * [settled], the value at rest. Colour and font follow the place like a Text does.
+ */
+@Composable
+fun LiveValueText(text: () -> String, settled: String, widest: List<String>, style: TextStyle, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val content = LocalContentColor.current
+    val merged = LocalTextStyle.current.merge(style).let { if (it.color.isSpecified) it else it.copy(color = content) }
+    val room = remember(widest, merged, measurer) {
+        widest.map { measurer.measure(it, merged, softWrap = false, maxLines = 1).size }
+            .let { sizes -> IntSize(sizes.maxOf { it.width }, sizes.maxOf { it.height }) }
+    }
+    Spacer(
+        modifier.size(with(LocalDensity.current) { DpSize(room.width.toDp(), room.height.toDp()) })
+            .semantics { this.text = AnnotatedString(settled) }
+            .drawBehind {
+                val layout = measurer.measure(text(), merged, softWrap = false, maxLines = 1)
+                drawText(layout, topLeft = Offset((size.width - layout.size.width) / 2f, (size.height - layout.size.height) / 2f))
+            },
+    )
 }
