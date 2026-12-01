@@ -482,6 +482,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         dropLiveState()
         liveBuffer = null
         ring = null
+        zeroes = null
     }
 
     private fun dropLiveState() {
@@ -640,7 +641,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             reusedCount++
         } else {
             if (accKey != null) live!!.take("an:acc")?.let { delete(it.texture) }
-            acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(aw * ah * 16).order(ByteOrder.nativeOrder()))
+            acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, zeroes(aw * ah * 16))
             for (y0 in 0 until size.height step analysis.chunk) {
                 for (x0 in 0 until size.width step analysis.chunk) {
                     val rect = PixelRect(x0, y0, minOf(analysis.chunk, size.width - x0), minOf(analysis.chunk, size.height - y0))
@@ -796,15 +797,27 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         return tex
     }
 
+    /** Set once the check has passed; the GPU does not change while the context lives. */
+    private var floatTargetsChecked = false
+
     /** The float targets of the analysis need EXT_color_buffer_float (core in OpenGL ES 3.2). */
     private fun requireFloatTargets() {
+        if (floatTargetsChecked) return
         val version = GLES30.glGetString(GLES30.GL_VERSION) ?: ""
         val minor = Regex("""OpenGL ES (\d+)\.(\d+)""").find(version)?.destructured?.let { (a, b) -> a.toInt() * 100 + b.toInt() }
         val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
         if ((minor ?: 0) < 302 && "GL_EXT_color_buffer_float" !in extensions) {
             throw RenderException("this GPU cannot draw to 32-bit float textures (EXT_color_buffer_float is missing), which Shadows, Brilliance and Definition need; set them to 0")
         }
+        floatTargetsChecked = true
     }
+
+    /** Zeroes for a new accumulator texture; never written to, so one buffer serves every frame. */
+    private var zeroes: ByteBuffer? = null
+
+    private fun zeroes(bytes: Int): ByteBuffer =
+        (zeroes?.takeIf { it.capacity() == bytes } ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder()).also { zeroes = it })
+            .also { it.rewind() }
 
     private fun uploadTone(program: Int, t: ToneUniforms) {
         uniform1f(program, "u_blackPoint", t.blackPoint)
@@ -848,7 +861,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         uniforms()
         GLES30.glBindVertexArray(vao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
-        checkError("draw of program $program with ${inputs.size} inputs ${inputs.joinToString { it.first }}")
+        checkError { "draw of program $program with ${inputs.size} inputs ${inputs.joinToString { it.first }}" }
     }
 
     private class TexInfo(val width: Int, val height: Int, val internal: Int, val type: Int) {
@@ -1041,6 +1054,12 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private fun checkError(what: String) {
         val error = GLES30.glGetError()
         if (error != GLES30.GL_NO_ERROR) throw RenderException("$what: GL error 0x${error.toString(16)}")
+    }
+
+    /** [checkError] for the hot path: the message is built only when there is an error. */
+    private inline fun checkError(what: () -> String) {
+        val error = GLES30.glGetError()
+        if (error != GLES30.GL_NO_ERROR) throw RenderException("${what()}: GL error 0x${error.toString(16)}")
     }
 
     override fun close() {
