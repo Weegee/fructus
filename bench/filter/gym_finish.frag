@@ -1,22 +1,31 @@
 #version 300 es
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Gym filter, last pass: skin protection, split toning and a light vignette on linear light.
-//   skin weight w: 1 on the skin hue line (Oklab hue u_skinHue +- 12 degrees), falling to 0 at +-28 degrees,
-//     and only for moderate chroma and lightness, so sky, plants and clothes are left alone;
-//   skin: the hue of the input stays (the tint and the chroma gain do not rotate it), lightness drops by
-//     u_skinDark (a tan is darker and richer, not oranger), chroma grows by u_skinChroma only;
+//   skin weight w: 1 around the skin hue line (Oklab hue u_skinHue +- 22 degrees), falling to 0 at +-46 degrees,
+//     and only for moderate chroma and lightness, so sky, plants and clothes are left alone; the window is wide
+//     because pale and flushed skin under cool light sits well below the textbook line (a hue of 10 to 25);
+//   skin: the tint and the chroma gain do not rotate the hue; lightness drops by u_skinDark (a tan is darker
+//     and richer), chroma grows by u_skinChroma only; the hue is pulled up to u_skinWarm degrees towards
+//     u_warmTarget, in proportion to its distance below the target (skin already at the target does not move,
+//     so warm-toned hair and tanned skin stay) and never above u_hueMax, the hard limit against orange;
 //   everything else: chroma grows by u_chroma;
-//   detail on skin: the luma of the local contrast and the sharpening is taken back by u_skinKeep on skin and by
-//     u_flushKeep more on strongly coloured skin and in very bright areas (u_base is the picture before both);
-//   split toning: offsets of Oklab (a, b), cool in the shadows, warm in the highlights, weights as in look.frag.
+//   detail on skin: the luma of the sharpening is taken back by u_skinKeep on skin and by u_flushKeep more on
+//     strongly coloured skin and in very bright areas; the luma of the local contrast (the muscle definition,
+//     u_mid is the picture after it) only by the share u_localShare of that (u_base is the picture before both);
+//   split toning: offsets of Oklab (a, b), cool in the shadows (not on skin), warm in the highlights, weights as in look.frag.
 // All amounts arrive already scaled by the slider (0 means no change).
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_src; // linear light, after local contrast and sharpening
-uniform highp sampler2D u_base; // linear light, before them (after the denoise)
-uniform float u_skinKeep;      // share of the detail taken back on skin, 0 to 1
+uniform highp sampler2D u_mid;  // linear light, after the local contrast, before the sharpening
+uniform highp sampler2D u_base; // linear light, before both (after the denoise)
+uniform float u_localShare;    // share of the skin and flush keep that applies to the local contrast, 0 to 1
+uniform float u_skinKeep;      // share of the sharpening taken back on skin, 0 to 1
 uniform float u_flushKeep;     // further share on strongly coloured skin and very bright areas
-uniform float u_skinHue;       // degrees, Oklab hue of the skin line
+uniform float u_skinHue;       // degrees, centre of the skin window
+uniform float u_skinWarm;      // degrees, largest pull of the hue towards u_warmTarget
+uniform float u_warmTarget;    // degrees, hue the pull aims at
+uniform float u_hueMax;        // degrees, skin hue never rises above this
 uniform float u_skinDark;      // lightness factor 1 - u_skinDark on skin
 uniform float u_skinChroma;    // chroma gain on skin
 uniform float u_chroma;        // chroma gain elsewhere
@@ -58,18 +67,23 @@ void main() {
     float chroma = length(lab.yz);
     float hue = degrees(atan(lab.z, lab.y));
     float away = abs(mod(hue - u_skinHue + 180.0, 360.0) - 180.0);
-    float w = (1.0 - smoothstep(12.0, 28.0, away))
-            * smoothstep(0.015, 0.04, chroma) * (1.0 - smoothstep(0.14, 0.20, chroma))
+    float w = (1.0 - smoothstep(22.0, 46.0, away))
+            * smoothstep(0.008, 0.025, chroma) * (1.0 - smoothstep(0.14, 0.20, chroma))
             * smoothstep(0.10, 0.22, lab.x) * (1.0 - smoothstep(0.90, 0.97, lab.x));
     float flush = w * smoothstep(0.09, 0.14, chroma);
     float bright = smoothstep(0.82, 0.95, lab.x);
     float keep = clamp(u_skinKeep * w + u_flushKeep * max(flush, bright), 0.0, 1.0);
     float baseL = toOklab(texelFetch(u_base, p, 0).rgb).x;
-    float l = mix(lab.x, baseL, keep) * (1.0 - u_skinDark * w);
+    float midL = toOklab(texelFetch(u_mid, p, 0).rgb).x;
+    float l = (baseL + (midL - baseL) * (1.0 - keep * u_localShare) + (lab.x - midL) * (1.0 - keep)) * (1.0 - u_skinDark * w);
     vec2 ab = lab.yz * mix(u_chroma, u_skinChroma, w);
-    ab += (1.0 - l) * (1.0 - l) * u_shadowTint + l * l * u_highlightTint;
-    // On skin the hue of the input stays: keep the chroma of the toned colour, turn it back to the input hue.
-    vec2 kept = length(ab) * vec2(cos(radians(hue)), sin(radians(hue)));
+    // The cool shadow tint stays off skin: on pale skin it takes a third of the chroma and turns it grey.
+    ab += (1.0 - l) * (1.0 - l) * u_shadowTint * (1.0 - w) + l * l * u_highlightTint;
+    // On skin the hue of the input stays, but for the pull towards the target: keep the chroma of the toned colour,
+    // turn it to the pulled hue. The pull fades out within 20 degrees below the target.
+    float pull = u_skinWarm * smoothstep(0.0, 20.0, u_warmTarget - hue);
+    float warmHue = min(hue + pull, max(u_hueMax, hue));
+    vec2 kept = length(ab) * vec2(cos(radians(warmHue)), sin(radians(warmHue)));
     ab = mix(ab, kept, w);
     vec3 rgb = fromOklab(vec3(l, ab));
     if (u_vigA != 0.0) {

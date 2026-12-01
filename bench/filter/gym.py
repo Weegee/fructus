@@ -6,10 +6,12 @@ Every amount below is the value at s = 100 and scales linearly with s / 100 from
 
   1 luma denoise        wavelet shrinkage of luma by the local noise level (bench/kandidaten nr_*), chroma untouched
   2 deeper shadows      offset a(m) on the local mean m of the edge-aware guide, none in the highlights, black point
-  3 local contrast      gain k(m) on the detail around the guide, luma only (the guide of the local sliders)
+  3 local contrast      gain k(m) on the detail around the guide, luma only (the guide of the local sliders), mid
+                        frequencies: guide scale 5 % of the long edge
   4 fine sharpening     unsharp mask on luma, sigma 1 px at 4032 px, threshold against noise, halo limit
-  5 skin protection     hue of skin stays, skin darker and richer, part of the detail of 3 and 4 taken back on skin (gym_finish.frag)
-  6 split toning        cool shadows, warm highlights, offsets of Oklab (a, b), not on skin hue
+  5 skin                hue pulled a little towards a warm target (never above a hard limit), richer, part of the
+                        sharpening and a small part of the local contrast taken back on skin (gym_finish.frag)
+  6 split toning        cool shadows (not on skin), warm highlights, offsets of Oklab (a, b)
   7 vignette            light, cosine ramp
 
 Stages 2 and 3 are one pass (mod_apply.frag with a and k tables, the same pass as the local Shadows and
@@ -28,7 +30,6 @@ from lokal.gpu import Tex
 
 from .model import LUMA, FilterGpu, Rendered
 
-GUIDE_SIGMA = 0.03     # guide scale as a fraction of the long edge (r about 2 to 4 %)
 GUIDE_EDGE = 0.10      # edges above 0.1 (codes / 255 units) stay edges: epsilon = 0.1^2
 SHARPEN_SIGMA_4032 = 1.0  # px at a long edge of 4032, scaled with the output size
 NODE_MEANS = (8, 40, 72, 104, 136, 168, 200, 232)  # local means of the mod_apply tables, in codes
@@ -39,13 +40,18 @@ class GymParams:
     """Values at s = 100."""
     denoise: float = 0.5                  # threshold of the luma wavelet shrinkage (strength of the noise slider)
     shadow_offset: tuple = (-1, -4, -8, -8, -5, -2, -1, 0)    # a(m) in codes at the node means: darker, none at the top
-    local_gain: tuple = (0.085, 0.17, 0.17, 0.15, 0.10, 0.07, 0.035, 0.0)  # k(m) - 1: up to 17 % local contrast
+    local_gain: tuple = (0.13, 0.27, 0.34, 0.34, 0.30, 0.25, 0.12, 0.04)  # k(m) - 1: up to 34 % local contrast
     sharpen_amount: float = 1.0
     sharpen_threshold: float = 2.0        # codes: below this, detail is noise and stays
     sharpen_limit: float = 8.0            # codes: halo limit of the detail
-    skin_hue: float = 52.0                # degrees, Oklab hue of the skin line
-    skin_dark: float = 0.05
-    skin_keep: float = 0.3                # share of local contrast and sharpening taken back on skin
+    skin_hue: float = 32.0                # degrees, centre of the skin window (Oklab hue)
+    skin_warm: float = 8.0                # degrees, largest pull of the skin hue towards skin_target
+    skin_target: float = 40.0             # degrees, the hue the pull aims at
+    skin_hue_max: float = 46.0            # degrees, skin hue never rises above this (limit against orange)
+    skin_dark: float = 0.01
+    guide_sigma: float = 0.05            # guide scale as a fraction of the long edge (mid frequencies, muscle shapes)
+    skin_keep: float = 0.3                # share of the sharpening taken back on skin
+    local_share: float = 0.2              # share of that keep that applies to the local contrast (definition)
     flush_keep: float = 0.4               # further share on strongly coloured skin and very bright areas
     skin_chroma: float = 1.15
     chroma: float = 1.10
@@ -131,19 +137,21 @@ class GymJob(pl.Job):
                 a = np.zeros(8, np.float32)
             if 3 not in p.stages:
                 k = np.ones(8, np.float32)
-            ab, bscale = self.guide_of(cur, GUIDE_SIGMA, GUIDE_EDGE)
+            ab, bscale = self.guide_of(cur, p.guide_sigma, GUIDE_EDGE)
             nxt = keep(self._target())
             g.draw("mod_apply.frag", nxt, {"u_src": cur, "u_ab": ab}, u_bscale=bscale, u_A=a, u_K=k)
             g.free(ab)
             cur = nxt
+        mid = cur
         if 4 in p.stages and t > 0:
             sigma = max(0.4, SHARPEN_SIGMA_4032 * max(self.width, self.height) / 4032)
             cur = keep(self.sharpen(cur, p.sharpen_amount * t, sigma, p.sharpen_threshold, p.sharpen_limit))
         out = self._target()
         full = (self.width, self.height)
-        g.draw("filter:gym_finish.frag", out, {"u_src": cur, "u_base": base},
-               u_skinKeep=p.skin_keep, u_flushKeep=p.flush_keep,
-               u_skinHue=p.skin_hue, u_skinDark=p.skin_dark * t * (5 in p.stages),
+        g.draw("filter:gym_finish.frag", out, {"u_src": cur, "u_mid": mid, "u_base": base},
+               u_localShare=p.local_share, u_skinKeep=p.skin_keep, u_flushKeep=p.flush_keep,
+               u_skinHue=p.skin_hue, u_skinWarm=p.skin_warm * t * (5 in p.stages), u_warmTarget=p.skin_target,
+               u_hueMax=p.skin_hue_max, u_skinDark=p.skin_dark * t * (5 in p.stages),
                u_skinChroma=1.0 + (p.skin_chroma - 1.0) * t * (5 in p.stages),
                u_chroma=1.0 + (p.chroma - 1.0) * t * (5 in p.stages),
                u_shadowTint=tuple(float(v) * t * (6 in p.stages) for v in p.shadow_tint),

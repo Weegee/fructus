@@ -228,6 +228,45 @@ class GymFilter(unittest.TestCase):
         self.assertLess(abs(hue(after) - hue(before)), 1.5)
         self.assertLess(after[0], before[0])
 
+    @staticmethod
+    def hue(rgb):
+        lab = model.oklab(model.srgb_to_linear(np.asarray(rgb) / 255.0))
+        return float(np.degrees(np.arctan2(lab[2], lab[1])))
+
+    def test_pale_skin_is_pulled_warmer_by_at_most_the_set_amount(self):
+        pale = np.full((64, 64, 3), (210, 165, 172), np.uint8)    # pale, cool pink skin: hue well below the line
+        before = self.hue(pale[0, 0])
+        self.assertLess(before, 20)
+        warm = GymParams(stages=(5,)).skin_warm
+        out = self.render(pale, 100, GymParams(stages=(5,)))
+        shift = self.hue(out[32, 32]) - before
+        self.assertGreater(shift, 0.5 * warm)
+        self.assertLess(shift, warm + 1.0)
+        half = self.hue(self.render(pale, 50, GymParams(stages=(5,)))[32, 32]) - before
+        self.assertAlmostEqual(half, shift / 2, delta=1.0)           # linear in s
+
+    def test_warm_pull_stops_at_the_hue_limit(self):
+        pale = np.full((64, 64, 3), (210, 165, 172), np.uint8)
+        params = GymParams(stages=(5,), skin_warm=40.0, skin_hue_max=24.0)
+        out = self.render(pale, 100, params)
+        self.assertLess(self.hue(out[32, 32]), 24.0 + 1.0)
+        self.assertGreater(self.hue(out[32, 32]), self.hue(pale[0, 0]) + 5)
+
+    def test_warm_pull_leaves_hue_at_or_above_the_target_alone(self):
+        for rgb in ((205, 150, 120), (176, 96, 52)):                 # tanned skin, warm brown hair
+            img = np.full((64, 64, 3), rgb, np.uint8)
+            out = self.render(img, 100, GymParams(stages=(5,)))
+            self.assertLess(abs(self.hue(out[32, 32]) - self.hue(img[0, 0])), 1.5)
+
+    def test_cool_shadow_tint_stays_off_skin(self):
+        dark_skin = np.full((64, 64, 3), (84, 58, 52), np.uint8)
+        blue = np.full((64, 64, 3), (40, 50, 70), np.uint8)
+        tint = GymParams(stages=(6,), highlight_tint=(0.0, 0.0))
+        chroma = lambda a: float(np.hypot(*model.oklab(model.srgb_to_linear(a[32, 32] / 255.0))[1:]))  # noqa: E731
+        c0 = chroma(dark_skin)
+        self.assertAlmostEqual(chroma(self.render(dark_skin, 100, tint)), c0, delta=0.004)
+        self.assertGreater(abs(chroma(self.render(blue, 100, tint)) - chroma(blue)), 0.004)
+
     def test_shadows_get_deeper_and_highlights_stay(self):
         y, x = np.mgrid[0:64, 0:256]
         ramp = np.repeat(np.clip(x, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
@@ -240,15 +279,29 @@ class GymFilter(unittest.TestCase):
         out = self.render(img, 100, GymParams(stages=()))
         self.assertLessEqual(int(np.abs(out.astype(int) - img).max()), 1)
 
-    def test_skin_keep_takes_the_detail_back_on_skin(self):
+    @staticmethod
+    def texture(base, amplitude=10):
         yy, xx = np.mgrid[0:64, 0:64]
-        wave = (((xx // 2 + yy // 2) % 2) * 2 - 1) * 10          # a fine texture of +-10 codes on skin colour
-        skin = np.clip(np.array([200, 145, 115]) + wave[..., None], 0, 255).astype(np.uint8)
+        wave = (((xx // 2 + yy // 2) % 2) * 2 - 1) * amplitude   # a fine texture on a flat colour
+        return np.clip(np.array(base) + wave[..., None], 0, 255).astype(np.uint8)
+
+    def test_skin_keep_takes_the_detail_back_on_skin(self):
+        skin = self.texture((200, 145, 115))
         spread = lambda a: float(a[16:48, 16:48, 1].astype(float).std())  # noqa: E731
         free = self.render(skin, 100, GymParams(stages=(3, 4), skin_keep=0.0, flush_keep=0.0))
-        kept = self.render(skin, 100, GymParams(stages=(3, 4), skin_keep=1.0, flush_keep=0.0))
+        kept = self.render(skin, 100, GymParams(stages=(3, 4), skin_keep=1.0, flush_keep=0.0, local_share=1.0))
         self.assertLess(spread(kept), spread(free) - 0.5)
         self.assertAlmostEqual(spread(kept), spread(skin), delta=0.6)
+
+    def test_local_share_keeps_the_definition_on_skin(self):
+        skin = self.texture((200, 145, 115), 14)
+        spread = lambda a: float(a[16:48, 16:48, 1].astype(float).std())  # noqa: E731
+        full = self.render(skin, 100, GymParams(stages=(3,), skin_keep=1.0, flush_keep=0.0, local_share=1.0))
+        some = self.render(skin, 100, GymParams(stages=(3,), skin_keep=1.0, flush_keep=0.0, local_share=0.2))
+        free = self.render(skin, 100, GymParams(stages=(3,), skin_keep=0.0, flush_keep=0.0))
+        self.assertAlmostEqual(spread(full), spread(skin), delta=0.6)   # share 1 takes all of it back
+        self.assertGreater(spread(some), spread(full) + 0.3)            # a small share leaves most of it
+        self.assertLessEqual(spread(some), spread(free) + 0.3)
 
     def test_skin_keep_leaves_other_colours_alone(self):
         yy, xx = np.mgrid[0:64, 0:64]

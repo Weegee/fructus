@@ -114,6 +114,41 @@ Changes and why:
 | split tint about two thirds | smaller hue shift on skin, -0.78 to -0.10 degrees |
 | new: 30 % of the detail of local contrast and sharpening taken back on skin, 40 % more on strongly coloured skin and in very bright areas | faces and flushed skin stay natural without a mask; one extra texture read in the last pass, no cost visible in the timing |
 
+## Gym: second tuning (2026-12-01)
+
+Goal: skin a little warmer and healthier, the body more defined, never unreal. Only an own photo of the user was
+used (the stock photos are no longer the basis); its sheets, renders and numbers stay outside the repository.
+
+What the research gave (own words; V = verified in the source read, A = assumed, U = unverified):
+
+| Finding | Effect on the filter | Source |
+| --- | --- | --- |
+| People raise skin colour a little when asked to make a face look healthier: about +1.2 in L*, +1.6 to +2.4 in a*, +1.3 to +5.3 in b* (V) | the warm pull is sized to give +1 in a* and +2 in b* at Gym 100; lightness is not lowered much (skin darkening 5 % to 1 %) | https://pmc.ncbi.nlm.nih.gov/articles/PMC2780675, https://pmc.ncbi.nlm.nih.gov/articles/PMC2659803, https://pmc.ncbi.nlm.nih.gov/articles/PMC6594203 |
+| A colour change of a face is noticed from about 1.5 in dE*ab, lightness is the most sensitive axis (V, simulated faces) | the shift stays small; Gym 50 is near the threshold | https://www.jstage.jst.go.jp/article/jpr/62/4/62_503/_article |
+| Skin hue sits on one line for all skin tones, moves should be small; the line is at about 32 degrees in Oklab (A: converted by hand, no source states it) | window centred at 32 degrees, pull towards 40, hard limit 46 | https://bottosson.github.io/posts/oklab/ |
+| Retouchers get definition by burning shadows that exist and by restrained mid-frequency contrast (unsharp mask at 5 to 20 % amount and 30 to 100 px radius, clarity up to about +15, skin at 0 to -10) (V) | local contrast on luma only, guide scale 5 % of the long edge, taken back on skin only to a small degree | https://fstoppers.com/lightroom/enhance-muscle-definition-burning-directly-lightroom-43412, https://fstoppers.com/post-production/5-reasons-your-photos-look-fake-and-how-fix-them-720150, https://cdn.cambridgeincolour.com/tutorials/local-contrast-enhancement.htm |
+| Tells of over-processing: halos at strong edges, crunchy beard and hair, plastic skin, orange skin (saturation +40), crushed blacks (V) | halo limit and noise threshold on the sharpening, texture kept on skin, hue limit, shadow offsets capped | https://fstoppers.com/lightroom/10-lightroom-mistakes-are-ruining-your-photos-900338 |
+| Halos come from a smoothed base layer that is wrong at an edge; the guided filter keeps edges and stays stable even at five times detail (V) | edge-aware guide (guided filter) kept; no large-radius Gaussian | https://people.csail.mit.edu/fredo/comp-photo-book/05-edges-matter-07-guided-image-filtering.html, https://ar5iv.labs.arxiv.org/html/1505.00996 |
+
+No study was found that tests contrast, tan or sharpness on male body photos, and no source gives warm-grade or
+vignette values for physique photos (gaps; the numbers above are tuned by eye). The sources conflict on tans: one
+study prefers yellowish (carotenoid) colouring over a melanin tan, tutorials either raise or lower the hue of
+orange. The filter therefore moves skin towards red-yellow along its own hue and does not darken it.
+
+What the first version got wrong on the own photo (numbers in [filters.md](filters.md)): the skin was at a hue of
+13 degrees and outside the window at 52 +- 28, so the protection never worked there; the cool shadow tint turned
+skin grey; the guide at 3 % scale and gains up to 17 % left the arms flat. Changes: window centre 52 to 32 and
+widths 12/28 to 22/46, hue pull of 8 degrees towards 40 with a limit of 46, no cool tint on skin, guide 3 % to 5 %,
+local contrast gains about doubled in the upper mids (0.17/0.15/0.10/0.07/0.035/0 to 0.34/0.34/0.30/0.25/0.12/0.04),
+the share of the skin keep that applies to local contrast is 0.2 (one extra read, the definition on skin stays), skin
+darkening 5 % to 1 %, chroma window starts at 0.008 instead of 0.015.
+
+Measures (script not in the repository), skin = Oklab hue -12 to 30 degrees, chroma 0.015 to 0.10, lightness 0.40 to
+0.92 of the input, eroded by 3 px: hue shift and chroma ratio in Oklab, da*, db*, dL* in CIELAB (D65), local contrast
+= standard deviation of luma minus its Gaussian blur at sigma 3 % of the long edge, output over input, halo = the
+99th percentile of the overshoot of Oklab L x 255 beyond the 7 x 7 range of the same picture without stages 3 and 4 on
+edges, clipped and crushed share as in the table above. Old and new are both rendered raw at 1600 px.
+
 ## Sheets and photos
 
 `python3 bench/filter_ab.py sheet`: per photo `looks-NAME.jpg` with the original, the 13 looks at strength 100 and
