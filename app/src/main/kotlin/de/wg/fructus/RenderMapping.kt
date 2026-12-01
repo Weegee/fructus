@@ -4,6 +4,8 @@ package de.wg.fructus
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
+import de.wg.fructus.core.render.FilterKeys
+import de.wg.fructus.core.render.FilterParams
 import de.wg.fructus.core.render.Geometry
 import de.wg.fructus.core.render.LocalSliders
 import de.wg.fructus.core.render.PixelRect
@@ -22,6 +24,9 @@ import de.wg.fructus.core.render.SpatialSliders
  * (carried in [PointSliders.shadows]), Brilliance, Clarity (the Definition of the chain; the key of the tool is
  * stable, so it keeps its name) and Noise pass their values on as [LocalSliders]; their guides come from the
  * whole source at a fixed analysis size, so the preview and a tiled export look the same.
+ *
+ * The filter passes its key and strength on; a key this build does not know (from a draft of a newer build)
+ * maps to no filter, so the image renders without it.
  *
  * [source] is the decoded source before the turns. The geometry is the edit's turns, mirror,
  * angle and crop in whole pixels of that source ([de.wg.fructus.core.edit.Crop.pixels], T-RES-1).
@@ -50,6 +55,7 @@ fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): R
         definition = this[Adjustment.CLARITY],
         noise = this[Adjustment.NOISE],
     ),
+    filter = filter?.takeIf { it in FilterKeys.ALL }?.let { FilterParams(it, filterStrength) } ?: FilterParams(),
     geometry = if (!angleAndCrop) Geometry(crop.quarterTurns, crop.mirror) else {
         val upright = crop.upright(source)
         val p = crop.pixels(upright)

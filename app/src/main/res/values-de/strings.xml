@@ -123,4 +123,16 @@
     <string name="error_read">Bild lässt sich nicht öffnen: Die Quell-App erlaubt das Lesen nicht mehr. Öffne es dort noch einmal.</string>
     <string name="error_space">Bild lässt sich nicht kopieren: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
     <string name="error_replaced_elsewhere">In Fructus wurde ein anderes Bild geöffnet, diese Bearbeitung ist geschlossen.</string>
+
+    <!-- Die Filternamen (filter_name_*) bleiben englisch und stehen nur in values/strings.xml. -->
+    <string name="filter_none">Ohne</string>
+    <string name="filter_title">Filter</string>
+    <string name="filter_strength">Stärke</string>
+    <string name="filter_strength_value">%1$d %%</string>
+    <string name="filter_strength_description">Filterstärke, %1$d Prozent</string>
+    <string name="filter_tile_selected">Filter %1$s, ausgewählt</string>
+    <string name="filter_tile_not_selected">Filter %1$s, nicht ausgewählt</string>
+    <string name="filter_none_selected">Kein Filter, ausgewählt</string>
+    <string name="filter_none_not_selected">Kein Filter, nicht ausgewählt</string>
+    <string name="filter_reset">Filter zurücksetzen</string>
 </resources>

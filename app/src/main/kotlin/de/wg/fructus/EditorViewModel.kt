@@ -46,6 +46,8 @@ import de.wg.fructus.io.Targets
 import de.wg.fructus.ui.Area
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
+import de.wg.fructus.ui.FilterThumbnails
+import de.wg.fructus.ui.PreviewRenderer
 import de.wg.fructus.ui.ExportSheetState
 import de.wg.fructus.ui.ReplaceState
 import java.io.File
@@ -58,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -81,6 +84,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private var draft: Draft? = null
 
     val controller = EditorController(onCommit = ::persist)
+
+    /** The tiles of the filter strip; they render on the preview thread, so the renderer is never shared. */
+    private val thumbnails = FilterThumbnails(
+        PreviewRenderer { source, params, longEdge -> glRenderer().renderPreview(source, params, longEdge) },
+        gl, viewModelScope,
+    )
+
+    /** Tiles in strip order, null is the unfiltered one; they follow the current adjustments and crop. */
+    val filterThumbnails: StateFlow<Map<String?, Bitmap>> get() = thumbnails.thumbnails
 
     var screen by mutableStateOf(Screen.START)
         private set
@@ -147,6 +159,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 .distinctUntilChanged()
                 .conflate()
                 .collect { next -> if (next != null) preview = render(next.first, next.second) }
+        }
+        viewModelScope.launch {
+            // The tiles render only while the filter area is open; leaving it keeps them for the same image.
+            snapshotFlow { Triple(controller.area == Area.FILTER, original, controller.live) }
+                .collect { (open, image, state) ->
+                    val source = originalBitmap
+                    if (image == null || source == null) thumbnails.clear()
+                    else if (open) thumbnails.request(draft?.session ?: "", source, state)
+                }
         }
     }
 
@@ -306,11 +327,14 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
+    /** The renderer, made on first use; call it on the preview thread only. */
+    private fun glRenderer(): GlesRenderer =
+        renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
+
     private suspend fun render(source: Bitmap, params: de.wg.fructus.core.render.RenderParams): ImageBitmap =
         withContext(gl) {
             try {
-                val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
-                r.renderPreview(source, params).asImageBitmap()
+                glRenderer().renderPreview(source, params).asImageBitmap()
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
                 source.asImageBitmap()
