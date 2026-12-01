@@ -51,7 +51,13 @@ fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
-tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)
+# The build-tools listed in sdk-packages.txt, so a CI image with newer ones gives the same tools as here.
+pinned=$(sed -n 's/^build-tools;//p' "$(dirname "$0")/sdk-packages.txt" | head -n 1)
+if [ -n "$pinned" ] && [ -d "$sdk/build-tools/$pinned" ]; then
+  tools=$sdk/build-tools/$pinned
+else
+  tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
+fi
 [ -f "$apk" ] || { printf '%s: error: %s not found\nBuild it first: make release\n' "$prog" "$apk" >&2; exit 1; }
 [ -n "$tools" ] || { printf '%s: error: no build-tools in %s\nRun: tools/setup-android-sdk.sh\n' "$prog" "$sdk" >&2; exit 1; }
 
@@ -89,13 +95,18 @@ if certs=$("$tools/apksigner" verify --print-certs "$apk" 2>/dev/null); then
     if [ -n "$expected" ]; then bad "signed with the debug key, not the release certificate: build with FRUCTUS_KEYSTORE set"
     elif $debug_key; then ok "signed with the debug key (accepted by --debug-key)"; else bad "signed with the debug key: build with FRUCTUS_KEYSTORE set"; fi
   else
-    fingerprint=$(printf '%s\n' "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+    fingerprint=$(printf '%s\n' "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
     if [ -z "$expected" ]; then
       ok "signed; certificate SHA-256 $fingerprint"
     elif [ "$fingerprint" = "$expected" ]; then
       ok "signed with the release certificate, SHA-256 $fingerprint"
     else
-      bad "certificate SHA-256 is ${fingerprint:-unknown}, expected $expected from ${cert_file##*/}: wrong keystore"
+      if [ -z "$fingerprint" ]; then
+        bad "apksigner printed no certificate SHA-256 (${tools##*/}); its signer lines follow"
+        printf '%s\n' "$certs" | grep -i 'signer' | sed 's/^/      /'
+      else
+        bad "certificate SHA-256 is $fingerprint, expected $expected from ${cert_file##*/}: wrong keystore"
+      fi
     fi
   fi
 else

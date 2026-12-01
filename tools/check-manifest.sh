@@ -10,7 +10,13 @@ case ${1:-} in -h | --help) usage; exit 0 ;; esac
 [ $# -eq 1 ] || { usage >&2; exit 2; }
 apk=$1
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
-tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
+# The build-tools listed in sdk-packages.txt, so a CI image with newer ones gives the same tools as here.
+pinned=$(sed -n 's/^build-tools;//p' "$(dirname "$0")/sdk-packages.txt" | head -n 1)
+if [ -n "$pinned" ] && [ -d "$sdk/build-tools/$pinned" ]; then
+  tools=$sdk/build-tools/$pinned
+else
+  tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
+fi
 aapt2=$tools/aapt2
 [ -f "$apk" ] || { printf '%s: error: %s not found\nBuild it first: make build\n' "$prog" "$apk" >&2; exit 1; }
 [ -x "$aapt2" ] || { printf '%s: error: aapt2 not found at %s\nRun: tools/setup-android-sdk.sh\n' "$prog" "$aapt2" >&2; exit 1; }
