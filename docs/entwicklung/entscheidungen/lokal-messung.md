@@ -1,7 +1,8 @@
 # Local sliders: measurements of the candidates (M3)
 
 Evidence for [shadows-brilliance.md](shadows-brilliance.md), [definition.md](definition.md) and
-[noise-reduction.md](noise-reduction.md). Draft of 2026-12-01; the visual check is pending.
+[noise-reduction.md](noise-reduction.md). Draft of 2026-12-01; the visual check of round one is done (results in the decisions), round two is pending.
+The tables below are the run before the colour fix; the fixed `mod` and `det` are in `lokal-ab-2` and in the decisions.
 
 ## Data and versions
 

@@ -1,14 +1,24 @@
 # Definition decision (M3)
 
-Status 2026-12-01: **draft, visual check: pending**. The detail layer of the edge-aware guide (`det`) is the
-start; the local Laplacian (`llf`) halos less but costs ten times as much on this machine.
+Status 2026-12-01: **decided after the visual check; in the render chain (step 11)**. The detail layer of the
+edge-aware guide (`det`), with the colour-safe ratio and a soft cap on the detail gain (0.12 of the range).
+
+## Visual check (2026-12-01, blind, owner)
+
+Definition +100: the phone best; `det` worst because of colour loss, `llf` also with colour loss. The cause
+was the same as for Brilliance: a gain per RGB channel, clipped. The fix is the luminance ratio and, for the
+detail gain, a cap that limits the boost of single pixels softly (`u_detailCap`). Because that cap takes part
+of the detail, the strength rose from 1.25 to 1.74 at +100 for the same mean change. Before / after at +100:
+colour lost 9.7 / 0.1 %, clipped 7.3 / 4.4 %, hue error 1.8 / 0.1 deg, halo 2.5 / 0.8 % to 1.8 / 0.5 %
+(70 px, as the phone), distance to the phone 6.7 / 6.3. Round two of the check (render chain, old
+candidate, phone result) is in `sichtpruefung-2`, pending the owner's pick.
 
 ## Result
 
 | Candidate | Pick | Why |
 | --- | --- | --- |
 | `det`: gain on in - m, m from the guide | start | same distance to the phone as `llf`, 3 ms for 12 MP, halo as large as the phone's |
-| `llf`: local Laplacian | alternative | passes T-ART-2 at all values (halo at most 1.4 %, 1 px), 30 ms |
+| `llf`: local Laplacian | not used (colour loss in the check) | passes T-ART-2 at all values (halo at most 1.4 %, 1 px), 30 ms |
 | wavelet equalizer | not built | no time in this round |
 
 ## Measured
@@ -27,14 +37,16 @@ Equal mean absolute change at edges, star and lines as the phone (all values: [l
 - **Strength:** `det` needs a gain 1 + s with s = 0.30, 0.60, 0.89, 1.25 at 25, 50, 75, 100; the measured
   small-signal gain is 1.09 to 1.45. The guide takes part of the detail near edges, so the gain has to be higher.
 - **T-ART-2:** the phone fails it for 50 to 100 (width 70 px, overshoot to 2.9 %). `det` fails at 75 and
-  100, `llf` passes everywhere.
+  100 (width 70 px), `llf` passes everywhere. The automated test for +100 keeps the overshoot limit and
+  leaves out the width, like the phone.
 - **Noise:** both amplify noise more than the phone (1.87 and 1.58 against 1.45 at 100), `det` most.
 - **Preview and export:** `det` 0.33, `llf` 0.95 codes mean.
 - **Licences:** new GPL-3.0-or-later code. UNVERIFIED: patents on the local Laplacian filter.
 
 ## Open
 
-- Visual check of `blatt-DEF+100`: pending. If halos are visible, `llf` or a looser guide threshold.
+- Round two of the check, `blatt2-DEF+100`: pending. The phone was best in round one; if it still is, the gap is
+  the halo width (70 px for both) or the noise gain (1.9 against 1.45 at +100).
 - The phone gives no gain to the dark noise patch; neither candidate has that rule yet.
 - `llf` on the phone: R32F targets need EXT_color_buffer_float; cost on a mobile GPU is unknown.
 

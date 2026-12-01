@@ -180,3 +180,73 @@ def write_sheets(data: Path, run: Path, out: Path, key_dir: Path, values: list[t
     (key_dir / "schluessel.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")
     print(f"Wrote {len(key)} sheets and {key_dir / 'schluessel.txt'}")
     return 0
+
+
+# Second round: the colour fix of the local sliders is confirmed on the sliders that lost colour.
+OLD_CANDIDATE = {"BRL": "mod", "DEF": "det"}
+SLIDER_KEYS = {"SHA": "shadows", "BRL": "brilliance", "DEF": "definition", "NRD": "noise"}
+
+
+def confirm_header(slider: str, value: int) -> tuple[str, str]:
+    """Header of a confirmation sheet: the full setting, then what to judge (three results, shuffled)."""
+    first, _ = header_lines(slider, value, 2)
+    second = ("Bestätigungsrunde. Welches Ergebnis sieht am besten aus, vor allem bei Farben? Links das Original "
+              "(unkomprimiert), A bis C: drei Ergebnisse, gemischt.")
+    return first, second
+
+
+def write_confirmation_sheets(data: Path, old_run: Path, out: Path, key_dir: Path, values: list[tuple[str, int]],
+                              seed: int | None) -> int:
+    """Per value one sheet with the result of the render chain, the phone result and the old candidate.
+
+    The chain runs on the 12 MP test image like the app (the fructus_render bench renderer, dither on); all
+    three results then take the JPEG path of the phone, so the sheet gives no hint which is which. A new
+    seed shuffles the labels; the key goes to `key_dir`, never to `out`.
+    """
+    import fructus_render as fr
+
+    if key_dir.resolve() == out.resolve():
+        print("lokal_ab.py: error: --key-dir must not be the folder of the sheets", file=sys.stderr)
+        return 1
+    results_path = old_run / "results.json"
+    measured = data / "auswertung" / "messwerte" / "messwerte.json"
+    for path in (results_path, measured, data / "manifest.json"):
+        if not path.is_file():
+            print(f"lokal_ab.py: error: {path} not found", file=sys.stderr)
+            return 1
+    doc = json.loads(results_path.read_text(encoding="utf-8"))
+    files = json.loads(measured.read_text(encoding="utf-8"))["images"]
+    layout = json.loads((data / "manifest.json").read_text(encoding="utf-8"))["layouts"]["master"]
+    seed = random.SystemRandom().randrange(1, 10**6) if seed is None else seed
+    out.mkdir(parents=True, exist_ok=True)
+    key_dir.mkdir(parents=True, exist_ok=True)
+    renderer = fr.Renderer()
+    key: dict[str, dict] = {}
+    for n, (slider, value) in enumerate(values):
+        rec_id = next((i for i, e in doc["records"].items() if e["slider"] == slider and e["value"] == value), None)
+        if rec_id is None or slider not in OLD_CANDIDATE:
+            print(f"lokal_ab.py: error: no old result for {slider} {value:+d} in {results_path}", file=sys.stderr)
+            return 1
+        src = np.asarray(Image.open(data / "images" / f"{rec_id}_{slider}{value:+d}.jpg").convert("RGB"))
+        rgba = np.dstack([src, np.full(src.shape[:2], 255, np.uint8)])
+        _, chain = renderer.render(rgba, fr.Params(sliders={SLIDER_KEYS[slider]: value}))
+        phone_file = files[rec_id]["file"]
+        with Image.open(phone_file) as export:
+            qtables, icc = export.quantization, export.info.get("icc_profile")
+        old = np.asarray(Image.open(old_run / "render" / f"{rec_id}_{OLD_CANDIDATE[slider]}.png").convert("RGB"))
+        pictures = {"chain": phone_path(np.ascontiguousarray(chain[..., :3]), qtables, icc),
+                    "old": phone_path(old, qtables, icc), "phone": mt.phone_to_srgb(phone_file)}
+        labels = shuffled_labels(list(pictures), seed + n)
+        columns = [(FIRST_COLUMN, src)] + [(label, pictures[name]) for label, name in labels.items()]
+        name = f"blatt2-{slider}{value:+d}.png"
+        build_sheet(columns, layout, confirm_header(slider, value)).save(out / name)
+        key[name] = {"seed": seed + n, "labels": labels}
+        print(f"Wrote {out / name}", file=sys.stderr)
+    names = {"chain": "render chain with the colour fix", "old": "old candidate", "phone": "phone result"}
+    lines = ["Key of the blind sheets, second round. Do not look before you have chosen.", ""]
+    for name, k in key.items():
+        lines.append(name + ": " + ", ".join(f"{label} = {names[c]}" for label, c in k["labels"].items()))
+    (key_dir / "schluessel.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (key_dir / "schluessel.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")
+    print(f"Wrote {len(key)} sheets and {key_dir / 'schluessel.txt'}")
+    return 0

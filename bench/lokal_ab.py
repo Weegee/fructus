@@ -22,6 +22,7 @@ Commands:
   run     calibrate and measure all candidates; writes results.json and the renders
   tables  print the result tables of a run, as text or Markdown
   sheet   write the blind contact sheets, the label key separately
+  confirm write the second-round sheets: render chain, old candidate and phone result
 
 Examples:
   Measure all four sliders:
@@ -31,6 +32,10 @@ Examples:
   Write the sheets for the visual check:
     python3 bench/{PROG} sheet --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab \\
         --out ~/Bilder/fructus-messreihe/sichtpruefung --key-dir ~/Bilder/fructus-messreihe/schluessel
+
+  Confirm the colour fix of the chain (the key goes to another folder):
+    python3 bench/{PROG} confirm --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab \\
+        --out ~/Bilder/fructus-messreihe/sichtpruefung-2 --key-dir ~/Temp/schluessel-2
 
 Options:
   -h, --help   show this help; `COMMAND --help` shows the options of a command
@@ -52,6 +57,14 @@ def parser() -> argparse.ArgumentParser:
     tables = sub.add_parser("tables", add_help=True, help="print the tables of a run")
     tables.add_argument("results", type=Path, help="results.json of a run")
     tables.add_argument("--markdown", action="store_true", help="Markdown instead of aligned text")
+    confirm = sub.add_parser("confirm", add_help=True, help="write the second-round sheets of the render chain")
+    confirm.add_argument("--data", required=True, type=Path, help="folder with manifest.json and images/ of the series")
+    confirm.add_argument("--run", required=True, type=Path, help="folder of the first run (results.json, render/): the old candidates")
+    confirm.add_argument("--out", required=True, type=Path, help="folder for the sheets (created)")
+    confirm.add_argument("--key-dir", required=True, type=Path,
+                         help="folder for the label key (created); must not be the folder of the sheets")
+    confirm.add_argument("--seed", type=int, default=None, help="seed of the label shuffle (default: random)")
+    confirm.add_argument("--values", default="BRL:-100,DEF:100", help="comma list of SLIDER:VALUE, one sheet each")
     sheet = sub.add_parser("sheet", add_help=True, help="write the blind contact sheets")
     sheet.add_argument("--data", required=True, type=Path, help="folder with manifest.json and images/ of the series")
     sheet.add_argument("--run", required=True, type=Path, help="folder of a run (results.json, render/)")
@@ -110,6 +123,16 @@ def cmd_sheet(args: argparse.Namespace) -> int:
                               args.key_dir.expanduser(), values, args.seed)
 
 
+def cmd_confirm(args: argparse.Namespace) -> int:
+    from lokal import sheet
+    try:
+        values = [(v.split(":")[0], int(v.split(":")[1])) for v in args.values.split(",") if v]
+    except (IndexError, ValueError):
+        return error("--values takes SLIDER:VALUE pairs, for example BRL:-100", 2)
+    return sheet.write_confirmation_sheets(args.data.expanduser(), args.run.expanduser(), args.out.expanduser(),
+                                           args.key_dir.expanduser(), values, args.seed)
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(HELP, end="")
@@ -119,9 +142,9 @@ def main(argv: list[str]) -> int:
     except SystemExit as e:
         return 0 if e.code in (0, None) else 2
     if args.command is None:
-        return error("a command is required: run, tables or sheet", 2)
+        return error("a command is required: run, tables, sheet or confirm", 2)
     try:
-        return {"run": cmd_run, "tables": cmd_tables, "sheet": cmd_sheet}[args.command](args)
+        return {"run": cmd_run, "tables": cmd_tables, "sheet": cmd_sheet, "confirm": cmd_confirm}[args.command](args)
     except KeyboardInterrupt:
         return error("interrupted")
     except Exception as e:  # a GPU or file problem: one line, no trace

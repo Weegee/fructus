@@ -1,7 +1,16 @@
 # Noise Reduction decision (M3)
 
-Status 2026-12-01: **draft, visual check: pending**. A trous wavelet shrinkage with a local noise level
-(`wav`). Non-local means with a small window (`nlm`) does not reach the phone's strength without losing detail.
+Status 2026-12-01: **decided after the visual check; in the render chain (step 2)**. A trous wavelet shrinkage
+with a local noise level (`wav`). Non-local means with a small window (`nlm`) does not reach the phone's
+strength without losing detail.
+
+## Visual check (2026-12-01, blind, owner)
+
+Noise +100: the phone best, `nlm` worst, `wav` in between. The chain port works on RGBA16F targets with
+rounding in every pass and fits colours that leave the range back towards grey at constant luminance
+instead of a per-channel clamp. On the real test image the chain differs from the candidate by 0.005 codes
+on average (0.007 % of the pixels by more than 2 codes). The wavelet needs 64 px around a tile, so a tile
+reads that much more of the source (`preMargin`).
 
 ## Result
 

@@ -116,6 +116,18 @@ class PureTest(unittest.TestCase):
         self.assertIn("Brillanz −100", sheet.header_lines("BRL", -100, 3)[0])
         self.assertIn("Störungen reduzieren +100", sheet.header_lines("NRD", 100, 2)[0])
 
+    def test_confirmation_header_names_the_setting_and_three_results(self):
+        first, second = sheet.confirm_header("BRL", -100)
+        self.assertIn("Brillanz −100 (Brilliance, Regler ganz nach links)", first)
+        self.assertIn("A bis C: drei Ergebnisse", second)
+
+    def test_colour_lost_counts_colours_that_turned_grey(self):
+        src = np.zeros((300, 4, 3), np.uint8)
+        src[:] = (200, 60, 40)
+        out = src.copy()
+        out[:, :2] = (150, 150, 150)
+        self.assertAlmostEqual(mt.colour_lost(out, src), 0.5, places=2)
+
     def test_edge_halo_measures_height_and_width(self):
         pos = np.arange(-100, 100) + 0.5
         esf = np.where(pos < 0, 0.2, 0.8)

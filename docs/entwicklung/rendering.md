@@ -9,20 +9,32 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
 - `shader/chain.json` lists the passes in order. Each pass reads the previous result with
   `texelFetch` and writes an RGBA16F target; only the last pass writes 8 bits. A pass may also name
   earlier results as further inputs (`inputs`), and `when` runs it only while its stage (`sharpness`,
-  `vignette`) is set: a slider at 0 skips the passes, costs no time and leaves the image exact.
+  `vignette`, `noise`, `local`, `definition`) is set: a slider at 0 skips the passes, costs no time and
+  leaves the image exact.
   Every pass that writes RGBA16F rounds to the nearest half float itself (`roundToHalf`).
 - The passes so far, numbered as in the processing order:
 
   | Step | Pass | What it does |
   | --- | --- | --- |
   | 1 | `linearize` | undoes the sRGB curve (sRGB and Display P3) |
+  | 2 | `noise_*` | Noise Reduction: five-level a trous wavelet in Y'CbCr of the sRGB-encoded colours, soft threshold from the local noise level, stronger on chroma |
   | 4 | `exposure` | Black Point and Exposure in linear light, then a clip per channel to the Display P3 range |
+  | 6 | `local` | Shadows above 0 and Brilliance: out = m + a(m) + k(m) (in − m) on the luminance, m from the guide |
   | 8 | `tone` | Highlights, Shadows −, Brightness, Contrast, Warmth, Tint, Saturation, Vibrance, then the same clip |
+  | 11 | `definition` | Definition: the same shader, a = 0 and one gain on the detail, limited by a soft cap |
   | 12 | `geometry` | quarter turns, mirror, crop; exact, no resampling |
   | 13 | `sharpen_encode`, `sharpen_blur_x`, `sharpen_blur_y`, `sharpen` | Sharpness: unsharp mask on the luma of the sRGB-encoded colours, Gaussian radius 1.72 px at 4032 px on the long edge of the output, the detail cut to ±21 codes |
   | 14 | `vignette` | Vignette: a gain on linear light by the distance from the centre of the output, a circle with a cosine ramp |
   | 15 | `output` | fits colours into range at constant luminance, applies the sRGB curve, dithers by one 8-bit step |
 
+- The local passes (steps 2, 6, 11) change the luminance by a ratio, not per channel: a gain that would push
+  a channel past 1 is limited so that chromaticity and hue stay, and saturated colours no longer run to
+  white or grey; the low end has a soft floor. Noise Reduction works on the signal before the exposure.
+- The guide m (edge-aware mean, guided filter) is computed once per render from an analysis image: the
+  source averaged to 512 px on the long edge, summed from chunks of 1024 px so the result does not depend on
+  tiles or on the size of the preview. The passes under `analysis` in `chain.json` turn it into `guide_local`
+  and `guide_definition` (RGBA16F, linear filtering); the passes of step 6 and 11 read the guide bilinearly.
+  The analysis image and the guide passes need `EXT_color_buffer_float`.
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
   the source, or the crop size.
@@ -30,25 +42,29 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   3 sigma, rounded up, plus 1 px on each side, cut at the image edge (`withMargin` in `Tiling.kt`,
   `_render_tile` in `bench/fructus_render.py`); the geometry reads the source for that larger area and
   the result is cut back to the tile. Vignette takes the size of the whole output and the position of
-  the tile, so it needs no margin. Both read the size of the output after the crop: the radius of the
+  the tile, so it needs no margin. Noise Reduction runs before the geometry and reads 64 px around the
+  pixels the geometry samples, so with the noise stage set the source area grows by that much on every
+  side (`preMargin`). Both read the size of the output after the crop: the radius of the
   blur scales with its long edge and the vignette centres on it, so the preview at 2048 px looks
   like the export.
 - The preview draws the source scaled to 2048 px on the long edge in one pass.
 - `shader/sliders.json` holds the scales and curve tables measured on the iPhone. `SliderMapping.kt`
   (app) and `bench/slidermap.py` (Linux) turn slider values into the uniforms of the two passes;
   `bench/referenz/mapping-check.json` ties them together. A stage that is not set costs nothing, so an
-  unedited image stays exact. Step 6 is free for the local sliders (Shadows +, Brilliance) and the
-  slot for Noise Reduction stays free.
+  unedited image stays exact. The tables of the local sliders are in its `local` section.
   Which model each slider uses and how well it fits: [entscheidungen/point-tone.md](entscheidungen/point-tone.md),
-  [entscheidungen/point-colour.md](entscheidungen/point-colour.md), [entscheidungen/sharpness.md](entscheidungen/sharpness.md)
-  and [entscheidungen/vignette.md](entscheidungen/vignette.md).
+  [entscheidungen/point-colour.md](entscheidungen/point-colour.md), [entscheidungen/sharpness.md](entscheidungen/sharpness.md),
+  [entscheidungen/vignette.md](entscheidungen/vignette.md), [entscheidungen/shadows-brilliance.md](entscheidungen/shadows-brilliance.md),
+  [entscheidungen/definition.md](entscheidungen/definition.md) and [entscheidungen/noise-reduction.md](entscheidungen/noise-reduction.md).
 
 ## Check the shaders on Linux
 
 `make test` renders the test images in `bench/referenz/` and compares them with the stored
 results: at most one 8-bit step, and at most two 16-bit float steps before the output pass.
 A case in `cases.json` may name its own images, a tile size and a tolerance. Sharpness reads its
-radius from the long edge of the output, so its cases run on the 2048 x 48 image `detail`. To see the table:
+radius from the long edge of the output, so its cases run on the 2048 x 48 image `detail`, as do the cases of
+the local sliders with a tile size or a turned, straightened crop; `bench/tests/test_art.py` runs the sliders at
+±100 on the synthetic master image and checks banding, halo, hue and colour loss. To see the table:
 
 ```sh
 python3 bench/referenz.py check
@@ -91,8 +107,12 @@ and measures halo, banding, noise, hue, clipping, detail and GPU time. It needs 
 
 ```sh
 python3 bench/lokal_ab.py run --data ~/Bilder/fructus-messreihe --out ~/Bilder/fructus-messreihe/lokal-ab
+python3 bench/lokal_ab.py confirm --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab --out ~/Bilder/fructus-messreihe/sichtpruefung-2 --key-dir ~/Temp/schluessel-2
 python3 bench/lokal_ab.py sheet --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab --out ~/Bilder/fructus-messreihe/sichtpruefung
 ```
 
-Results and the draft decisions: [entscheidungen/](entscheidungen/). The unit tests in `bench/tests/test_lokal.py`
+`confirm` writes the blind sheets of a second round (render chain, old candidate and phone result); the label
+key goes to the folder of `--key-dir`, never next to the sheets.
+
+Results and the decisions: [entscheidungen/](entscheidungen/). The unit tests in `bench/tests/test_lokal.py`
 use synthetic images only and run with `make test`.

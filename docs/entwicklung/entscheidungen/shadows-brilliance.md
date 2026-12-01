@@ -1,16 +1,42 @@
 # Shadows + and Brilliance decision (M3)
 
-Status 2026-12-01: **draft, visual check: pending**. Shadows +: tone equalizer (`te`), with the measured
-model (`mod`) as the alternative. Brilliance: the measured model on the edge-aware guide (`mod`). The local
-Laplacian (`llf`) stays out for Shadows. No candidate passes T-ART-1 and T-ART-2 at every value yet.
+Status 2026-12-01: **decided after the visual check; in the render chain (step 6)**. Shadows + and Brilliance
+both use the measured model on the edge-aware guide (`mod`), with a colour-safe luminance ratio. The local
+Laplacian (`llf`) and the tone equalizer (`te`) stay out.
+
+## Visual check (2026-12-01, blind, owner)
+
+- Shadows +100: `mod` best, the phone worst (colours distorted).
+- Brilliance +100: `mod` best; `llf` too bright on yellow; the phone worst (artefacts).
+- Brilliance -100: `llf` best; `mod` and `te` lost the colour of some colours completely (12 to 22 % of the
+  pixels newly clipped).
+- Cause in `mod`: the gain was applied per RGB channel and clipped, so saturated colours ran to white or grey.
+- Fix: the gain is a ratio of the luminance, limited so that no channel passes 1; chromaticity and hue stay
+  and only the luminance is limited. A soft floor (0.02 of the range) keeps dark colours off exact black.
+  Round two of the blind check on Brilliance -100 and Definition +100 (render chain, old candidate, phone
+  result, new labels): `sichtpruefung-2`, pending the owner's pick.
+
+## After the fix
+
+| Test image value | Colour lost % | Clipped % | Hue error max | Halo over/under, width | Codes / step | Distance to phone |
+| --- | --- | --- | --- | --- | --- | --- |
+| Shadows +100 before / after | 0.0 / 0.0 | 2.9 / 2.9 | 12.2 / 0.5 deg | 0.2 / 0.1 %, 0 px (same) | 215 / 217, 2 | 10.7 / 9.3 |
+| Brilliance +100 before / after | 0.0 / 0.0 | 3.5 / 3.5 | 11.2 / 0.2 deg | 1.7 / 0.2 %, 12 px (same) | 198 / 197, 2 | 12.9 / 11.2 |
+| Brilliance -100 before / after | 10.3 / 0.2 | 22.3 / 13.8 | 2.6 / 0.4 deg | 0.0 / 0.0 %, 0 px (same) | 188 / 186, 2 | 14.8 / 13.9 |
+
+The phone itself: colour lost 0.1 to 0.2 %, clipped 0.7 to 1.4 %, hue error 8.7 to 13.3 deg. The remaining 13.8 %
+clipped at Brilliance -100 are flat black areas of the test image that the phone keeps, not lost colours. The
+strengths of `mod` are fixed at the values judged in the check (Shadows 0.22 and 0.80 at +50 and +100;
+Brilliance 0.49 and 0.97 at +50 and +100, 1.26 and 2.76 at -50 and -100), not recalibrated: the colour-safe ratio
+makes the mean change of the calibration patches unreliable.
 
 ## Result
 
 | Slider | Pick | Why |
 | --- | --- | --- |
-| Shadows + | `te`, alternative `mod` | no halo (0.2 % over, 0 px), closest to the phone result at +50 and +100, 3 ms for 12 MP |
-| Brilliance +/- | `mod` | closest to the phone at three of four values, 3 ms; passes both tests at -50 only |
-| both | not `llf` | halo of 70 px at Shadows +100 (3.7 %) and Brilliance ±100, ten times the GPU time |
+| Shadows + | `mod` | owner's pick in the blind check; no halo (0.2 % over, 0 px), 3 ms for 12 MP |
+| Brilliance +/- | `mod` | owner's pick at +100; at -100 `llf` was better before the colour fix, see round two |
+| both | not `llf`, not `te` | `llf`: halo of 70 px at Shadows +100 (3.7 %), ten times the GPU time; `te` lost colour |
 
 ## Measured
 
@@ -32,7 +58,8 @@ At ±100, equal mean luminance change as the phone (details and all values: [lok
 | | `llf` | 3.1 / 0.7 %, 7 px | 250 / 2 | 15.0 | 20 |
 
 - **Banding:** `te` and `mod` fail T-ART-1 at ±100 (fewer than 224 codes) because the lift stretches the dark
-  codes; the largest step is 2 to 3. The count is without the app's dither.
+  codes; the largest step is 2 to 3. The count is without the app's dither. The automated test
+  (`bench/tests/test_art.py`) keeps a floor per slider (205, 185 and 180 codes) and a step of at most 4.
 - **Preview and export** differ by 0.3 to 0.55 codes mean for `te` and `mod`; the guide at a fixed analysis
   size works. `llf` differs by about 1 code.
 - **Brilliance -:** `te` crushes the dark mid tones (12 to 15 % of the pixels newly at 0 or 255), `mod` 22 % at
@@ -42,7 +69,7 @@ At ±100, equal mean luminance change as the phone (details and all values: [lok
 
 ## Open
 
-- Visual check of the five blind sheets by the owner: pending.
+- Round two of the blind check (Brilliance -100, Definition +100): pending. If `llf` still wins at -100, Brilliance - moves to it.
 - Banding at ±100: try the app's dither, or a smoother tone curve; neither is measured.
 - Brilliance halo at +50 and +100 (`mod` 42 px at +50): tune the guide edge threshold on photos.
 - Brilliance -100: the strength range of `mod` and `te` is too large; the phone's -100 is not a scaled -50.
