@@ -103,7 +103,7 @@ object SizedExport {
                 // The platform embeds the colour space and writes its own gainmap XMP.
                 Codec.encodeUltraHdr(image.bitmap, gainmap, spec.quality)
             } else {
-                Codec.encode(image.bitmap, spec, Codec.iccFor(image.bitmap, image.icc), Codec.xmpToKeep(image.xmp))
+                Codec.encode(image.bitmap, spec, Codec.iccFor(image.bitmap, image.icc), Codec.xmpToKeep(image.xmp, removeLocation))
             }
             if (repackPng && spec.format == ImageFormat.PNG) bytes = Repack.recompressPng(bytes)
             file.writeBytes(bytes)

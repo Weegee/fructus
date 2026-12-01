@@ -96,12 +96,16 @@ object Codec {
 
     /**
      * XMP to carry over. Packets that describe a gainmap are dropped: the gainmap path writes
-     * its own, and without a gainmap the file would claim one it does not have.
+     * its own, and without a gainmap the file would claim one it does not have. With [removeLocation]
+     * a packet that names a GPS field is dropped whole: nothing of the place may stay, and editing
+     * the packet could miss a spelling.
      */
-    fun xmpToKeep(xmp: ByteArray?): ByteArray? {
+    fun xmpToKeep(xmp: ByteArray?, removeLocation: Boolean = false): ByteArray? {
         if (xmp == null) return null
         val text = String(xmp, Charsets.UTF_8)
-        return if ("hdrgm:" in text || "GContainer" in text) null else xmp
+        if ("hdrgm:" in text || "GContainer" in text) return null
+        if (removeLocation && "GPS" in text) return null
+        return xmp
     }
 
     /** Encodes [bitmap] with [spec], embedding [icc] and [xmp] where the format allows. */
@@ -226,7 +230,7 @@ object Codec {
             // The platform embeds the colour space and writes its own gainmap XMP.
             encodeUltraHdr(image.bitmap, gainmap, spec.quality)
         } else {
-            encode(image.bitmap, spec, iccFor(image.bitmap, image.icc), xmpToKeep(image.xmp))
+            encode(image.bitmap, spec, iccFor(image.bitmap, image.icc), xmpToKeep(image.xmp, removeLocation))
         }
         target.writeBytes(bytes)
         copyExif(source, target, image.bitmap.width, image.bitmap.height, software, removeLocation)
