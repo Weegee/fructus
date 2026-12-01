@@ -47,7 +47,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -192,14 +191,13 @@ private fun ToolChoice(controller: EditorController, upright: ImageSize?, filter
     }
 }
 
-/** The slider of the selected tool, or the Auto switch. */
+/** The slider of the selected tool. */
 @Composable
 private fun ToolValue(controller: EditorController, upright: ImageSize?) {
     if (controller.area == Area.CROP) return AngleZone(controller, upright)
     if (controller.area == Area.FILTER) return FilterStrengthZone(controller)
     if (controller.area != Area.ADJUST) return
-    val tool = controller.selected
-    if (tool == null) AutoZone(controller) else SliderZone(controller, tool)
+    SliderZone(controller, controller.selected)
 }
 
 @Composable
@@ -355,7 +353,7 @@ private fun CompareButton(controller: EditorController) {
 
 @Composable
 private fun ToolRow(controller: EditorController) {
-    val tools = listOf<Adjustment?>(null) + Adjustment.entries
+    val tools = Adjustment.entries
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -367,15 +365,11 @@ private fun ToolRow(controller: EditorController) {
 }
 
 @Composable
-private fun ToolButton(tool: Adjustment?, controller: EditorController) {
+private fun ToolButton(tool: Adjustment, controller: EditorController) {
     val on = controller.selected == tool
-    val value = if (tool == null) null else controller.live[tool]
-    val autoOn = tool == null && controller.live.auto
+    val value = controller.live[tool]
     val name = stringResource(tool.label())
-    val valueText = when {
-        tool == null -> stringResource(if (autoOn) R.string.auto_on else R.string.auto_off)
-        else -> formatValue(value!!)
-    }
+    val valueText = formatValue(value)
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
@@ -387,7 +381,7 @@ private fun ToolButton(tool: Adjustment?, controller: EditorController) {
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val changed = autoOn || (value != null && value != 0)
+        val changed = value != 0
         Box(
             Modifier.size(48.dp).clip(CircleShape)
                 .background(if (on) colors.primaryContainer else colors.surfaceContainerHigh)
@@ -426,17 +420,6 @@ private fun SliderZone(controller: EditorController, tool: Adjustment) {
             onSlideEnd = controller::commitPending,
             onStep = { controller.step(tool, it) },
         )
-    }
-}
-
-@Composable
-private fun AutoZone(controller: EditorController) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(R.string.tool_auto), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Switch(checked = controller.live.auto, onCheckedChange = controller::setAuto)
     }
 }
 

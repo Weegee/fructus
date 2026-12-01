@@ -73,7 +73,7 @@ class DraftTest {
             "present":{"auto":true,"values":{"exposure":-26,"glow":40}},"past":[],"future":[]}"""
         val d = Draft.fromJson(json)
         assertEquals(-26, d.history.present[Adjustment.EXPOSURE])
-        assertTrue(d.history.present.auto)
+        assertFalse(d.history.present.auto)
     }
 
     @Test(expected = IllegalArgumentException::class)

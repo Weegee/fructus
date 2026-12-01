@@ -119,7 +119,8 @@ data class Draft(
 
         private fun state(node: Any?): EditState {
             val m = node as? Map<*, *> ?: throw IllegalArgumentException("state is not an object")
-            var s = EditState.DEFAULT.withAuto(m["auto"] == true).withCrop(crop(m["crop"]))
+            // "auto" of older drafts is ignored: the switch is gone and it never changed the picture.
+            var s = EditState.DEFAULT.withCrop(crop(m["crop"]))
             for ((k, v) in (m["values"] as? Map<*, *>).orEmpty()) {
                 val tool = Adjustment.ofKey(k as String) ?: continue // tool from a newer build
                 s = s.with(tool, (v as? Long ?: throw IllegalArgumentException("value of $k")).toInt())

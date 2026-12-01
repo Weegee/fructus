@@ -7,8 +7,7 @@ import de.wg.fructus.R
 import de.wg.fructus.core.edit.Adjustment
 
 @StringRes
-fun Adjustment?.label(): Int = when (this) {
-    null -> R.string.tool_auto
+fun Adjustment.label(): Int = when (this) {
     Adjustment.EXPOSURE -> R.string.tool_exposure
     Adjustment.BRILLIANCE -> R.string.tool_brilliance
     Adjustment.HIGHLIGHTS -> R.string.tool_highlights
@@ -27,8 +26,7 @@ fun Adjustment?.label(): Int = when (this) {
 }
 
 @DrawableRes
-fun Adjustment?.icon(): Int = when (this) {
-    null -> R.drawable.ic_tool_auto
+fun Adjustment.icon(): Int = when (this) {
     Adjustment.EXPOSURE -> R.drawable.ic_tool_exposure
     Adjustment.BRILLIANCE -> R.drawable.ic_tool_brilliance
     Adjustment.HIGHLIGHTS -> R.drawable.ic_tool_highlights

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -112,5 +113,12 @@ class EditorScreenTest {
         compose.onNodeWithTag("more").performClick()
         assertEquals(1, controller.live[Adjustment.CONTRAST])
         assertEquals(0, controller.live[Adjustment.EXPOSURE])
+    }
+
+    /** Auto never changed the picture, so the Adjust row no longer offers it. */
+    @Test
+    fun theAdjustRowOffersNoAutoSwitch() {
+        compose.onNodeWithText("Auto").assertDoesNotExist()
+        assertTrue(compose.onAllNodesWithText("Exposure").fetchSemanticsNodes().isNotEmpty())
     }
 }

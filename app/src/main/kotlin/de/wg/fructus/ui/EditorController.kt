@@ -27,8 +27,8 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
     var live: EditState by mutableStateOf(initial.present)
         private set
 
-    /** Selected tool of the Adjust row; null is Auto. */
-    var selected: Adjustment? by mutableStateOf(Adjustment.EXPOSURE)
+    /** Selected tool of the Adjust row. */
+    var selected: Adjustment by mutableStateOf(Adjustment.EXPOSURE)
         private set
     var area: Area by mutableStateOf(Area.ADJUST)
         private set
@@ -59,7 +59,7 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
         live = next.present
     }
 
-    fun select(tool: Adjustment?) {
+    fun select(tool: Adjustment) {
         commitPending()
         selected = tool
     }
@@ -80,8 +80,6 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
     fun step(tool: Adjustment, delta: Int) = commit(live.with(tool, SliderMath.step(tool, live[tool], delta)))
 
     fun zero(tool: Adjustment) = commit(live.with(tool, 0))
-
-    fun setAuto(on: Boolean) = commit(live.withAuto(on))
 
     fun undo() {
         commitPending()
