@@ -51,6 +51,21 @@ class ProbeReportTest(unittest.TestCase):
             self.assertEqual(len(rows) - 1, 22)
             self.assertEqual(len(evidence.read_text().splitlines()), 5)
 
+    def test_keeps_evidence_lines_without_doubling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp, "evidence.jsonl")
+            render = line("P16", "VERIFIED", "2026-11-30T09:00:00+01:00")
+            evidence.write_text(render + "\n")
+            results = Path(tmp, "results.jsonl")
+            results.write_text(line("P06", "REFUTED", "2026-11-30T10:01:00+01:00") + "\n")
+            out = Path(tmp, "report.md")
+            for inputs in ([results], [evidence, results]):
+                argv = [*map(str, inputs), "--out", str(out), "--evidence", str(evidence)]
+                self.assertEqual(self.run_main(argv), 0)
+                kept = evidence.read_text().splitlines()
+                self.assertEqual(len(kept), 2)
+                self.assertEqual(kept[0], render)
+
     def test_keeps_acceptance_section(self):
         with tempfile.TemporaryDirectory() as tmp:
             results = Path(tmp, "results.jsonl")

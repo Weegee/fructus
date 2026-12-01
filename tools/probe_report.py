@@ -63,6 +63,18 @@ def read_lines(paths: list[str]) -> list[tuple[dict, str]]:
     return lines
 
 
+def unique(pairs: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
+    """Drops repeated lines, so the evidence file can be read in again with new results."""
+    seen = set()
+    kept = []
+    for line, raw in pairs:
+        key = json.dumps(line, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            kept.append((line, raw))
+    return kept
+
+
 def is_live_photo(line: dict) -> bool:
     markers = (line.get("detail") or {}).get("xmp_markers") or []
     return any("MotionPhoto" in m or "MicroVideo" in m for m in markers)
@@ -207,16 +219,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog=PROG, description="Write the device probe report from result lines.")
     parser.add_argument("results", nargs="+", metavar="RESULTS", help="JSON lines files from build/probe/")
     parser.add_argument("--out", required=True, metavar="MD", help="report to write")
-    parser.add_argument("--evidence", required=True, metavar="JSONL", help="file for all raw lines")
+    parser.add_argument("--evidence", required=True, metavar="JSONL", help="file for all raw lines; lines already in it are kept")
     args = parser.parse_args(argv)
+    evidence_path = Path(args.evidence)
+    inputs = list(args.results)
+    if evidence_path.is_file():
+        inputs.insert(0, str(evidence_path))
     try:
-        pairs = read_lines(args.results)
+        pairs = unique(read_lines(inputs))
     except InputError as e:
         print(f"{PROG}: error: {e.args[0]}", file=sys.stderr)
         print(e.args[1], file=sys.stderr)
         return 1
     lines = [line for line, _ in pairs]
-    Path(args.evidence).write_text("".join(raw + "\n" for _, raw in pairs), encoding="utf-8")
+    evidence_path.write_text("".join(raw + "\n" for _, raw in pairs), encoding="utf-8")
     out = Path(args.out)
     out.write_text(report(lines, kept_acceptance(out)), encoding="utf-8")
     print(f"Wrote {args.out} ({len(POINTS)} points) and {args.evidence} ({len(lines)} lines)", file=sys.stderr)

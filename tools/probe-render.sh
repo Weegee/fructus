@@ -38,7 +38,9 @@ start=$("$adb" shell date +%s 2>/dev/null | tr -d '\r') || true
 [ -n "$start" ] || fail "no phone answers adb" "Connect the phone, unlock it and allow USB debugging."
 
 mkdir -p build/probe
+gradle_ok=1
 if ! ./gradlew --console=plain --max-workers="${JOBS:-1}" :core:render:connectedDebugAndroidTest; then
+  gradle_ok=0
   printf '%s: the device tests failed; the report records the result line if there is one\n' "$prog" >&2
 fi
 
@@ -46,5 +48,8 @@ fi
 [ -s build/probe/render.jsonl ] ||
   fail "the device test wrote no result line in this run" "See: adb logcat -d -s FructusRender AndroidRuntime"
 
-python3 -I tools/probe_report.py docs/entwicklung/device-probe-evidence.jsonl build/probe/render.jsonl \
+python3 -I tools/probe_report.py build/probe/render.jsonl \
   --out docs/entwicklung/device-probe.md --evidence docs/entwicklung/device-probe-evidence.jsonl
+
+[ "$gradle_ok" -eq 1 ] ||
+  fail "the device tests failed, so row 10.4-11 is not confirmed" "See the Gradle output above, fix the test and run: make probe-render"

@@ -63,5 +63,49 @@ class ProbeShTest(unittest.TestCase):
         self.assertIn("no new P09-recheck line", done.stderr)
 
 
+
+FAKE_RENDER_ADB = """#!/usr/bin/env bash
+# Fake adb for probe-render.sh: the phone's clock and one result line in the log.
+case "$*" in
+  "shell date +%s") echo 1000 ;;
+  logcat*) printf '%s\\n' "$FAKE_LINE" ;;
+esac
+exit 0
+"""
+
+
+class ProbeRenderTest(unittest.TestCase):
+    def run_render(self, gradle_exit):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp, "sdk", "platform-tools")
+            sdk.mkdir(parents=True)
+            adb = sdk / "adb"
+            adb.write_text(FAKE_RENDER_ADB)
+            adb.chmod(0o755)
+            gradlew = Path(tmp, "gradlew")
+            gradlew.write_text("#!/bin/sh\nexit %d\n" % gradle_exit)
+            gradlew.chmod(0o755)
+            tools = Path(tmp, "tools")
+            tools.mkdir()
+            (tools / "probe_report.py").write_text((PROBE_SH.parent / "probe_report.py").read_text())
+            Path(tmp, "docs", "entwicklung").mkdir(parents=True)
+            env = dict(os.environ, ANDROID_HOME=str(Path(tmp, "sdk")),
+                       FAKE_LINE=result("P16", "VERIFIED"))
+            done = subprocess.run([str(PROBE_SH.parent / "probe-render.sh")], cwd=tmp, env=env,
+                                  capture_output=True, text=True, check=False)
+            wrote = Path(tmp, "docs", "entwicklung", "device-probe.md").is_file()
+            return done, wrote
+
+    def test_succeeds_when_gradle_passes(self):
+        done, wrote = self.run_render(0)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(wrote)
+
+    def test_fails_when_gradle_fails_but_still_writes_report(self):
+        done, wrote = self.run_render(1)
+        self.assertEqual(done.returncode, 1)
+        self.assertTrue(wrote)
+        self.assertIn("device tests failed", done.stderr)
+
 if __name__ == "__main__":
     unittest.main()
