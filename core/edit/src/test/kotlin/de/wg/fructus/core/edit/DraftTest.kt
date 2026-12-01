@@ -130,6 +130,68 @@ class DraftTest {
     }
 
     @Test
+    fun filterSurvivesTheRoundTripInEveryStateOfTheHistory() {
+        val a = EditState.DEFAULT.withFilter("moody").withFilterStrength(35)
+        val h = History().commit(a).commit(a.withFilter("airy")).commit(a.with(Adjustment.EXPOSURE, 5)).undo()
+        val d = Draft("a.jpg", "image/jpeg", 3L, h)
+        val back = Draft.fromJson(d.toJson())
+        assertEquals(d, back)
+        assertEquals("airy", back.history.present.filter)
+        assertEquals(35, back.history.present.filterStrength)
+        assertEquals("moody", back.history.future.single().filter)
+    }
+
+    @Test
+    fun noFilterWritesNoFilterNode() {
+        val d = Draft("a.jpg", "image/jpeg", 3L, History().commit(EditState.DEFAULT.with(Adjustment.EXPOSURE, 5)))
+        assertFalse(d.toJson().contains("filter"))
+        assertNull(Draft.fromJson(d.toJson()).history.present.filter)
+    }
+
+    @Test
+    fun draftsBeforeVersion3LoadWithoutAFilter() {
+        for (v in 1..2) {
+            val json = """{"version":$v,"source":{"name":"a.png","mime":"image/png"},"saved_at":5,
+                "present":{"auto":false,"values":{"exposure":4}},"past":[],"future":[]}"""
+            val s = Draft.fromJson(json).history.present
+            assertNull(s.filter)
+            assertEquals(4, s[Adjustment.EXPOSURE])
+        }
+        assertEquals(3, Draft.VERSION)
+    }
+
+    @Test
+    fun anUnknownFilterKeyLoadsAndSurvivesASave() {
+        val json = """{"version":3,"source":{"name":"a.png","mime":"image/png"},"saved_at":5,
+            "present":{"auto":false,"values":{},"filter":{"key":"from-a-newer-build","strength":55}},"past":[],"future":[]}"""
+        val d = Draft.fromJson(json)
+        assertEquals("from-a-newer-build", d.history.present.filter)
+        assertEquals(55, d.history.present.filterStrength)
+        assertEquals(d, Draft.fromJson(d.toJson()))
+    }
+
+    @Test
+    fun anUnreadableFilterNodeFallsBackToNone() {
+        for (node in listOf("\"bold\"", "[1,2]", "{}", "{\"key\":7}", "{\"key\":\"\"}", "null")) {
+            val json = """{"version":3,"source":{"name":"a.png","mime":"image/png"},"saved_at":5,
+                "present":{"auto":false,"values":{},"filter":$node},"past":[],"future":[]}"""
+            assertNull(node, Draft.fromJson(json).history.present.filter)
+        }
+    }
+
+    @Test
+    fun aMissingOrBadStrengthReadsAsFullOrClamped() {
+        fun load(strength: String) = Draft.fromJson(
+            """{"version":3,"source":{"name":"a","mime":"image/png"},"saved_at":5,
+            "present":{"auto":false,"values":{},"filter":{"key":"bold"$strength}},"past":[],"future":[]}""",
+        ).history.present
+        assertEquals(100, load("").filterStrength)
+        assertEquals(100, load(",\"strength\":\"x\"").filterStrength)
+        assertEquals(0, load(",\"strength\":-4").filterStrength)
+        assertEquals(100, load(",\"strength\":400").filterStrength)
+    }
+
+    @Test
     fun verifyResultComesBackAfterTheSwap() {
         val store = DraftStore(tmp.newFolder("session"))
         val d = Draft("b.png", "image/png", 2L)

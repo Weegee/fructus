@@ -43,8 +43,11 @@ data class Draft(
     )
 
     companion object {
-        /** Bump when the meaning of a field changes; [fromJson] refuses newer versions. */
-        const val VERSION = 2
+        /**
+         * Bump when the meaning of a field changes; [fromJson] refuses newer versions. Version 3 added the
+         * optional `filter` node of a state; versions 1 and 2 still load, with no filter.
+         */
+        const val VERSION = 3
 
         /** Reads a draft written by [toJson]; throws [IllegalArgumentException] if it cannot. */
         fun fromJson(text: String): Draft {
@@ -77,6 +80,7 @@ data class Draft(
             put("auto", s.auto)
             put("values", Adjustment.entries.filter { s[it] != 0 }.associate { it.key to s[it] })
             if (!s.crop.isDefault) put("crop", cropMap(s.crop))
+            s.filter?.let { put("filter", mapOf("key" to it, "strength" to s.filterStrength)) }
         }
 
         private fun cropMap(c: Crop): Map<String, Any?> = buildMap {
@@ -105,6 +109,14 @@ data class Draft(
             }.getOrDefault(Crop())
         }
 
+        /** Reads a filter written by [stateMap]; an unreadable node falls back to none, an unknown key stays. */
+        private fun filter(s: EditState, node: Any?): EditState {
+            val m = node as? Map<*, *> ?: return s
+            val key = (m["key"] as? String)?.takeIf { it.isNotEmpty() } ?: return s
+            val strength = (m["strength"] as? Long)?.toInt() ?: EditState.FILTER_FULL
+            return s.withFilter(key, strength)
+        }
+
         private fun state(node: Any?): EditState {
             val m = node as? Map<*, *> ?: throw IllegalArgumentException("state is not an object")
             var s = EditState.DEFAULT.withAuto(m["auto"] == true).withCrop(crop(m["crop"]))
@@ -112,7 +124,7 @@ data class Draft(
                 val tool = Adjustment.ofKey(k as String) ?: continue // tool from a newer build
                 s = s.with(tool, (v as? Long ?: throw IllegalArgumentException("value of $k")).toInt())
             }
-            return s
+            return filter(s, m["filter"])
         }
     }
 }
