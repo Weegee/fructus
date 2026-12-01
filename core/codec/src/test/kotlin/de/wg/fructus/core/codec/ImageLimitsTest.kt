@@ -12,9 +12,9 @@ class ImageLimitsTest {
     private val mib = 1L shl 20
 
     @Test
-    fun fiftyMegapixelsOfJpegNeedAboutThreeQuartersOfAGigabyte() {
+    fun fiftyMegapixelsOfJpegNeedAboutTwoThirdsOfAGigabyte() {
         val needed = ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.JPEG)
-        assertTrue("$needed", needed in (700L shl 20)..(900L shl 20))
+        assertTrue("$needed", needed in (600L shl 20)..(750L shl 20))
     }
 
     @Test
@@ -26,8 +26,9 @@ class ImageLimitsTest {
             assertTrue("$format decode", needed >= pixels * 12)
             assertTrue("$format render", needed >= pixels * 8)
         }
-        // The encode: bitmap and native copy (8) come on top of what the encoder holds, so it is the worst phase.
-        assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.JPEG) >= pixels * (4 + 4 + 6))
+        // The encode: the bitmap (4) comes on top of what the encoder holds; JPEG reads the bitmap without a copy,
+        // WebP and PNG hold one more full-size image (4).
+        assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.JPEG) >= pixels * (4 + 6))
         assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.WEBP) >= pixels * (4 + 4 + 8))
         assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.PNG) >= pixels * (4 + 4 + 12))
     }
@@ -52,8 +53,8 @@ class ImageLimitsTest {
         val small = ImageLimits.exportPeakBytes(2000, 1500, ImageFormat.JPEG)
         val large = ImageLimits.exportPeakBytes(4000, 3000, ImageFormat.JPEG)
         assertTrue(large > small)
-        // 4000 x 3000 has 9 MP more than 2000 x 1500, and the JPEG encode costs 14 bytes a pixel.
-        assertEquals(9_000_000L * 14, large - small)
+        // 4000 x 3000 has 9 MP more than 2000 x 1500, and decoding, the worst phase for JPEG, costs 12 bytes a pixel.
+        assertEquals(9_000_000L * 12, large - small)
     }
 
     @Test

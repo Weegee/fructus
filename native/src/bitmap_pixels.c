@@ -65,6 +65,35 @@ int fr_pixels_from_bitmap(JNIEnv *env, jobject bitmap, fr_pixels *out) {
     return 1;
 }
 
+int fr_bitmap_lock(JNIEnv *env, jobject bitmap, fr_bitmap_view *out) {
+    memset(out, 0, sizeof(*out));
+    AndroidBitmapInfo info;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        fr_throw(env, "java/lang/IllegalArgumentException", "cannot read bitmap info");
+        return 0;
+    }
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
+        fr_throw(env, "java/lang/IllegalArgumentException", "bitmap must be ARGB_8888");
+        return 0;
+    }
+    void *src = NULL;
+    if (AndroidBitmap_lockPixels(env, bitmap, &src) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        fr_throw(env, "java/lang/IllegalStateException", "cannot lock bitmap pixels");
+        return 0;
+    }
+    out->width = info.width;
+    out->height = info.height;
+    out->stride = info.stride;
+    out->premultiplied = (info.flags & ANDROID_BITMAP_FLAGS_ALPHA_MASK) ==
+                         ANDROID_BITMAP_FLAGS_ALPHA_PREMUL;
+    out->rgba = (const uint8_t *) src;
+    return 1;
+}
+
+void fr_bitmap_unlock(JNIEnv *env, jobject bitmap) {
+    AndroidBitmap_unlockPixels(env, bitmap);
+}
+
 void fr_pixels_free(fr_pixels *pixels) {
     free(pixels->rgba);
     pixels->rgba = NULL;

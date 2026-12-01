@@ -41,14 +41,15 @@ object ImageLimits {
     const val RENDER_BYTES_PER_PIXEL: Long = 8
 
     /**
-     * Encoding, by the format of the result. The output bitmap (4) is there in every case. JPEG adds the native RGBA
-     * copy (4) and jpegli's coefficient arrays (6 for 4:4:4). WebP adds the encoder's picture (4) and its working
+     * Encoding, by the format of the result. The output bitmap (4) is there in every case. JPEG adds jpegli's
+     * coefficient arrays (6 for 4:4:4) and reads its rows straight from the bitmap, so decoding stays its worst
+     * phase. WebP adds the encoder's picture (4) and its working
      * memory (lossless: transformed copy and hash chains, about 8; the native copy is freed after the import). PNG
      * adds the platform's file (up to 4), then the repack holds the joined image data, the inflated rows and the
      * packed and rebuilt file (together up to 12).
      */
     private fun encodeBytesPerPixel(format: ImageFormat): Long = when (format.exportFormat) {
-        ImageFormat.JPEG, ImageFormat.HEIF -> 14
+        ImageFormat.JPEG, ImageFormat.HEIF -> 10
         ImageFormat.WEBP -> 16
         ImageFormat.PNG -> 20
     }

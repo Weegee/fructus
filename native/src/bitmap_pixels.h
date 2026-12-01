@@ -22,6 +22,19 @@ typedef struct {
 int fr_pixels_from_bitmap(JNIEnv *env, jobject bitmap, fr_pixels *out);
 void fr_pixels_free(fr_pixels *pixels);
 
+/** Locked view of an ARGB_8888 bitmap's own pixels, without a copy. */
+typedef struct {
+    uint32_t width;
+    uint32_t height;
+    uint32_t stride;    /* bytes from one row to the next */
+    int premultiplied;  /* 1 if colour is premultiplied by alpha */
+    const uint8_t *rgba;
+} fr_bitmap_view;
+
+/** Locks the bitmap's pixels; on failure throws a Java exception and returns 0. Unlock with fr_bitmap_unlock. */
+int fr_bitmap_lock(JNIEnv *env, jobject bitmap, fr_bitmap_view *out);
+void fr_bitmap_unlock(JNIEnv *env, jobject bitmap);
+
 /** Throws exception class `cls` with `message`. */
 void fr_throw(JNIEnv *env, const char *cls, const char *message);
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // JPEG export with jpegli: YCbCr, 4:4:4 or 4:2:0, optional progressive, ICC (APP2) and XMP
-// (APP1) embedded. Transparent pixels are composited over white.
+// (APP1) embedded. Transparent pixels are composited over white. Rows are read from the bitmap's own
+// pixels, so no full-size copy is made next to jpegli's coefficient arrays.
 #include "bitmap_pixels.h"
 
 #include <csetjmp>
@@ -39,11 +40,15 @@ Java_de_wg_fructus_core_codec_NativeCodec_encodeJpeg(
         fr_throw(env, "java/lang/IllegalArgumentException", "JPEG quality must be 1..100");
         return nullptr;
     }
-    fr_pixels px;
-    if (!fr_pixels_from_bitmap(env, bitmap, &px)) return nullptr;
     size_t icc_size = 0, xmp_size = 0;
     uint8_t *icc = fr_bytes(env, icc_array, &icc_size);
     uint8_t *xmp = fr_bytes(env, xmp_array, &xmp_size);
+    fr_bitmap_view px;
+    if (!fr_bitmap_lock(env, bitmap, &px)) {
+        free(icc);
+        free(xmp);
+        return nullptr;
+    }
 
     // Everything the longjmp path touches lives outside the setjmp scope.
     jpeg_compress_struct cinfo;
@@ -59,6 +64,7 @@ Java_de_wg_fructus_core_codec_NativeCodec_encodeJpeg(
     err.pub.emit_message = on_message;
     if (setjmp(err.jump)) {
         jpegli_destroy_compress(&cinfo);
+        fr_bitmap_unlock(env, bitmap);
         free(out);
         char msg[JMSG_LENGTH_MAX + 32];
         snprintf(msg, sizeof msg, "JPEG encoding failed: %s", err.message);
@@ -99,13 +105,20 @@ Java_de_wg_fructus_core_codec_NativeCodec_encodeJpeg(
         jpegli_write_icc_profile(&cinfo, icc, static_cast<unsigned int>(icc_size));
     }
     while (cinfo.next_scanline < cinfo.image_height) {
-        const uint8_t *s = px.rgba + static_cast<size_t>(cinfo.next_scanline) * px.width * 4;
+        const uint8_t *s = px.rgba + static_cast<size_t>(cinfo.next_scanline) * px.stride;
         uint8_t *d = row.data();
         for (uint32_t x = 0; x < px.width; x++, s += 4, d += 3) {
             unsigned a = s[3];
             for (int c = 0; c < 3; c++) {
-                d[c] = a == 255 ? s[c]
-                                : static_cast<uint8_t>((s[c] * a + 255u * (255u - a) + 127u) / 255u);
+                if (a == 255) {
+                    d[c] = s[c];
+                } else if (px.premultiplied) {
+                    // Premultiplied colour over white is the colour plus the white let through.
+                    unsigned v = s[c] + (255u - a);
+                    d[c] = static_cast<uint8_t>(v > 255 ? 255 : v);
+                } else {
+                    d[c] = static_cast<uint8_t>((s[c] * a + 255u * (255u - a) + 127u) / 255u);
+                }
             }
         }
         JSAMPROW rows[1] = {row.data()};
@@ -113,11 +126,11 @@ Java_de_wg_fructus_core_codec_NativeCodec_encodeJpeg(
     }
     jpegli_finish_compress(&cinfo);
     jpegli_destroy_compress(&cinfo);
+    fr_bitmap_unlock(env, bitmap);
     result = fr_new_byte_array(env, out, out_size);
     free(out);
 cleanup:
     free(icc);
     free(xmp);
-    fr_pixels_free(&px);
     return result;
 }
