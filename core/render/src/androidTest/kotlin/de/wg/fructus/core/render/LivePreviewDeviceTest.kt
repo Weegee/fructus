@@ -2,6 +2,8 @@
 package de.wg.fructus.core.render
 
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.media.ImageReader
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -133,6 +135,134 @@ class LivePreviewDeviceTest {
             val exposure = renderer.renderLive(source, base.copy(sliders = PointSliders(exposure = 20, contrast = 10))).stats
             assertTrue("vignette drew ${vignette.drawn}, exposure ${exposure.drawn}", vignette.drawn < exposure.drawn)
             assertTrue(vignette.reused > 0)
+        }
+    }
+
+    // The zero-copy path: the picture goes to a window surface (here the surface of an ImageReader, which hands the
+    // pixels back for the check) and never through glReadPixels or a bitmap.
+
+    private fun readerBytes(reader: ImageReader): ByteArray {
+        val deadline = System.nanoTime() + 2_000_000_000L
+        var image = reader.acquireLatestImage()
+        while (image == null && System.nanoTime() < deadline) {
+            Thread.sleep(5)
+            image = reader.acquireLatestImage()
+        }
+        checkNotNull(image) { "the surface got no frame" }
+        image.use {
+            val plane = it.planes[0]
+            val out = ByteArray(it.width * it.height * 4)
+            val row = ByteArray(it.width * 4)
+            for (y in 0 until it.height) {
+                plane.buffer.position(y * plane.rowStride)
+                plane.buffer.get(row)
+                System.arraycopy(row, 0, out, y * it.width * 4, row.size)
+            }
+            return out
+        }
+    }
+
+    @Test
+    fun theSurfaceShowsTheSamePictureAsTheBitmap() {
+        val source = preview12Mp()
+        val reader = ImageReader.newInstance(2048, 1536, PixelFormat.RGBA_8888, 3)
+        try {
+            GlesRenderer(assets).use { renderer ->
+                assertTrue("this driver has no window configuration", renderer.displayCapable)
+                renderer.attachDisplay(reader.surface)
+                val steps = listOf(
+                    RenderParams(PointSliders(exposure = 20)),
+                    RenderParams(PointSliders(exposure = 20, contrast = 30, shadows = 40), local = LocalSliders(brilliance = 30, definition = 40)),
+                    RenderParams(local = LocalSliders(noise = 40), filter = FilterParams(FilterKeys.ALL.first(), 80)),
+                    RenderParams(),
+                )
+                for ((i, params) in steps.withIndex()) {
+                    val frame = checkNotNull(renderer.renderLiveSurface(source, params)) { "step $i: ${renderer.displayFailure}" }
+                    assertEquals(2048, frame.width)
+                    assertEquals(1536, frame.height)
+                    val shown = readerBytes(reader)
+                    val bitmap = bytes(renderer.renderLive(source, params).bitmap)
+                    val worst = shown.indices.maxOf { abs((shown[it].toInt() and 0xff) - (bitmap[it].toInt() and 0xff)) }
+                    assertTrue("step $i: the surface differs from the bitmap by $worst steps (upside down or shifted if large)", worst <= 1)
+                }
+            }
+        } finally {
+            reader.close()
+        }
+    }
+
+    @Test
+    fun theExportIsTheSameAfterSurfaceRenders() {
+        val source = preview12Mp()
+        val params = RenderParams(PointSliders(exposure = 25, contrast = 20))
+        val reader = ImageReader.newInstance(2048, 1536, PixelFormat.RGBA_8888, 3)
+        try {
+            GlesRenderer(assets).use { renderer ->
+                val before = renderer.render(BitmapTileSource(source), params).output
+                renderer.attachDisplay(reader.surface)
+                renderer.renderLiveSurface(source, params)
+                renderer.renderLiveSurface(source, params.copy(sliders = PointSliders(exposure = 30)))
+                renderer.detachDisplay()
+                renderer.releasePreviewCaches()
+                val after = renderer.render(BitmapTileSource(source), params).output
+                assertTrue(bytes(before).contentEquals(bytes(after)))
+            }
+        } finally {
+            reader.close()
+        }
+    }
+
+    @Test
+    fun withoutASurfaceTheBitmapPathTakesOver() {
+        val source = preview12Mp()
+        GlesRenderer(assets).use { renderer ->
+            assertEquals(null, renderer.renderLiveSurface(source, RenderParams()))
+            val reader = ImageReader.newInstance(2048, 1536, PixelFormat.RGBA_8888, 3)
+            renderer.attachDisplay(reader.surface)
+            assertTrue(renderer.hasDisplay)
+            renderer.detachDisplay()
+            reader.close()
+            assertTrue(!renderer.hasDisplay)
+            assertEquals(null, renderer.renderLiveSurface(source, RenderParams()))
+            assertTrue(renderer.renderLive(source, RenderParams()).bitmap.width > 0)
+        }
+    }
+
+    /**
+     * Both ways measured on the same picture and drag. The surface time is what the app spends before it can go on
+     * (submitting the frame); the bitmap time includes the wait for the GPU in the readback, which is the cost the
+     * surface path removes. The surface must be within 33 ms and not slower than the bitmap.
+     */
+    @Test
+    fun aSliderDragOnTheSurfaceIsNotSlowerThanOnTheBitmap() {
+        val source = preview12Mp()
+        val reader = ImageReader.newInstance(2048, 1536, PixelFormat.RGBA_8888, 3)
+        try {
+            GlesRenderer(assets).use { renderer ->
+                renderer.attachDisplay(reader.surface)
+                val base = RenderParams(PointSliders(shadows = 30), local = LocalSliders(brilliance = 20, definition = 30))
+                fun drag(onSurface: Boolean): Float {
+                    val times = ArrayList<Float>()
+                    for (i in 0 until 60) {
+                        val params = base.copy(sliders = base.sliders.copy(exposure = (i * 3) % 100 - 50))
+                        val t0 = System.nanoTime()
+                        if (onSurface) checkNotNull(renderer.renderLiveSurface(source, params)) { renderer.displayFailure ?: "not drawn" }
+                        else renderer.renderLive(source, params)
+                        times += (System.nanoTime() - t0) / 1e6f
+                        reader.acquireLatestImage()?.close()
+                    }
+                    return median(times.drop(5))
+                }
+                drag(false)
+                drag(true)
+                val bitmap = drag(false)
+                val surface = drag(true)
+                Log.i("FructusPerf", "device test drag, both paths: bitmap median=%.1f ms, surface median=%.1f ms".format(bitmap, surface))
+                assertTrue("surface $surface ms", surface <= 33f)
+                assertTrue("surface $surface ms is slower than bitmap $bitmap ms", surface <= bitmap + 1f)
+            }
+        } finally {
+            reader.close()
         }
     }
 }

@@ -33,6 +33,9 @@ class LiveStats(val renderMs: Float, val copyMs: Float, val drawn: Int, val reus
 /** The preview bitmap of [GlesRenderer.renderLive] (premultiplied, ARGB_8888, in the colour space of the source) and what it cost. */
 class LiveFrame(val bitmap: Bitmap, val stats: LiveStats)
 
+/** A picture [GlesRenderer.renderLiveSurface] drew to the display surface: its size in pixels and what it cost (copyMs is 0). */
+class SurfaceFrame(val width: Int, val height: Int, val stats: LiveStats)
+
 /** Result of one render: the 8-bit output and, on request, the linear RGBA16F values before step 15. */
 class RenderResult(val output: Bitmap, val linear: FloatArray?)
 
@@ -120,20 +123,35 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     /** GL_MAX_TEXTURE_SIZE of the driver. */
     val maxTextureSize: Int
 
+    private val assetManager = assets
+    private var vertexSource = ""
+
+    /** The configuration of the context when it can also make window surfaces; null when it cannot. */
+    private var windowConfig: EGLConfig? = null
+    private var windowSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var blit = 0
+
     init {
         val version = IntArray(2)
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) throw RenderException("eglInitialize failed")
-        val attribs = intArrayOf(
+        fun choose(attribs: IntArray): EGLConfig? {
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            return if (EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) && count[0] > 0) configs[0] else null
+        }
+        // One configuration for the pbuffer and for the window surface of the zero-copy preview, so that the
+        // context fits both; without such a configuration the renderer works as before and has no display.
+        windowConfig = choose(intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT or EGL14.EGL_WINDOW_BIT,
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_NONE,
+        ))
+        val config = windowConfig ?: choose(intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
             EGL14.EGL_NONE,
-        )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val count = IntArray(1)
-        if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] == 0) {
-            throw RenderException("no OpenGL ES 3 pbuffer configuration")
-        }
-        val config = configs[0]!!
+        )) ?: throw RenderException("no OpenGL ES 3 pbuffer configuration")
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         if (context == EGL14.EGL_NO_CONTEXT) throw RenderException("eglCreateContext failed")
@@ -146,6 +164,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         maxTextureSize = IntArray(1).also { GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, it, 0) }[0]
         val chain = JSONObject(assets.readText("shader/chain.json"))
         val vertex = assets.readText("shader/" + chain.getString("vertex"))
+        vertexSource = vertex
         val compiled = HashMap<String, Int>() // passes that share a fragment share one program
         fun programOf(fragment: String) = compiled.getOrPut(fragment) { program(vertex, assets.readText("shader/$fragment"), fragment) }
         fun pass(pass: JSONObject): PassDef {
@@ -281,6 +300,71 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * the thread of this renderer; the bitmap stays valid for the next [RING_SIZE] - 1 calls.
      */
     fun renderLive(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): LiveFrame {
+        val r = live(source, params, longEdge, false)!!
+        return LiveFrame(r.bitmap!!, r.stats)
+    }
+
+    /** Why the display surface does not work (a failed render into it, a lost surface); null while it does. */
+    var displayFailure: String? = null
+        private set
+
+    /** Whether the context can make window surfaces, so that [attachDisplay] can work. */
+    val displayCapable: Boolean get() = windowConfig != null
+
+    /** Whether a display surface is attached. */
+    val hasDisplay: Boolean get() = windowSurface != EGL14.EGL_NO_SURFACE
+
+    /**
+     * Makes [target] (the surface of the preview on screen) the place [renderLiveSurface] draws to. Call it on the
+     * thread of this renderer; it throws [RenderException] when the surface cannot be used.
+     */
+    fun attachDisplay(target: android.view.Surface) {
+        val config = windowConfig ?: throw RenderException("no EGL configuration for window surfaces")
+        detachDisplay()
+        displayFailure = null
+        if (blit == 0) blit = program(vertexSource, assetManager.readText("shader/blit.frag"), "blit")
+        val ws = EGL14.eglCreateWindowSurface(display, config, target, intArrayOf(EGL14.EGL_NONE), 0)
+        if (ws == EGL14.EGL_NO_SURFACE) {
+            throw RenderException("eglCreateWindowSurface failed: 0x" + Integer.toHexString(EGL14.eglGetError()))
+        }
+        val current = EGL14.eglMakeCurrent(display, ws, ws, context)
+        // The swap must not wait for the display: the preview is redrawn as fast as the sliders move.
+        if (current) EGL14.eglSwapInterval(display, 0)
+        val error = EGL14.eglGetError()
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        if (!current) {
+            EGL14.eglDestroySurface(display, ws)
+            throw RenderException("eglMakeCurrent on the display surface failed: 0x" + Integer.toHexString(error))
+        }
+        windowSurface = ws
+    }
+
+    /** Lets go of the display surface; call it before the surface is released. */
+    fun detachDisplay() {
+        val ws = windowSurface
+        if (ws == EGL14.EGL_NO_SURFACE) return
+        windowSurface = EGL14.EGL_NO_SURFACE
+        EGL14.eglMakeCurrent(display, surface, surface, context)
+        EGL14.eglDestroySurface(display, ws)
+    }
+
+    /**
+     * Like [renderLive], but the picture goes straight to the display surface: no readback, no bitmap. Returns the
+     * size of the picture, which the surface should have, or null when nothing was drawn (no surface, a source
+     * whose colours the surface cannot carry, a picture larger than one texture, a lost surface; [displayFailure]
+     * says which when it is an error): the caller then calls [renderLive].
+     */
+    fun renderLiveSurface(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): SurfaceFrame? {
+        if (windowSurface == EGL14.EGL_NO_SURFACE) return null
+        // A window surface carries no colour profile: only sRGB pictures look the same there as in a bitmap.
+        if (source.config != Bitmap.Config.ARGB_8888 || source.colorSpace != ColorSpace.get(ColorSpace.Named.SRGB)) return null
+        val r = live(source, params, longEdge, true) ?: return null
+        return SurfaceFrame(r.size.width, r.size.height, r.stats)
+    }
+
+    private class LiveResult(val bitmap: Bitmap?, val size: PixelSize, val stats: LiveStats)
+
+    private fun live(source: Bitmap, params: RenderParams, longEdge: Int, display: Boolean): LiveResult? {
         val started = System.nanoTime()
         val full = PixelSize(source.width, source.height)
         val target = previewSize(full, longEdge)
@@ -299,12 +383,13 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val limit = tileLimit(previewParams.geometry, maxTextureSize - 2 * (spatial.margin + frame.preMargin))
         if (limit < maxOf(size.width, size.height)) {
             // Too large for one texture (a huge preview size): take the tiled path, which keeps nothing.
-            return LiveFrame(renderPreview(source, params, longEdge), LiveStats((System.nanoTime() - started) / 1e6f, 0f, 0, 0))
+            if (display) return null
+            return LiveResult(renderPreview(source, params, longEdge), size, LiveStats((System.nanoTime() - started) / 1e6f, 0f, 0, 0))
         }
         val space = source.colorSpace?.takeIf { it is ColorSpace.Rgb } ?: ColorSpace.get(ColorSpace.Named.SRGB)
-        val bitmap = (ring?.takeIf { it.fits(size.width, size.height, space, scaled.hasAlpha()) }
+        val bitmap = if (display) null else (ring?.takeIf { it.fits(size.width, size.height, space, scaled.hasAlpha()) }
             ?: Ring(size.width, size.height, space, scaled.hasAlpha()).also { ring = it }).take()
-        val buffer = liveBuffer?.takeIf { it.capacity() == size.width * size.height * 4 }
+        val buffer = if (display) null else liveBuffer?.takeIf { it.capacity() == size.width * size.height * 4 }
             ?: ByteBuffer.allocateDirect(size.width * size.height * 4).order(ByteOrder.nativeOrder()).also { liveBuffer = it }
         cache = liveCache
         pooling = true
@@ -316,14 +401,16 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             val keys = HashMap<String, Long>()
             val guides = if ("local" in frame.active || "definition" in frame.active || "gym" in frame.active) analyse(tileSource, frame, keys) else emptyMap()
             try {
-                renderTile(tileSource, frame, guides, PixelRect(0, 0, size.width, size.height), false, keys, buffer)
+                renderTile(tileSource, frame, guides, PixelRect(0, 0, size.width, size.height), false, keys, buffer, display)
             } finally {
                 guides.values.forEach { release(it) }
             }
             liveCache.retainOnly(liveNames).forEach { delete(it.texture) }
             readStart = System.nanoTime()
-            buffer.rewind()
-            bitmap.copyPixelsFromBuffer(buffer)
+            if (buffer != null && bitmap != null) {
+                buffer.rewind()
+                bitmap.copyPixelsFromBuffer(buffer)
+            }
         } catch (e: Throwable) {
             // A failed render leaves unknown state behind: keep nothing of it.
             pooling = false
@@ -334,8 +421,58 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             cache = null
             pooling = false
         }
+        if (display && displayFailure != null) {
+            // The surface was lost or refused the frame: let go of it, the caller draws a bitmap instead.
+            detachDisplay()
+            return null
+        }
         val end = System.nanoTime()
-        return LiveFrame(bitmap, LiveStats((end - started) / 1e6f, (end - readStart) / 1e6f, drawnCount, reusedCount))
+        return LiveResult(bitmap, size, LiveStats((end - started) / 1e6f, (end - readStart) / 1e6f, drawnCount, reusedCount))
+    }
+
+    /**
+     * Draws [texture] (the finished picture, row 0 on top) to the display surface, upside down because the
+     * default framebuffer has row 0 at the bottom, and swaps. Scales if the surface does not have the picture's
+     * size yet (a change of size reaches the surface one frame late). Sets [displayFailure] instead of throwing.
+     */
+    private fun present(texture: Int) {
+        val ws = windowSurface
+        if (ws == EGL14.EGL_NO_SURFACE) {
+            displayFailure = "the display surface is gone"
+            return
+        }
+        if (!EGL14.eglMakeCurrent(display, ws, ws, context)) {
+            displayFailure = "eglMakeCurrent on the display surface failed: 0x" + Integer.toHexString(EGL14.eglGetError())
+            EGL14.eglMakeCurrent(display, surface, surface, context)
+            return
+        }
+        try {
+            val size = IntArray(1)
+            EGL14.eglQuerySurface(display, ws, EGL14.EGL_WIDTH, size, 0)
+            val width = size[0]
+            EGL14.eglQuerySurface(display, ws, EGL14.EGL_HEIGHT, size, 0)
+            val height = size[0]
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, width, height)
+            GLES30.glUseProgram(blit)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            uniform1i(blit, "u_src", 0)
+            uniform2f(blit, "u_size", width.toFloat(), height.toFloat())
+            GLES30.glBindVertexArray(vao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            val glError = GLES30.glGetError()
+            if (glError != GLES30.GL_NO_ERROR) displayFailure = "GL error 0x" + Integer.toHexString(glError) + " drawing to the display"
+            else if (!EGL14.eglSwapBuffers(display, ws)) {
+                displayFailure = "eglSwapBuffers failed: 0x" + Integer.toHexString(EGL14.eglGetError())
+            }
+        } finally {
+            EGL14.eglMakeCurrent(display, surface, surface, context)
+        }
     }
 
     /** Frees everything the live preview keeps: its cache, the pool of textures and the buffers. */
@@ -549,7 +686,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      */
     private fun renderTile(
         source: TileSource, frame: Frame, guides: Map<String, Int>, t: PixelRect, keepLinear: Boolean,
-        keys: MutableMap<String, Long>? = null, live: ByteBuffer? = null,
+        keys: MutableMap<String, Long>? = null, live: ByteBuffer? = null, display: Boolean = false,
     ): Pair<ByteBuffer, FloatArray?> {
         val params = frame.params
         val spatial = frame.spatial
@@ -606,7 +743,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 uniform2f(program, "u_max", (upright.width - 1).toFloat(), (upright.height - 1).toFloat())
                 passUniforms(pass, frame)
                 // Set on every pass of every render, as the program keeps the value of the last one.
-                uniform1i(program, "u_premul", if (live != null) 1 else 0)
+                uniform1i(program, "u_premul", if (live != null || display) 1 else 0)
             }
             val inputs = reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }
             val target: Int
@@ -630,10 +767,17 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 if (last == i && name !in guides) textures.remove(name)?.let { release(it) }
             }
         }
-        val out = live ?: ByteBuffer.allocateDirect(t.width * t.height * 4).order(ByteOrder.nativeOrder())
-        out.clear()
-        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
-        GLES30.glReadPixels(t.left - area.left, t.top - area.top, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
+        val out: ByteBuffer
+        if (display) {
+            // Zero copy: the picture goes from its texture to the display surface, nothing is read back.
+            present(textures.getValue("output"))
+            out = ByteBuffer.allocate(0)
+        } else {
+            out = live ?: ByteBuffer.allocateDirect(t.width * t.height * 4).order(ByteOrder.nativeOrder())
+            out.clear()
+            GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+            GLES30.glReadPixels(t.left - area.left, t.top - area.top, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
+        }
         textures.filterKeys { it !in guides }.values.forEach { release(it) }
         checkError("render")
         return out to linear
@@ -900,6 +1044,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     }
 
     override fun close() {
+        detachDisplay()
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)

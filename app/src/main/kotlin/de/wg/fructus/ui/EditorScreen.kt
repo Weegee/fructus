@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
@@ -102,6 +103,7 @@ fun EditorScreen(
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     filterThumbnails: Map<String?, android.graphics.Bitmap> = emptyMap(),
     previewOrientation: Orientation? = null,
+    previewSurface: PreviewSurfaceHost? = null,
 ) {
     FramePerfLog()
     HighFrameRate()
@@ -122,7 +124,7 @@ fun EditorScreen(
                 contentWindowInsets = WindowInsets.safeDrawing,
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxHeight(), cropShown, cropShownIs)
+                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxHeight(), cropShown, cropShownIs, previewSurface)
                     // The slider and the area bar stay put; at large text only the part above scrolls (in the crop area the ruler scrolls too).
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -143,7 +145,7 @@ fun EditorScreen(
                 bottomBar = { AreaBar(controller.area, controller::selectArea) },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth(), cropShown, cropShownIs)
+                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth(), cropShown, cropShownIs, previewSurface)
                     ToolZone(controller, upright, filterThumbnails)
                 }
             }
@@ -161,12 +163,12 @@ private val PANEL_WIDTH = 400.dp
 @Composable
 private fun ImageArea(
     controller: EditorController, original: ImageBitmap?, shown: ImageBitmap?, upright: ImageSize?, modifier: Modifier,
-    cropShown: ImageBitmap?, cropShownIs: Orientation?,
+    cropShown: ImageBitmap?, cropShownIs: Orientation?, previewSurface: PreviewSurfaceHost?,
 ) {
     if (controller.area == Area.CROP && !controller.comparing && cropShown != null && upright != null) {
         CropCanvas(controller, cropShown, upright, modifier, cropShownIs)
     } else {
-        ImageCanvas(original, shown, controller.comparing, modifier)
+        ImageCanvas(original, shown, controller.comparing, modifier, previewSurface)
     }
 }
 
@@ -226,7 +228,7 @@ private var SemanticsPropertyReceiver.imageZoom by ImageZoom
  * zoom lives here, so the original shown during Compare sits in the same place (T-CMP-1).
  */
 @Composable
-private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: Boolean, modifier: Modifier) {
+private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: Boolean, modifier: Modifier, surface: PreviewSurfaceHost? = null) {
     var scale by remember(original) { mutableFloatStateOf(1f) }
     var offset by remember(original) { mutableStateOf(Offset.Zero) }
     val transform = rememberTransformableState { zoom, pan, _ ->
@@ -244,6 +246,8 @@ private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: 
             .transformable(transform),
         contentAlignment = Alignment.Center,
     ) {
+        val frameSize = if (surface?.wanted == true) surface.frameSize else null
+        val onSurface = frameSize != null && !comparing
         if (shown == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
@@ -259,8 +263,22 @@ private fun ImageCanvas(original: ImageBitmap?, shown: ImageBitmap?, comparing: 
                     scaleY = scale
                     translationX = offset.x
                     translationY = offset.y
+                    // Under the surface that shows the live picture the bitmap is the stale one: hide it, keep its semantics.
+                    alpha = if (onSurface) 0f else 1f
                 },
             )
+            if (surface != null && surface.wanted) {
+                // Zero-copy preview: the renderer draws straight to this surface; zoom and pan move it like the bitmap.
+                PreviewSurface(
+                    surface, frameSize ?: IntSize(shown.width, shown.height), visible = onSurface && !comparing,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+                )
+            }
             if (comparing) {
                 Surface(
                     shape = MaterialTheme.shapes.small,

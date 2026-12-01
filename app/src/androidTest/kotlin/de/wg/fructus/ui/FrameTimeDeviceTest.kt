@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
 import android.view.Choreographer
 import android.view.FrameMetrics
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,7 +45,8 @@ import kotlin.math.sin
 
 /**
  * Frame times of the editor while a slider is dragged and while the picture is turned and mirrored, on the
- * display's own rate (120 Hz on the Pixel 8 Pro). It hosts the real [EditorScreen] with the real renderer and
+ * display's own rate (120 Hz on the Pixel 8 Pro), once with the bitmap path and once with the zero-copy surface
+ * path, so the two can be compared. It hosts the real [EditorScreen] with the real renderer and
  * the same loop as the view model (latest edit wins, render on its own thread) and takes the time the app needs
  * per frame from FrameMetrics. Pass marks: p90 at most 8.3 ms and at most 1 % of the frames over that.
  * UNVERIFIED until it has run on the phone; the numbers go to `adb logcat -s FructusPerf`.
@@ -76,17 +79,37 @@ class FrameTimeDeviceTest {
     }
 
     @Test
-    fun sliderDragAndTurnsRunAtTheDisplayRate() {
+    fun sliderDragAndTurnsRunAtTheDisplayRateOnTheBitmapPath() = run(useSurface = false)
+
+    @Test
+    fun sliderDragAndTurnsRunAtTheDisplayRateOnTheSurfacePath() = run(useSurface = true)
+
+    private fun run(useSurface: Boolean) {
+        val path = if (useSurface) "surface" else "bitmap"
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val source = picture()
         val controller = EditorController()
         val original = source.asImageBitmap()
         var preview by mutableStateOf<ImageBitmap?>(null)
+        var surfaceFrame by mutableStateOf<IntSize?>(null)
         var orientation by mutableStateOf<Orientation?>(null)
         val glThread = Executors.newSingleThreadExecutor { Thread(it, "FrameTimeRender") }
         val gl = glThread.asCoroutineDispatcher()
         var renderer: GlesRenderer? = null
         val scope = CoroutineScope(Dispatchers.Main)
+        val host = object : PreviewSurfaceHost {
+            override val wanted get() = useSurface
+            override val frameSize get() = surfaceFrame
+            override fun attach(surface: Surface) {
+                glThread.execute { runCatching { (renderer ?: GlesRenderer(context.assets).also { renderer = it }).attachDisplay(surface) }
+                    .onFailure { Log.w("FructusPerf", "device test: surface path failed: ${it.message}") } }
+            }
+
+            override fun detach() {
+                glThread.submit { renderer?.detachDisplay() }.get(2, TimeUnit.SECONDS)
+                surfaceFrame = null
+            }
+        }
         val phases = listOf(Phase("slider drag", 5), Phase("turn and mirror", 6))
         val done = CountDownLatch(1)
         var refreshRate = 0f
@@ -95,7 +118,7 @@ class FrameTimeDeviceTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     FructusTheme(dark = false) {
-                        EditorScreen(controller, original, preview, onClose = {}, onDone = {}, previewOrientation = orientation)
+                        EditorScreen(controller, original, preview, onClose = {}, onDone = {}, previewOrientation = orientation, previewSurface = host)
                     }
                 }
                 refreshRate = activity.display?.refreshRate ?: 0f
@@ -105,12 +128,18 @@ class FrameTimeDeviceTest {
                         .distinctUntilChanged()
                         .conflate()
                         .collect { params ->
-                            val frame = withContext(gl) {
+                            val drawn = withContext(gl) {
                                 val r = renderer ?: GlesRenderer(context.assets).also { renderer = it }
-                                r.renderLive(source, params)
+                                val onSurface = if (useSurface && r.hasDisplay) r.renderLiveSurface(source, params) else null
+                                if (onSurface != null) IntSize(onSurface.width, onSurface.height) to null
+                                else null to r.renderLive(source, params).bitmap
                             }
-                            orientation = Orientation(params.geometry.quarterTurns, params.geometry.mirror, params.geometry.crop != null)
-                            preview = frame.bitmap.asImageBitmap()
+                            if (drawn.first != null) surfaceFrame = drawn.first
+                            else {
+                                surfaceFrame = null
+                                orientation = Orientation(params.geometry.quarterTurns, params.geometry.mirror, params.geometry.crop != null)
+                                preview = drawn.second!!.asImageBitmap()
+                            }
                         }
                 }
                 val handler = Handler(Looper.getMainLooper())
@@ -167,7 +196,7 @@ class FrameTimeDeviceTest {
             val p99 = sorted[(sorted.size * 99 / 100).coerceAtMost(sorted.size - 1)] / 1e6
             val janky = sorted.count { it > budget } * 100.0 / sorted.size
             val fps = p.frames / p.seconds.toDouble()
-            Log.i("FructusPerf", "device test ${p.name}: display=%.0f Hz frames/s=%.0f p50=%.1f p90=%.1f p99=%.1f ms janky=%.1f %%"
+            Log.i("FructusPerf", "device test $path path, ${p.name}: display=%.0f Hz frames/s=%.0f p50=%.1f p90=%.1f p99=%.1f ms janky=%.1f %%"
                 .format(refreshRate, fps, p50, p90, p99, janky))
             if (p90 > budget / 1e6) failures += "${p.name}: p90 %.1f ms over 8.3 ms".format(p90)
             if (janky > 1.0) failures += "${p.name}: %.1f %% of the frames over 8.3 ms".format(janky)

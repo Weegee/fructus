@@ -4,6 +4,7 @@ package de.wg.fructus
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -32,7 +33,9 @@ import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.ui.EditorScreen
 import de.wg.fructus.ui.ExportActions
 import de.wg.fructus.ui.ExportSheet
+import de.wg.fructus.ui.EXTRA_PREVIEW_PATH
 import de.wg.fructus.ui.FructusTheme
+import de.wg.fructus.ui.PreviewPath
 import de.wg.fructus.ui.StartScreen
 
 /** The only activity: start view and editor. */
@@ -44,13 +47,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // A recreated activity (rotation, process death) already holds its image in the draft.
         if (savedInstanceState == null) openFrom(intent)
+        chooseDebugPreviewPath(intent)
         setContent { FructusTheme { FructusApp(model, ::returnResult, ::leaveEditor) } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        chooseDebugPreviewPath(intent)
         openFrom(intent)
+    }
+
+    /** Debug builds: `--es preview_path surface|bitmap|auto` picks the way the preview reaches the screen. */
+    private fun chooseDebugPreviewPath(intent: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        intent.getStringExtra(EXTRA_PREVIEW_PATH)?.let { model.previewPath = PreviewPath.parse(it) }
     }
 
     override fun onStart() {
@@ -153,6 +164,7 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
                 original = model.original,
                 preview = model.preview,
                 previewOrientation = model.previewOrientation,
+                previewSurface = model,
                 onClose = onLeaveEditor,
                 onDone = model::openExport,
                 snackbar = snackbar,

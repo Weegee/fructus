@@ -184,12 +184,22 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   by running the uniform setup dry). A pass whose key is unchanged is not drawn, so a late slider (Vignette) draws
   few passes, an early one (Exposure) more. The guide image and the analysis passes are cached the same way. 200 MB
   at most; `releasePreviewCaches()` empties it (before an export, on low memory).
+- Zero-copy path (`renderLiveSurface`, `PreviewSurface.kt`). The editor shows a texture view (Compose
+  `AndroidEmbeddedExternalSurface`, so zoom, pan and Compare are layer transforms) of the size of the picture. The
+  renderer makes a window surface of it with the context's own EGL configuration (RGBA 8888, pbuffer and window
+  bit), draws the finished 8-bit texture upside down with `blit.frag` and swaps: no `glReadPixels`, no bitmap, no
+  12 MB upload per update. Only sRGB pictures take this path (a window surface carries no colour profile); any
+  other source, a failed attach or a lost surface falls back to the bitmap path, and the reason goes to
+  `FructusPerf` ("surface path off, using bitmaps: ..."). The crop area and Compare keep using bitmaps.
+  Debug switch: `adb shell am start -n de.wg.fructus/.MainActivity --es preview_path surface|bitmap|auto`
+  (debuggable builds only; the default is auto: surface, bitmap as fallback).
 - Turn and mirror: the screen draws the preview it has, turned to the new orientation on the GPU (`graphicsLayer`
   spin or flip, 220 ms), and swaps in the new render when it arrives. `Orientation.kt` holds the maths.
 - Frame rate: `HighFrameRate` asks for `REQUESTED_FRAME_RATE_CATEGORY_HIGH`. Nothing else sets a rate.
 - Measure on the phone: `adb logcat -s FructusPerf` prints per update `render`, `copy`, passes drawn and cached and the
   latency to the new preview, and once a second the frame count, median, p90 and janky frames. UNVERIFIED until run.
-  Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, export unchanged, median at most
-  33 ms on 12 MP) and `FrameTimeDeviceTest` (app: slider drag and turns at 120 Hz, p90 at most 8.3 ms, at most 1 % janky).
+  Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, the surface equals the bitmap,
+  export unchanged, median at most 33 ms on 12 MP, both paths timed) and `FrameTimeDeviceTest` (app: slider drag and
+  turns at 120 Hz on each path, p90 at most 8.3 ms, at most 1 % janky).
 - `bench/perf_passes.py [stage...]` times the chain pass by pass with Mesa (glFinish after each draw), to find the
   expensive passes without the phone.
