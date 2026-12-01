@@ -6,6 +6,13 @@ permissions, has no network access and no account.
 
 It needs Android 17 or newer.
 
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_adjust.jpg" alt="Adjust tab with sliders for exposure, brilliance and shadows on a photo of an old town street" width="24%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_filters.jpg" alt="Filters tab with the Strong filter applied to a fruit platter" width="24%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_crop.jpg" alt="Crop tab with a 16:9 frame and the straighten dial on a mountain lake" width="24%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_export.jpg" alt="Save and share sheet with Save as copy, Replace original, Share and Copy to clipboard" width="24%">
+</p>
+
 ## Install
 
 On the phone, with [Obtainium](https://obtainium.imranr.dev/) installed, tap the badge. Obtainium adds Fructus with
@@ -39,6 +46,7 @@ Closing the app keeps your edits as a draft for 7 days.
 - [Save, share or copy](docs/export.md), including format and size
 - [Replace the original](docs/replace-original.md)
 - [What changed](CHANGELOG.md)
+- [Report a problem or suggest an idea](https://github.com/Weegee/fructus/issues/new/choose)
 
 ## Build from source
 

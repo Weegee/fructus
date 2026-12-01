@@ -13,6 +13,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += "arm64-v8a"
+            // x86_64 only for emulator runs such as the README screenshots.
+            if (providers.gradleProperty("fructus.emulator").isPresent) {
+                abiFilters += "x86_64"
+            }
         }
         externalNativeBuild {
             cmake {
