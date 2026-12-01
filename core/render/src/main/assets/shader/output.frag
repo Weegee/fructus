@@ -10,6 +10,7 @@ uniform int u_transfer; // 0: sRGB curve, 1: linear
 uniform vec3 u_luma;
 uniform ivec2 u_origin;
 uniform float u_ditherAmount; // 1.0: one 8-bit step peak to peak, 0.0: none
+uniform int u_premul; // 1: write premultiplied colours (the preview, read straight into a bitmap); the export leaves it 0
 out vec4 o_color;
 
 vec3 linearToSrgb(vec3 c) {
@@ -56,4 +57,5 @@ void main() {
         quantize(rgb.b, h * 0x85ebca6bu + 2u),
         floor(clamp(c.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0 // alpha without dither
     );
+    if (u_premul != 0 && o_color.a < 1.0) o_color.rgb = floor(o_color.rgb * 255.0 * o_color.a + 0.5) / 255.0;
 }

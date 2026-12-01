@@ -12,6 +12,7 @@
 - "Format and size" offers a smaller file, keeps or drops HDR and can remove the location.
 - New crop area: rotate by 90°, mirror, straighten up to 45° and crop with a frame, free or in a fixed aspect ratio (original, square, 4:3, 3:2, 16:9, 5:4, 7:5, portrait or landscape). HDR photos keep their HDR.
 - Edited photos with a wide colour profile (Display P3, as Pixel cameras take) keep their colours when saved; they no longer look oversaturated.
+- Faster preview: sliders update the photo without waiting, and turning or mirroring plays a short animation instead of a stretched picture. The editor asks for the display's highest refresh rate.
 
 ## 20261130.01 (2026-11-30)
 

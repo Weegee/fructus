@@ -46,6 +46,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -121,7 +124,10 @@ private val RULER_DEGREE = 12.dp
  * The view keeps still while a handle or the ruler is dragged and fits the frame again on release.
  */
 @Composable
-fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageSize, modifier: Modifier = Modifier) {
+fun CropCanvas(
+    controller: EditorController, shown: ImageBitmap, upright: ImageSize, modifier: Modifier = Modifier,
+    shownIs: Orientation? = null,
+) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val description = stringResource(R.string.crop_frame)
@@ -135,6 +141,11 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
         val rect = crop.rect(upright)
         val target = fitView(rect, width, height, margin)
         val view = remember { Animatable(target, CropView.Converter) }
+        // The picture on screen may be older than the turns and the mirror: it is drawn turned to the current ones,
+        // never stretched to the new shape, and a spin or flip covers the time until the new preview arrives.
+        val current = Orientation(crop.quarterTurns, crop.mirror)
+        val reorient = reorientation(shownIs ?: current, current)
+        val spin = remember { SpinState() }
         // While the image is dragged the frame stays on the screen and the view follows the crop.
         var moving by remember { mutableStateOf(false) }
         val dragging = controller.cropDragging
@@ -145,14 +156,33 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
             tween(durationMillis = if (handleDragging) 120 else 400, delayMillis = if (handleDragging) 0 else 1000),
             label = "crop hint",
         )
-        LaunchedEffect(target, dragging) {
-            if (!dragging) view.animateTo(target, tween(250))
+        LaunchedEffect(target, dragging, current) {
+            if (current != spin.settled) {
+                // Turn or mirror: the frame and the picture start in the old orientation and move into the new one.
+                val change = reorientation(spin.settled ?: current, current)
+                spin.begin(change, spin.fit / target.scale)
+                spin.settled = current
+                spin.fit = target.scale
+                view.snapTo(target)
+                spin.progress.animateTo(1f, tween(SPIN_MS))
+            } else if (!dragging) {
+                spin.fit = target.scale
+                view.animateTo(target, tween(250))
+            }
         }
+        if (spin.settled == null) spin.settled = current
+        if (spin.fit == 0f) spin.fit = target.scale
         val shownView = if (moving) view.value.copy(cx = rect.centerX.toFloat(), cy = rect.centerY.toFloat()) else view.value
         val latest by rememberUpdatedState(Triple(shownView, rect, upright))
 
         Canvas(
             Modifier.fillMaxSize().testTag("crop-canvas")
+                .graphicsLayer {
+                    val rest = 1f - spin.progress.value
+                    rotationZ = spin.degrees * rest
+                    scaleX = (if (spin.flip) 1f - 2f * rest else 1f) * (1f + (spin.scale - 1f) * rest)
+                    scaleY = 1f + (spin.scale - 1f) * rest
+                }
                 .semantics { contentDescription = description }
                 .pointerInput(width, height) {
                     awaitEachGesture {
@@ -185,9 +215,36 @@ fun CropCanvas(controller: EditorController, shown: ImageBitmap, upright: ImageS
                     }
                 },
         ) {
-            drawCrop(shown, upright, crop, shownView, frameOnScreen(rect, shownView, width, height))
+            drawCrop(shown, upright, crop, shownView, frameOnScreen(rect, shownView, width, height), reorient)
         }
         if (hintAlpha > 0f) AspectHint(crop.aspect, Modifier.align(Alignment.TopCenter).alpha(hintAlpha))
+    }
+}
+
+/** Duration of the spin or flip after Turn and Mirror, in milliseconds: long enough to see, shorter than a slow render. */
+private const val SPIN_MS = 220
+
+/**
+ * The animation after a turn or mirror: the canvas starts [degrees] turned (and flipped when [flip], at [scale] times
+ * its size) and moves into place as [progress] goes from 0 to 1. [settled] is the orientation the canvas drew last
+ * and [fit] the zoom that fitted it, to start the next one from there.
+ */
+@Stable
+private class SpinState {
+    val progress = Animatable(1f)
+    var degrees by mutableFloatStateOf(0f)
+    var flip by mutableStateOf(false)
+    var scale by mutableFloatStateOf(1f)
+    var settled: Orientation? = null
+    var fit = 0f
+
+    /** Starts from what is still on screen of a spin that was cut short, plus the change [by] that came now. */
+    suspend fun begin(by: Reorientation, ratio: Float) {
+        val rest = 1f - progress.value
+        degrees = -by.degrees + degrees * rest
+        flip = by.mirror
+        scale = (ratio.takeIf { it.isFinite() && it > 0f } ?: 1f) * (1f + (scale - 1f) * rest)
+        progress.snapTo(0f)
     }
 }
 
@@ -209,14 +266,25 @@ private fun AspectHint(aspect: AspectRatio, modifier: Modifier = Modifier) {
     }
 }
 
-private fun DrawScope.drawCrop(shown: ImageBitmap, upright: ImageSize, crop: Crop, view: CropView, frame: androidx.compose.ui.geometry.Rect) {
+private fun DrawScope.drawCrop(
+    shown: ImageBitmap, upright: ImageSize, crop: Crop, view: CropView, frame: androidx.compose.ui.geometry.Rect,
+    reorient: Reorientation = Reorientation(0, false),
+) {
     withTransform({
         translate(size.width / 2, size.height / 2)
         scale(view.scale, view.scale, Offset.Zero)
         translate(-view.cx, -view.cy)
         rotate(crop.angleDegrees.toFloat(), Offset.Zero)
-        translate(-upright.width / 2f, -upright.height / 2f)
-        scale(upright.width / shown.width.toFloat(), upright.height / shown.height.toFloat(), Offset.Zero)
+        // The picture is centred on the origin, turned to the orientation of the crop and scaled to its size.
+        if (reorient.mirror) scale(-1f, 1f, Offset.Zero)
+        rotate(reorient.quarterTurns * 90f, Offset.Zero)
+        val sideways = reorient.quarterTurns % 2 == 1
+        scale(
+            (if (sideways) upright.height else upright.width) / shown.width.toFloat(),
+            (if (sideways) upright.width else upright.height) / shown.height.toFloat(),
+            Offset.Zero,
+        )
+        translate(-shown.width / 2f, -shown.height / 2f)
     }) { drawImage(shown) }
 
     clipRect(frame.left, frame.top, frame.right, frame.bottom, ClipOp.Difference) {

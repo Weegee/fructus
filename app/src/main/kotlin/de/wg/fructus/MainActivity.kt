@@ -152,6 +152,7 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
                 controller = model.controller,
                 original = model.original,
                 preview = model.preview,
+                previewOrientation = model.previewOrientation,
                 onClose = onLeaveEditor,
                 onDone = model::openExport,
                 snackbar = snackbar,

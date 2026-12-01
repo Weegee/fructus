@@ -2,8 +2,10 @@
 package de.wg.fructus
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.IntentSender
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -36,6 +38,7 @@ import de.wg.fructus.core.io.Via
 import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
+import de.wg.fructus.ui.Orientation
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.io.ExportOptions
@@ -64,6 +67,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -85,6 +89,22 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     val controller = EditorController(onCommit = ::persist)
 
+    /** Gives the live preview's cache back to the system when it runs short of memory. */
+    private val trimCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) glThread.execute { renderer?.releasePreviewCaches() }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+        override fun onLowMemory() {
+            glThread.execute { renderer?.releasePreviewCaches() }
+        }
+    }
+
+    init {
+        app.registerComponentCallbacks(trimCallbacks)
+    }
+
     /** The tiles of the filter strip; they render on the preview thread, so the renderer is never shared. */
     private val thumbnails = FilterThumbnails(
         PreviewRenderer { source, params, longEdge -> glRenderer().renderPreview(source, params, longEdge) },
@@ -101,6 +121,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     var original by mutableStateOf<ImageBitmap?>(null)
         private set
     var preview by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    /** What [preview] shows: turns, mirror and whether the crop is applied. It changes together with [preview]. */
+    var previewOrientation by mutableStateOf<Orientation?>(null)
         private set
 
     /** A message for the snackbar, as a string resource; null when there is none. */
@@ -157,8 +181,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }
                 }
                 .distinctUntilChanged()
+                .onEach { changedAt = System.nanoTime() }
                 .conflate()
-                .collect { next -> if (next != null) preview = render(next.first, next.second) }
+                .collect { next ->
+                    if (next != null) {
+                        val image = render(next.first, next.second)
+                        val g = next.second.geometry
+                        previewOrientation = Orientation(g.quarterTurns, g.mirror, cropped = g.crop != null)
+                        preview = image
+                        Log.d(PERF, "update latency=%.1f ms".format((System.nanoTime() - changedAt) / 1e6))
+                    }
+                }
         }
         viewModelScope.launch {
             // The tiles render only while the filter area is open; leaving it keeps them for the same image.
@@ -250,6 +283,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         controller.commitPending()
         show(Screen.START)
         refreshCard()
+        glThread.execute { renderer?.releasePreviewCaches() }
     }
 
     /** Commits a drag cut short (rotation, app sent to the background). */
@@ -331,10 +365,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun glRenderer(): GlesRenderer =
         renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
 
+    /** When the edit last changed, for the latency in the log under [PERF]. */
+    private var changedAt = 0L
+
     private suspend fun render(source: Bitmap, params: de.wg.fructus.core.render.RenderParams): ImageBitmap =
         withContext(gl) {
             try {
-                glRenderer().renderPreview(source, params).asImageBitmap()
+                val frame = glRenderer().renderLive(source, params)
+                val s = frame.stats
+                Log.d(PERF, "preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.copyMs, s.drawn, s.reused))
+                frame.bitmap.asImageBitmap()
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
                 source.asImageBitmap()
@@ -615,6 +655,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exporter.export(store.sourceFile, d.sourceName, params, opts, name) { bitmap, p ->
             withContext(gl) {
                 val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
+                // The export needs the memory the live preview keeps; the next preview render fills it again.
+                r.releasePreviewCaches()
                 r.render(BitmapTileSource(bitmap), p).output
             }
         }
@@ -636,12 +678,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     }
 
     override fun onCleared() {
+        getApplication<Application>().unregisterComponentCallbacks(trimCallbacks)
         glThread.execute { renderer?.close() }
         glThread.shutdown()
     }
 
     private companion object {
         const val TAG = "Fructus"
+
+        /** Log tag of the timings of the preview; read with `adb logcat -s FructusPerf`. */
+        const val PERF = "FructusPerf"
 
         fun versionName(app: Application): String =
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
