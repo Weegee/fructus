@@ -133,3 +133,16 @@ key goes to the folder of `--key-dir`, never next to the sheets.
 
 Results and the decisions: [entscheidungen/](entscheidungen/). The unit tests in `bench/tests/test_lokal.py`
 use synthetic images only and run with `make test`.
+
+## Compare the filter looks
+
+`bench/filter_ab.py` runs the filter looks (`bench/filter/look.frag`, one JSON of parameters per look) and the
+body filter "Gym" with Mesa, fits looks to their targets, times them and writes example sheets for the
+pick. The photos for the sheets are public images outside the repository.
+
+```sh
+python3 bench/filter_ab.py sheet --photos ~/Bilder/fructus-filter/bilder --out ~/Bilder/fructus-filter/blaetter
+```
+
+Results and the draft decision: [entscheidungen/filters.md](entscheidungen/filters.md). The unit tests are in
+`bench/tests/test_filter.py` and run with `make test`.
