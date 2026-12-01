@@ -177,4 +177,22 @@ class EditorViewModelHardeningTest {
         // T-PRIV-1: nothing of the source is left in the app's storage.
         assertTrue(sessionDir.listFiles().orEmpty().isEmpty())
     }
+
+    /** "Close this view and try again" holds: the second opening does not show the cached failure. */
+    @Test
+    fun aFailedExportIsTriedAgainWhenTheSheetOpensAgain() {
+        draftWithImage()
+        val model = EditorViewModel(app, SavedStateHandle(mapOf("editor_open" to true)))
+        waitFor("editor open") { model.screen == Screen.EDITOR && model.original != null }
+        val source = File(sessionDir, "source")
+        val bytes = source.readBytes()
+        source.delete()
+        model.openExport()
+        waitFor("failed export") { model.exportSheet?.failed == true }
+        model.closeExport()
+        source.writeBytes(bytes)
+        model.openExport()
+        waitFor("second export") { model.exportSheet?.sizeText != null }
+        assertEquals(false, model.exportSheet?.failed)
+    }
 }

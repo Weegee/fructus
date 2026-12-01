@@ -834,8 +834,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val params = { size: ImageSize -> live.toRenderParams(size) }
         val unchanged = live.isDefault
         val key = Triple(d.session, controller.live, options)
-        if (exportKey == key && exportJob?.isCancelled == false) {
-            exportJob?.let { job -> if (job.isCompleted) viewModelScope.launch { showExport(job.await()) } }
+        val running = exportJob
+        // A finished export that failed is not kept: opening the sheet again tries once more.
+        val failed = running != null && running.isCompleted && !running.isCancelled && running.getCompleted() == null
+        if (exportKey == key && running?.isCancelled == false && !failed) {
+            if (running.isCompleted) viewModelScope.launch { showExport(running.await()) }
             return
         }
         exportJob?.cancel()
