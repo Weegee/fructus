@@ -141,7 +141,9 @@ class GymJob(pl.Job):
                 k = np.ones(8, np.float32)
             ab, bscale = self.guide_of(cur, p.guide_sigma, GUIDE_EDGE)
             nxt = keep(self._target())
-            g.draw("mod_apply.frag", nxt, {"u_src": cur, "u_ab": ab}, u_bscale=bscale, u_A=a, u_K=k)
+            # The app's own pass (core/render local.frag), as the local sliders use it.
+            g.draw("app:local.frag", nxt, {"u_src": cur, "u_ab": ab}, u_srcOrigin=(0, 0),
+                   u_srcSize=(self.width, self.height), u_luma=LUMA, u_A=a, u_K=k, u_detailCap=0.0)
             g.free(ab)
             cur = nxt
         mid = cur
