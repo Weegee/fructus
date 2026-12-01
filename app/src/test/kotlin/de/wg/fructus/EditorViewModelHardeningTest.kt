@@ -178,6 +178,21 @@ class EditorViewModelHardeningTest {
         assertTrue(sessionDir.listFiles().orEmpty().isEmpty())
     }
 
+    /** T-PRIV-1: the finished exports hold the edited photo at full size; discarding the draft removes them too. */
+    @Test
+    fun discardingTheDraftDeletesFinishedExports() {
+        draftWithImage()
+        val model = EditorViewModel(app, SavedStateHandle())
+        waitFor("draft card") { model.draftCard != null }
+        // Only now: the start clears the export folder by itself.
+        val export = File(app.cacheDir, "export").apply { mkdirs() }
+        listOf("export.jpg", "other.jpg", "before-replace").forEach { File(export, it).writeText("photo") }
+        val shared = File(app.cacheDir, "share/x.jpg").apply { parentFile!!.mkdirs(); writeText("photo") }
+        model.discardDraft()
+        waitFor("empty export folder") { File(app.cacheDir, "export").listFiles().isNullOrEmpty() }
+        assertTrue(shared.isFile)
+    }
+
     /** "Close this view and try again" holds: the second opening does not show the cached failure. */
     @Test
     fun aFailedExportIsTriedAgainWhenTheSheetOpensAgain() {

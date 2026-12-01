@@ -364,6 +364,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** Deletes the session: the source copy, the draft and the persistable grant of its source. */
     fun discardDraft() {
         val old = draft
+        // Undo of a replace needs its copy for as long as the snackbar offers it; undoReplaceExpired removes it then.
+        val keep = if (canUndoReplace) replaced?.second else null
+        if (keep == null) replaced = null
         opens++
         draft = null
         draftCard = null
@@ -375,7 +378,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         preview = null
         thumbnails.clear()
         viewModelScope.launch {
-            withContext(io) { store.clear() }
+            withContext(io) {
+                store.clear()
+                // The finished exports hold the edited photo at full size (T-PRIV-1).
+                File(getApplication<Application>().cacheDir, CacheCleaner.EXPORT).listFiles()?.forEach { if (it != keep) it.delete() }
+            }
             SourceAccess.release(getApplication(), old?.source)
         }
     }
@@ -765,6 +772,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** The snackbar for "Original replaced." is gone; Undo is no longer offered. */
     fun undoReplaceExpired() {
         canUndoReplace = false
+        // The session was discarded while Undo was still offered: its copy of the source goes now.
+        if (draft == null) replaced?.let { (_, before) ->
+            replaced = null
+            viewModelScope.launch(io) { before.delete() }
+        }
     }
 
     /** Undo of "Replace original": writes the source as it was back, checked like the replace. */
