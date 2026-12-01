@@ -219,14 +219,25 @@ class GymFilter(unittest.TestCase):
         out = self.render(img, 0)
         self.assertLessEqual(int(np.abs(out.astype(int) - img).max()), 1)
 
-    def test_skin_keeps_its_hue_and_gets_darker(self):
+    def test_skin_keeps_its_hue_and_gets_a_little_lighter(self):
         skin = np.full((64, 64, 3), (205, 150, 120), np.uint8)
         out = self.render(skin, 100)
         before = model.oklab(model.srgb_to_linear(skin[0, 0] / 255.0))
         after = model.oklab(model.srgb_to_linear(out[32, 32] / 255.0))
         hue = lambda lab: np.degrees(np.arctan2(lab[2], lab[1]))  # noqa: E731
         self.assertLess(abs(hue(after) - hue(before)), 1.5)
-        self.assertLess(after[0], before[0])
+        self.assertGreater(after[0], before[0])
+        self.assertLess(after[0], before[0] + 0.05)
+
+    def test_lit_skin_gains_more_chroma_than_dark_hair_and_beard(self):
+        chroma = lambda rgb: float(np.hypot(*model.oklab(model.srgb_to_linear(np.asarray(rgb) / 255.0))[1:]))  # noqa: E731
+        ratios = []
+        for rgb in ((205, 150, 120), (110, 66, 44)):                 # lit skin, dark warm hair
+            img = np.full((64, 64, 3), rgb, np.uint8)
+            out = self.render(img, 100, GymParams(stages=(5,)))
+            ratios.append(chroma(out[32, 32]) / chroma(img[0, 0]))
+        self.assertGreater(ratios[0], 1.25)
+        self.assertLess(ratios[1], 1.2)
 
     @staticmethod
     def hue(rgb):

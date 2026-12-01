@@ -4,10 +4,12 @@
 //   skin weight w: 1 around the skin hue line (Oklab hue u_skinHue +- 22 degrees), falling to 0 at +-46 degrees,
 //     and only for moderate chroma and lightness, so sky, plants and clothes are left alone; the window is wide
 //     because pale and flushed skin under cool light sits well below the textbook line (a hue of 10 to 25);
-//   skin: the tint and the chroma gain do not rotate the hue; lightness drops by u_skinDark (a tan is darker
-//     and richer), chroma grows by u_skinChroma only; the hue is pulled up to u_skinWarm degrees towards
-//     u_warmTarget, in proportion to its distance below the target (skin already at the target does not move,
-//     so warm-toned hair and tanned skin stay) and never above u_hueMax, the hard limit against orange;
+//   skin: the tint and the chroma gain do not rotate the hue; lightness changes by the factor 1 - u_skinDark
+//     (negative: a healthy glow), chroma grows by u_skinChroma on lit skin and only by u_darkChroma on dark
+//     skin, hair and beards (lightness 0.45 to 0.60 blends them), so those do not turn redder; the hue is pulled
+//     up to u_skinWarm degrees towards u_warmTarget, in proportion to its distance below the target (the pull
+//     starts u_warmRamp.x and is full u_warmRamp.y degrees below it; skin already near the target does not
+//     move, so warm-toned hair and tanned skin stay) and never above u_hueMax, the hard limit against orange;
 //   everything else: chroma grows by u_chroma;
 //   detail on skin: the luma of the sharpening is taken back by u_skinKeep on skin and by u_flushKeep more on
 //     strongly coloured skin and in very bright areas; the luma of the local contrast (the muscle definition,
@@ -25,9 +27,11 @@ uniform float u_flushKeep;     // further share on strongly coloured skin and ve
 uniform float u_skinHue;       // degrees, centre of the skin window
 uniform float u_skinWarm;      // degrees, largest pull of the hue towards u_warmTarget
 uniform float u_warmTarget;    // degrees, hue the pull aims at
+uniform vec2 u_warmRamp;       // degrees below the target at which the pull starts and reaches its full size
 uniform float u_hueMax;        // degrees, skin hue never rises above this
-uniform float u_skinDark;      // lightness factor 1 - u_skinDark on skin
-uniform float u_skinChroma;    // chroma gain on skin
+uniform float u_skinDark;      // lightness factor 1 - u_skinDark on skin (negative lightens)
+uniform float u_skinChroma;    // chroma gain on lit skin
+uniform float u_darkChroma;    // chroma gain on dark skin, hair and beards (lightness below 0.45 to 0.60)
 uniform float u_chroma;        // chroma gain elsewhere
 uniform vec2 u_shadowTint;
 uniform vec2 u_highlightTint;
@@ -76,12 +80,13 @@ void main() {
     float baseL = toOklab(texelFetch(u_base, p, 0).rgb).x;
     float midL = toOklab(texelFetch(u_mid, p, 0).rgb).x;
     float l = (baseL + (midL - baseL) * (1.0 - keep * u_localShare) + (lab.x - midL) * (1.0 - keep)) * (1.0 - u_skinDark * w);
-    vec2 ab = lab.yz * mix(u_chroma, u_skinChroma, w);
+    float lit = smoothstep(0.45, 0.60, lab.x);
+    vec2 ab = lab.yz * mix(u_chroma, mix(u_darkChroma, u_skinChroma, lit), w);
     // The cool shadow tint stays off skin: on pale skin it takes a third of the chroma and turns it grey.
     ab += (1.0 - l) * (1.0 - l) * u_shadowTint * (1.0 - w) + l * l * u_highlightTint;
     // On skin the hue of the input stays, but for the pull towards the target: keep the chroma of the toned colour,
-    // turn it to the pulled hue. The pull fades out within 20 degrees below the target.
-    float pull = u_skinWarm * smoothstep(0.0, 20.0, u_warmTarget - hue);
+    // turn it to the pulled hue. The pull fades out as set by u_warmRamp.
+    float pull = u_skinWarm * smoothstep(u_warmRamp.x, u_warmRamp.y, u_warmTarget - hue);
     float warmHue = min(hue + pull, max(u_hueMax, hue));
     vec2 kept = length(ab) * vec2(cos(radians(warmHue)), sin(radians(warmHue)));
     ab = mix(ab, kept, w);

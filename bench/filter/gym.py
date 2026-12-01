@@ -9,8 +9,8 @@ Every amount below is the value at s = 100 and scales linearly with s / 100 from
   3 local contrast      gain k(m) on the detail around the guide, luma only (the guide of the local sliders), mid
                         frequencies: guide scale 5 % of the long edge
   4 fine sharpening     unsharp mask on luma, sigma 1 px at 4032 px, threshold against noise, halo limit
-  5 skin                hue pulled a little towards a warm target (never above a hard limit), richer, part of the
-                        sharpening and a small part of the local contrast taken back on skin (gym_finish.frag)
+  5 skin                hue pulled towards a warm target (never above a hard limit), richer and a little lighter,
+                        part of the sharpening and a small part of the local contrast taken back on skin (gym_finish.frag)
   6 split toning        cool shadows (not on skin), warm highlights, offsets of Oklab (a, b)
   7 vignette            light, cosine ramp
 
@@ -45,18 +45,20 @@ class GymParams:
     sharpen_threshold: float = 2.0        # codes: below this, detail is noise and stays
     sharpen_limit: float = 8.0            # codes: halo limit of the detail
     skin_hue: float = 32.0                # degrees, centre of the skin window (Oklab hue)
-    skin_warm: float = 8.0                # degrees, largest pull of the skin hue towards skin_target
+    skin_warm: float = 16.0               # degrees, largest pull of the skin hue towards skin_target
     skin_target: float = 40.0             # degrees, the hue the pull aims at
+    skin_ramp: tuple = (8.0, 24.0)        # degrees below the target: the pull starts and is full here
     skin_hue_max: float = 46.0            # degrees, skin hue never rises above this (limit against orange)
-    skin_dark: float = 0.01
+    skin_dark: float = -0.05              # lightness factor 1 - skin_dark: negative lifts the skin a little
     guide_sigma: float = 0.05            # guide scale as a fraction of the long edge (mid frequencies, muscle shapes)
     skin_keep: float = 0.3                # share of the sharpening taken back on skin
     local_share: float = 0.2              # share of that keep that applies to the local contrast (definition)
     flush_keep: float = 0.4               # further share on strongly coloured skin and very bright areas
-    skin_chroma: float = 1.15
+    skin_chroma: float = 1.37
+    dark_chroma: float = 1.15             # the same on dark skin, hair and beards, so those do not turn redder
     chroma: float = 1.10
     shadow_tint: tuple = (-0.004, -0.008)      # cool: towards blue-green
-    highlight_tint: tuple = (0.004, 0.010)     # warm: towards orange
+    highlight_tint: tuple = (0.006, 0.015)     # warm: towards orange
     vignette: float = 0.18
     vignette_r0: float = 0.55
     vignette_r1: float = 1.10
@@ -151,8 +153,10 @@ class GymJob(pl.Job):
         g.draw("filter:gym_finish.frag", out, {"u_src": cur, "u_mid": mid, "u_base": base},
                u_localShare=p.local_share, u_skinKeep=p.skin_keep, u_flushKeep=p.flush_keep,
                u_skinHue=p.skin_hue, u_skinWarm=p.skin_warm * t * (5 in p.stages), u_warmTarget=p.skin_target,
-               u_hueMax=p.skin_hue_max, u_skinDark=p.skin_dark * t * (5 in p.stages),
+               u_warmRamp=tuple(float(v) for v in p.skin_ramp), u_hueMax=p.skin_hue_max,
+               u_skinDark=p.skin_dark * t * (5 in p.stages),
                u_skinChroma=1.0 + (p.skin_chroma - 1.0) * t * (5 in p.stages),
+               u_darkChroma=1.0 + (p.dark_chroma - 1.0) * t * (5 in p.stages),
                u_chroma=1.0 + (p.chroma - 1.0) * t * (5 in p.stages),
                u_shadowTint=tuple(float(v) * t * (6 in p.stages) for v in p.shadow_tint),
                u_highlightTint=tuple(float(v) * t * (6 in p.stages) for v in p.highlight_tint),

@@ -47,12 +47,13 @@ Name: **Gym** (working title; "Definition" is a slider of the Adjust tab). Seven
    mids (first version: scale 3 %, at most 17 %)
 4. fine luma sharpening (sigma 1 px at 4032 px, threshold 2 codes, halo limit 8 codes)
 5. skin: the window is wide (Oklab hue 32 degrees, full within 22, zero at 46) because pale or flushed skin under cool
-   light can sit at a hue of 10 to 25, not on the textbook line. Hue is pulled towards 40 degrees by at most 8 degrees,
-   in proportion to its distance below 40 (skin, hair and tans at or above it stay put) and never above 46;
-   chroma +15 %, skin 1 % darker; 30 % of the sharpening is taken back on skin, a further 40 % on strongly coloured
+   light can sit at a hue of 10 to 25, not on the textbook line. Hue is pulled towards 40 degrees by at most 16 degrees,
+   in proportion to its distance below 40 (starts 8 degrees below it, full at 24; skin, hair and tans at or above it
+   stay put) and never above 46; chroma +37 % on lit skin but only +15 % on dark skin, hair and beards (blended between
+   lightness 0.45 and 0.60), skin 5 % lighter; 30 % of the sharpening is taken back on skin, a further 40 % on strongly coloured
    skin and in very bright areas (face, flushed skin, highlights), but only a fifth of that share of the local
    contrast, so the definition of arms and shoulders stays
-6. split toning, cool shadows and warm highlights, small; the cool tint is off on skin (it took a third of the
+6. split toning, cool shadows and warm highlights (highlight offsets 0.006 and 0.015 in a and b), small; the cool tint is off on skin (it took a third of the
    chroma of pale skin and turned it grey)
 7. light vignette
 
@@ -93,6 +94,28 @@ healthier look, and a face colour change is noticed from about 1.5 in dE*ab. The
 another scale than the table above (Oklab L instead of luma codes) and is only good for old against new. The
 sheets (whole picture and 200 % crops of several body parts, face and a body edge against the background) show no
 halos, no crunchy hair and no plastic skin at Gym 100.
+
+Third tuning, 2026-12-01, same photo, same measure and mask as the second (1600 px, mean over the skin pixels), after
+the user found the skin could be a little warmer and healthier and was otherwise content. Only the skin pull, the skin
+chroma and lightness and the warm highlight tint changed; the other stages did not. Old is the state before this
+tuning, measured again with this mask.
+
+| Measure | Gym 50 old / new | Gym 100 old / new |
+| --- | --- | --- |
+| Skin colour change in CIELAB (da*, db*) | +0.6, +1.0 / +1.2, +1.9 | +1.1, +2.0 / +2.1, +4.1 |
+| Skin lightness (dL*) | -1.5 / +0.2 | -2.9 / +0.3 |
+| Skin colour change (dE*ab) | 1.9 / 2.2 | 3.7 / 4.6 |
+| Skin hue shift (degrees, Oklab) | +4.0 / +6.9 | +7.8 / +13.4 |
+| Skin chroma (ratio) | 1.09 / 1.18 | 1.18 / 1.36 |
+| Beard hue (degrees, Oklab; 41.7 in the photo) | +0.1 / 0.0 | +0.3 / 0.0 |
+| Beard chroma (ratio) | 1.04 / 1.06 | 1.07 / 1.11 |
+| Hair and beard hue shift (degrees, dark warm pixels) | +1.6 / +1.6 | +2.9 / +2.9 |
+
+At Gym 100 the shift is inside the range of the studies (+1.6 to +2.4 in a*, +1.3 to +5.3 in b*, about +1 in L*) and no
+skin pixel crosses the hue limit of 46 degrees. The hue pull of the old rule also moved hair, so the pull now starts
+8 degrees below the target instead of 0, and the extra chroma is blended out below lightness 0.45 to 0.60: hair and
+beard hue stay where they were. The sheets show a faint rosy cast on the cheeks at Gym 100, no orange skin and no
+change in the beard colour.
 
 ## Open
 

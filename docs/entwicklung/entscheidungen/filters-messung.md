@@ -149,6 +149,30 @@ Measures (script not in the repository), skin = Oklab hue -12 to 30 degrees, chr
 99th percentile of the overshoot of Oklab L x 255 beyond the 7 x 7 range of the same picture without stages 3 and 4 on
 edges, clipped and crushed share as in the table above. Old and new are both rendered raw at 1600 px.
 
+## Gym: third tuning (2026-12-01)
+
+Verdict on the second tuning, in the user's words: the skin may be a little warmer and healthier, otherwise
+content. Target at Gym 100: da* +2.0 to +2.4, db* +3.5 to +4.5, dL* 0 to +1 (the research above), hue limit 46 kept,
+beard and hair not further towards orange. Same photo, same measure and skin mask as above, plus a beard mask (the
+dark and mid warm pixels, hue 30 to 75 degrees, chroma above 0.038, lightness below 0.62, of the lower face).
+
+What was tried and found (Gym 100, skin mean):
+
+| Step | da*, db*, dL* | Hair and beard |
+| --- | --- | --- |
+| second tuning | +1.1, +2.0, -2.9 | hue +2.9 |
+| pull 8 to 14 degrees, chroma 1.15 to 1.30, lightness 1 % darker to 3 % lighter | +2.0, +4.0, -0.8 | hue +5.5, chroma 1.18: too orange |
+| pull starts 8 degrees below the target (was 0), full at 24 | +1.9, +3.4, -0.8 | hue +2.5 |
+| more pull (18 to 22) | da* falls to 0.9 | the pull turns the hue towards yellow and takes red away |
+| chroma 1.37 on lit skin, 1.15 below lightness 0.45 | +2.1, +4.1, +0.3 | hue +2.9, chroma 1.05 |
+
+More hue pull gives b* but takes a* away, so the redness comes from chroma and the highlight tint (0.004/0.010 to
+0.006/0.015), the yellow from the pull. The old pull had no start: hair at a hue of 30 got half of it. Skin dark
+factor 1 % to -5 % (a lift) brings dL* from -2.9 to +0.3 (the other stages darken skin too; which of them was not measured). Skin chroma ratio 1.36 is high next to the Oklab chroma of the
+first rounds (1.18) but the CIELAB shift is what the studies measure and it stays inside their range; the rosy cheeks
+at Gym 100 are the cost and the thing to watch on the next photo. Skin texture, halo and crush were not measured again
+(stages 1 to 4 did not change).
+
 ## Sheets and photos
 
 `python3 bench/filter_ab.py sheet`: per photo `looks-NAME.jpg` with the original, the 13 looks at strength 100 and
