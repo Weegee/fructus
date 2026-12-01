@@ -1,0 +1,37 @@
+{
+ "_comment": "Starting recipes as CSS filter functions and blend layers (see css.py). Looks 05 to 10: values of CSSgram, MIT licence, Copyright (c) 2015 Una Kravets (CSSGRAM-LICENSE.md), fan approximations. Look 13: own values. vignette = [strength A, r0, r1]: the gradient part of a recipe, worked out by hand for the look's cosine ramp (linear light, r relative to half the diagonal); grain = [amplitude in Oklab L, cell in px at 4000 px].",
+ "film-warm": {
+  "layers": [{"color": [239, 205, 173], "blend": "soft-light", "opacity": 0.5}],
+  "filters": [["sepia", 0.22], ["brightness", 1.1], ["contrast", 0.85], ["saturate", 0.75]],
+  "grain": [0.012, 1.8]
+ },
+ "matte": {
+  "layers": [{"color": [230, 230, 250], "blend": "soft-light"}],
+  "filters": [["brightness", 1.05], ["hue-rotate", -10]]
+ },
+ "airy": {
+  "layers": [{"color": [34, 37, 63], "blend": "color-dodge"},
+             {"color": [242, 242, 242], "alpha": 0.8, "blend": "darken"}],
+  "filters": [["contrast", 0.9]]
+ },
+ "split-retro": {
+  "layers": [{"color": [247, 176, 153], "alpha": 0.56, "blend": "darken"},
+             {"color": [0, 70, 150], "alpha": 0.4, "blend": "lighten"}],
+  "filters": [["sepia", 0.2], ["contrast", 1.2], ["brightness", 1.05], ["saturate", 1.2]]
+ },
+ "rose": {
+  "layers": [{"color": [255, 200, 200], "alpha": 0.6, "opacity": 0.4, "blend": "overlay"}],
+  "filters": [["contrast", 1.1], ["saturate", 1.1]],
+  "vignette": [0.6, 0.4, 1.0]
+ },
+ "rough": {
+  "filters": [["saturate", 1.1], ["contrast", 1.5]],
+  "vignette": [0.58, 0.7, 1.0]
+ },
+ "compact-cam": {
+  "layers": [{"color": [120, 170, 200], "alpha": 0.1, "blend": "overlay"}],
+  "filters": [["contrast", 1.12], ["saturate", 1.2], ["brightness", 1.06]],
+  "vignette": [0.25, 0.6, 1.0],
+  "grain": [0.015, 1.5]
+ }
+}
