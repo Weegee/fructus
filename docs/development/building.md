@@ -37,7 +37,15 @@ newest `/usr/lib/jvm/java-NN-openjdk` from 21 up as `FRUCTUS_TEST_JDK`.
 | `make lint-workflows` | GitHub Actions workflow (actionlint) |
 | `make release-smoke` | the shrunk (R8) release APK, signed with the debug key; `tools/check-release.sh` checks permissions, version, native codec and signature |
 | `make release` | the release APK signed with the release key (CI only) and checked against its fingerprint, see [release.md](release.md) |
-| `make check` | build, test, lint, workflow lint and `release-smoke` |
+| `make check` | build, test, lint, workflow lint and `release-smoke`; build, tests and lint in one Gradle run |
+
+## Jobs and memory
+
+- `JOBS=N make check` sets the Gradle workers; without it the Makefile asks `claude-jobs`, else `nproc`.
+- To cap the memory of a run, start it with `systemd-run --user --collect --wait --pipe -p MemoryMax=…` and call
+  `./gradlew --no-daemon`: a Gradle daemon that is already running builds outside the cap.
+- Run at most four bench renderers (`bench/fructus_render.py`) on the GPU at once; more do not render faster and
+  push memory into swap.
 
 ## Screenshots of the views
 

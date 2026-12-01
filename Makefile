@@ -9,7 +9,7 @@ GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 RELEASE_APK := app/build/outputs/apk/release/app-release.apk
 
-.PHONY: help build test lint lint-workflows check release release-smoke probe probe-render test-device bench clean
+.PHONY: help build test test-jdk test-host lint lint-workflows check release release-smoke probe probe-render test-device bench clean
 .NOTPARALLEL:
 
 help:
@@ -28,9 +28,16 @@ help:
 build:
 	$(GRADLE) assembleDebug
 
-test: build
+GRADLE_TEST_TASKS := :core:edit:test testDebugUnitTest
+
+test: build test-jdk
+	$(GRADLE) $(GRADLE_TEST_TASKS)
+	$(MAKE) --no-print-directory test-host
+
+test-jdk:
 	@test -n "$(FRUCTUS_TEST_JDK)" || { echo "make: error: no JDK 21 or newer found for the Compose tests. Install one or set FRUCTUS_TEST_JDK." >&2; exit 1; }
-	$(GRADLE) :core:edit:test testDebugUnitTest
+
+test-host:
 	tools/check-manifest.sh $(APK)
 	python3 -I -m unittest discover -s tools/tests -t tools
 	python3 -m unittest discover -s bench/tests -t bench
@@ -42,7 +49,12 @@ lint:
 lint-workflows:
 	actionlint
 
-check: build test lint lint-workflows release-smoke
+# One Gradle run for build, tests and lint: Gradle configures the project once and plans all tasks together.
+check: test-jdk
+	$(GRADLE) assembleDebug $(GRADLE_TEST_TASKS) lintDebug
+	$(MAKE) --no-print-directory test-host
+	shellcheck tools/*.sh
+	$(MAKE) --no-print-directory lint-workflows release-smoke
 
 release:
 	@test -n "$(FRUCTUS_KEYSTORE)" || { echo "make: error: FRUCTUS_KEYSTORE is not set, so the APK would be unsigned. See docs/development/release.md." >&2; exit 1; }
