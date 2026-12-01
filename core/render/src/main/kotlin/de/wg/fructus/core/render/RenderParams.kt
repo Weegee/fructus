@@ -26,8 +26,8 @@ enum class Primaries(val lumaWeights: FloatArray) {
 }
 
 /**
- * Parameters of the render chain (PLAN 6.2 steps 1, 4, 8, 12, 15). The renderer turns the
- * slider values into the numbers of steps 4 and 8 with [SliderTables] (`shader/sliders.json`).
+ * Parameters of the render chain (PLAN 6.2 steps 1, 4, 8, 12, 13, 14, 15). The renderer turns the
+ * slider values into the numbers of steps 4, 8, 13 and 14 with [SliderTables] (`shader/sliders.json`).
  */
 data class RenderParams(
     /** Steps 4 and 8: Black Point, Exposure, Highlights, Shadows -, Brightness, Contrast and the colour sliders. */
@@ -36,6 +36,8 @@ data class RenderParams(
     val primaries: Primaries = Primaries.SRGB,
     /** Step 12: quarter turns, mirror and crop. */
     val geometry: Geometry = Geometry(),
+    /** Step 13 Sharpness and step 14 Vignette; both read the size of the output. */
+    val spatial: SpatialSliders = SpatialSliders(),
     /** Step 1 and 15: transfer function of source and output. */
     val transfer: Transfer = Transfer.SRGB,
     /** Step 15: dither amplitude in 8-bit steps peak to peak; 0 switches it off. */

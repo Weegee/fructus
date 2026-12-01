@@ -3,8 +3,10 @@
 """A/B tool for the spatial sliders Sharpness and Vignette (milestone M3, plan steps 13 and 14).
 
 Runs the candidate shaders in bench/kandidaten/spatial/ on Mesa through the passes of
-fructus_render and compares them with the iPhone exports of the measurement series. The
-shaders are the candidates that move into core/render later; this file only drives them.
+fructus_render and compares them with the iPhone exports of the measurement series. Candidate d
+and the circle moved into the shared chain (core/render, steps 13 and 14); the candidate `chain`
+and the shape `chain` render the original through that chain with the slider value, so the numbers
+show what the app computes. The other candidates stay for the comparison.
 """
 
 from __future__ import annotations
@@ -96,8 +98,10 @@ SHARPEN = {c.name: c for c in (
     Sharpen("b", "per channel, encoded", per_channel=True),
     Sharpen("c", "as a, halo limit 0.4 of the local range", halo=0.4),
     Sharpen("d", "as a, detail cut to 21 codes", limit=21.0),
+    Sharpen("chain", "candidate d as the shared render chain runs it (slider value, not amount)"),
 )}
 SHAPES = {"circle": 0, "ellipse": 1}
+CHAIN = "chain"  # the name of the candidate and of the vignette shape that run the shared chain
 
 CLASSES = {"noise": ("noise_luma4", "noise_luma10", "noise_dark6"), "noise rgb": ("noise_rgb8",),
            "steps": ("contrast_steps",), "edges": ("slanted_edge", "hard_edge"),
@@ -186,6 +190,12 @@ class Runner:
                         "u_shape": SHAPES[shape], "u_strength": strength, "u_r0": r0, "u_r1": r1})
             return out
         return stage
+
+    def through_chain(self, codes: np.ndarray, sliders: dict) -> np.ndarray:
+        """The 8-bit codes the shared render chain makes of sRGB codes, without dither."""
+        h, w = codes.shape[:2]
+        rgba = np.ascontiguousarray(np.dstack([codes, np.full((h, w), 255, np.uint8)]))
+        return self.r.render(rgba, fr.Params(sliders=sliders, dither=0.0))[1][..., :3].copy()
 
     def run(self, codes: np.ndarray, stages: list, dither: float = 0.0, want_linear: bool = False):
         """Linearize, stages, output. Returns (8-bit codes, seconds of the stages, linear float32 or None)."""
@@ -390,8 +400,11 @@ def cmd_sharpness(args) -> int:
         for n in names:
             cand = SHARPEN[n]
             h, w = d["original"].arr.shape[:2]
-            stage = runner.sharpen_stage(cand, sharp_amount(v), sharp_sigma(w, h, True, args.sigma))
-            out, _, _ = runner.run(d["original"].arr, [stage])
+            if n == CHAIN:
+                out = runner.through_chain(d["original"].arr, {"sharpness": v})
+            else:
+                stage = runner.sharpen_stage(cand, sharp_amount(v), sharp_sigma(w, h, True, args.sigma))
+                out, _, _ = runner.run(d["original"].arr, [stage])
             raw = aw.Pic(out, "sRGB")
             emu = export_like(out, d["qtables"])
             for c, feats in CLASSES.items():
@@ -466,8 +479,11 @@ def cmd_vignette(args) -> int:
         use = n > 50
         h, w = d["original"].arr.shape[:2]
         r = (np.arange(aw.VIGNETTE_BINS) + 0.5) / aw.VIGNETTE_BINS
-        for shape in SHAPES:
-            out, _, _ = runner.run(d["original"].arr, [runner.vignette_stage(v, shape)])
+        for shape in (*SHAPES, CHAIN):
+            if shape == CHAIN:
+                out = runner.through_chain(d["original"].arr, {"vignette": v})
+            else:
+                out, _, _ = runner.run(d["original"].arr, [runner.vignette_stage(v, shape)])
             y_c, _ = background_bins(aw.Pic(out, "sRGB"), idx)
             e = aw.enc8(y_c[use]) - aw.enc8(y_ref[use])
             rows.append([f"v{v:+d}", shape, f"{np.abs(e).max():.2f}", f"{np.sqrt(np.mean(e ** 2)):.2f}",
@@ -602,8 +618,8 @@ Examples:
     {PROG} time
 
 Commands:
-  sharpness  Compare the unsharp-mask candidates a, a-thr, a-lin, b, c, d with A45 to A48
-  vignette   Compare the circle and the ellipse with A57 to A60 and refit the ramp
+  sharpness  Compare the unsharp-mask candidates a, a-thr, a-lin, b, c, d and chain with A45 to A48
+  vignette   Compare the circle, the ellipse and the chain with A57 to A60 and refit the ramp
   scale      Compare the preview with the export for a radius relative or absolute
   bands      Measure banding of the vignette with and without dither
   time       Time the candidate passes at 2048 px, 12 MP and 50 MP

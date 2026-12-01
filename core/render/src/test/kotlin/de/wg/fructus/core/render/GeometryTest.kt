@@ -92,9 +92,9 @@ class GeometryTest {
     }
 
     @Test
-    fun chainRunsSteps1_4_8_12_15InOrder() {
+    fun chainRunsSteps1_4_8_12_13_14_15InOrder() {
         val chain = File("src/main/assets/shader/chain.json").readText()
         val steps = Regex("\"step\": (\\d+)").findAll(chain).map { it.groupValues[1].toInt() }.toList()
-        assertEquals(listOf(1, 4, 8, 12, 15), steps)
+        assertEquals(listOf(1, 4, 8, 12, 13, 13, 13, 13, 14, 15), steps)
     }
 }

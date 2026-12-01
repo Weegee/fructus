@@ -57,6 +57,44 @@ class BandingTest(unittest.TestCase):
         self.assertEqual(len(np.unique(out[1, :, 1])), 138)  # the codes of 0 to 255 / 4 cannot be more
 
 
+def srgb_codes(linear: np.ndarray) -> np.ndarray:
+    c = np.clip(linear, 0.0, 1.0)
+    return 255 * np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+class VignetteBandingTest(unittest.TestCase):
+    """T-ART-1 for the vignette: on a flat grey the strongest gains must not leave visible bands."""
+
+    SIZE = (1536, 2048)  # height, width
+
+    def flat(self, code: int) -> np.ndarray:
+        img = np.full((*self.SIZE, 4), 255, np.uint8)
+        img[..., :3] = code
+        return img
+
+    def test_the_dither_removes_the_contours_of_the_ramp(self):
+        h, w = self.SIZE
+        for code in (40, 118, 200):
+            for value in (-100, 100):
+                source = self.flat(code)
+                with self.subTest(grey=code, vignette=value):
+                    linear, out = render(source, sliders={"vignette": value}, dither=1.0)
+                    _, bare = render(source, sliders={"vignette": value}, dither=0.0)
+                    ideal = srgb_codes(linear[..., 1].astype(np.float64))
+
+                    def averaged(img: np.ndarray) -> float:
+                        err = img[..., 1].astype(np.float64) - ideal
+                        return float(np.sqrt(np.mean(err.reshape(h // 8, 8, w // 8, 8).mean(axis=(1, 3)) ** 2)))
+                    self.assertLess(averaged(out), 0.06)  # the quantisation pattern is gone
+                    self.assertLessEqual(averaged(out), averaged(bare) + 0.005)
+                    self.assertLessEqual(int(np.abs(np.diff(out[h // 2, :, 1].astype(int))).max()), 2)
+
+    def test_the_gain_is_smooth_between_neighbours(self):
+        linear, _ = render(self.flat(118), sliders={"vignette": 100})
+        steps = np.abs(np.diff(linear[..., 1].astype(np.float64), axis=1))
+        self.assertLess(float(steps.max()), 0.004)
+
+
 class ChainTest(unittest.TestCase):
     def test_an_edit_without_effect_equals_no_edit(self):
         source = ramp()

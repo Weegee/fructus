@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 
 import numpy as np
@@ -53,7 +54,7 @@ class MappingTest(unittest.TestCase):
 
     def test_unknown_names_are_refused(self):
         with self.assertRaises(KeyError):
-            slidermap.uniforms({"sharpness": 10})
+            slidermap.uniforms({"clarity": 10})
         with self.assertRaises(ValueError):
             slidermap.uniforms({}, "rec2020")
 
@@ -70,6 +71,48 @@ class MappingTest(unittest.TestCase):
         knots = slidermap.load()["knots"]
         self.assertIn(f"u_curve[{knots['curve']}]", shader)
         self.assertIn(f"u_chroma[{knots['chroma']}]", shader)
+
+
+class SpatialMappingTest(unittest.TestCase):
+    def test_sliders_at_zero_run_no_pass(self):
+        u = slidermap.spatial({}, (4032, 3024))
+        self.assertEqual((u["sharpness"], u["vignette"], u["margin"]), (False, False, 0))
+        u = slidermap.spatial({"sharpness": 0, "vignette": 0}, (2048, 1536))
+        self.assertEqual((u["sharpness"], u["vignette"]), (False, False))
+
+    def test_sharpness_hits_the_measured_points_and_falls_linearly_to_zero(self):
+        for v, amount in ((25, 0.81), (50, 1.79), (75, 2.05), (100, 2.21)):
+            self.assertAlmostEqual(slidermap.spatial({"sharpness": v}, (4032, 3024))["u_amount"], amount)
+        self.assertAlmostEqual(slidermap.spatial({"sharpness": 10}, (4032, 3024))["u_amount"], 0.81 * 10 / 25)
+        self.assertAlmostEqual(slidermap.spatial({"sharpness": 100}, (4032, 3024))["u_limit"], 21 / 255)
+
+    def test_the_radius_follows_the_long_edge_of_the_output(self):
+        def sigma(size):
+            return slidermap.spatial({"sharpness": 50}, size)["u_sigma"]
+        self.assertAlmostEqual(sigma((4032, 3024)), 1.72)
+        self.assertAlmostEqual(sigma((3024, 4032)), 1.72)
+        self.assertAlmostEqual(sigma((2048, 1536)), 1.72 * 2048 / 4032)
+        self.assertAlmostEqual(sigma((8160, 6120)), 1.72 * 8160 / 4032)
+
+    def test_the_margin_holds_the_taps_of_the_blur(self):
+        for edge in (512, 2048, 4032, 8160):
+            u = slidermap.spatial({"sharpness": 100}, (edge, edge * 3 // 4))
+            self.assertGreaterEqual(u["margin"], math.ceil(3 * u["u_sigma"]))
+
+    def test_vignette_hits_the_measured_points(self):
+        for v, mode, s, r0, r1 in ((50, 0, 0.83, 0.47, 1.06), (100, 0, 0.955, 0.46, 1.00),
+                                   (-50, 1, 2.2, 0.63, 1.16), (-100, 1, 2.5, 0.62, 1.12)):
+            u = slidermap.spatial({"vignette": v}, (4000, 3000))
+            self.assertEqual((u["u_mode"], u["u_strength"], u["u_r0"], u["u_r1"]), (mode, s, r0, r1))
+            self.assertTrue(u["vignette"])
+
+    def test_vignette_strength_falls_to_zero_and_the_ramp_stays(self):
+        u = slidermap.spatial({"vignette": 25}, (4000, 3000))
+        self.assertAlmostEqual(u["u_strength"], 0.83 / 2)
+        self.assertEqual((u["u_r0"], u["u_r1"]), (0.47, 1.06))
+        u = slidermap.spatial({"vignette": -75}, (4000, 3000))
+        self.assertAlmostEqual(u["u_strength"], (2.2 + 2.5) / 2)
+        self.assertAlmostEqual(u["u_r0"], (0.63 + 0.62) / 2)
 
 
 class CheckFileTest(unittest.TestCase):

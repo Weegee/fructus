@@ -29,4 +29,21 @@ class TilingTest {
         assertEquals(PixelSize(1536, 2048), previewSize(PixelSize(6120, 8160)))
         assertEquals(PixelSize(800, 600), previewSize(PixelSize(800, 600)))
     }
+
+    @Test
+    fun theMarginAreaHoldsTheTileAndStaysInTheImage() {
+        val full = PixelSize(8160, 6120)
+        for (margin in listOf(0, 7, 25)) for (t in tiles(full)) {
+            val a = withMargin(t, full, margin)
+            assertTrue(a.left <= t.left && a.top <= t.top && a.right >= t.right && a.bottom >= t.bottom)
+            assertTrue(a.left >= 0 && a.top >= 0 && a.right <= full.width && a.bottom <= full.height)
+            // the full margin on every side, except where the image ends
+            assertEquals(if (t.left == 0) 0 else margin, t.left - a.left)
+            assertEquals(if (t.top == 0) 0 else margin, t.top - a.top)
+            assertEquals(if (t.right == full.width) 0 else margin, a.right - t.right)
+            assertEquals(if (t.bottom == full.height) 0 else margin, a.bottom - t.bottom)
+        }
+        assertEquals(PixelRect(0, 0, 64, 48), withMargin(PixelRect(0, 0, 64, 48), PixelSize(64, 48), 10))
+        assertEquals(PixelRect(10, 20, 30, 40), withMargin(PixelRect(10, 20, 30, 40), PixelSize(100, 100), 0))
+    }
 }

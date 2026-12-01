@@ -1,11 +1,17 @@
 {
-  "comment": "Order of the render passes. Fructus on Android and bench/ on Linux both read this file.",
+  "comment": "Order of the render passes. Fructus on Android and bench/ on Linux both read this file. Each pass reads the result of the pass before it as u_src; \"inputs\" names other earlier results (\"source\" is the decoded image) for other samplers, and \"u_src\" there replaces the default. \"when\" runs the pass only while that stage is set (\"sharpness\", \"vignette\"); a pass that is not run leaves the image untouched. \"dir\" is the u_dir of the blur.",
   "vertex": "fullscreen.vert",
   "passes": [
     {"step": 1, "name": "linearize", "fragment": "linearize.frag"},
     {"step": 4, "name": "exposure", "fragment": "exposure.frag"},
     {"step": 8, "name": "tone", "fragment": "tone.frag"},
     {"step": 12, "name": "geometry", "fragment": "geometry.frag"},
+    {"step": 13, "name": "sharpen_encode", "fragment": "sharpen_encode.frag", "when": "sharpness"},
+    {"step": 13, "name": "sharpen_blur_x", "fragment": "sharpen_blur.frag", "when": "sharpness", "dir": [1, 0]},
+    {"step": 13, "name": "sharpen_blur_y", "fragment": "sharpen_blur.frag", "when": "sharpness", "dir": [0, 1]},
+    {"step": 13, "name": "sharpen", "fragment": "sharpen.frag", "when": "sharpness",
+     "inputs": {"u_src": "geometry", "u_enc": "sharpen_encode", "u_blur": "sharpen_blur_y"}},
+    {"step": 14, "name": "vignette", "fragment": "vignette.frag", "when": "vignette"},
     {"step": 15, "name": "output", "fragment": "output.frag"}
   ]
 }
