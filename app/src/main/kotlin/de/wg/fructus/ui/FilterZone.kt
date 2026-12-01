@@ -32,6 +32,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +77,9 @@ fun filterNameRes(key: String): Int = when (key) {
 /** The filter strip: one row of looks, "None" first (variant A). */
 @Composable
 fun FilterRow(controller: EditorController, thumbnails: Map<String?, Bitmap>) {
-    val keys = listOf<String?>(null) + FilterKeys.ALL
-    val chosen = controller.live.filter
+    val keys = remember { listOf<String?>(null) + FilterKeys.ALL }
+    // Derived, so that dragging the strength does not recompose the strip.
+    val chosen by remember(controller) { derivedStateOf { controller.live.filter } }
     val state = rememberLazyListState()
     // The strip opens at the chosen look, so it is on show after a draft is opened.
     LaunchedEffect(Unit) { keys.indexOf(chosen).let { if (it > 1) state.scrollToItem(it - 1) } }
@@ -99,6 +102,7 @@ private fun FilterTile(key: String?, on: Boolean, thumbnail: Bitmap?, controller
         on -> stringResource(R.string.filter_tile_selected, name)
         else -> stringResource(R.string.filter_tile_not_selected, name)
     }
+    val image = remember(thumbnail) { thumbnail?.asImageBitmap() }
     Column(
         Modifier.width(92.dp).clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.RadioButton) { controller.selectFilter(key) }
@@ -120,8 +124,8 @@ private fun FilterTile(key: String?, on: Boolean, thumbnail: Bitmap?, controller
         ) {
             if (key == null) {
                 Icon(painterResource(R.drawable.ic_filter_none), null, tint = colors.onSurfaceVariant, modifier = Modifier.size(32.dp))
-            } else if (thumbnail != null) {
-                Image(thumbnail.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            } else if (image != null) {
+                Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             }
             if (on) {
                 Box(

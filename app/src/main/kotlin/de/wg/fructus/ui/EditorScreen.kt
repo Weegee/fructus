@@ -367,7 +367,8 @@ private fun ToolRow(controller: EditorController) {
 @Composable
 private fun ToolButton(tool: Adjustment, controller: EditorController) {
     val on = controller.selected == tool
-    val value = controller.live[tool]
+    // Derived, so that a slider tick recomposes only the button whose value changed.
+    val value by remember(tool, controller) { derivedStateOf { controller.live[tool] } }
     val name = stringResource(tool.label())
     val valueText = formatValue(value)
     val colors = MaterialTheme.colorScheme
