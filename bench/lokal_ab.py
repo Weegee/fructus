@@ -21,7 +21,7 @@ with Mesa, calibrates each to the phone result, measures them and writes blind c
 Commands:
   run     calibrate and measure all candidates; writes results.json and the renders
   tables  print the result tables of a run, as text or Markdown
-  sheet   write the blind contact sheets and the label key
+  sheet   write the blind contact sheets, the label key separately
 
 Examples:
   Measure all four sliders:
@@ -30,7 +30,7 @@ Examples:
     python3 bench/{PROG} tables ~/Bilder/fructus-messreihe/lokal-ab/results.json
   Write the sheets for the visual check:
     python3 bench/{PROG} sheet --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab \\
-        --out ~/Bilder/fructus-messreihe/sichtpruefung
+        --out ~/Bilder/fructus-messreihe/sichtpruefung --key-dir ~/Bilder/fructus-messreihe/schluessel
 
 Options:
   -h, --help   show this help; `COMMAND --help` shows the options of a command
@@ -55,7 +55,9 @@ def parser() -> argparse.ArgumentParser:
     sheet = sub.add_parser("sheet", add_help=True, help="write the blind contact sheets")
     sheet.add_argument("--data", required=True, type=Path, help="folder with manifest.json and images/ of the series")
     sheet.add_argument("--run", required=True, type=Path, help="folder of a run (results.json, render/)")
-    sheet.add_argument("--out", required=True, type=Path, help="folder for the sheets and the key (created)")
+    sheet.add_argument("--out", required=True, type=Path, help="folder for the sheets (created)")
+    sheet.add_argument("--key-dir", required=True, type=Path,
+                       help="folder for the label key (created); must not be the folder of the sheets")
     sheet.add_argument("--seed", type=int, default=None, help="seed of the label shuffle (default: random)")
     sheet.add_argument("--values", default="SHA:100,BRL:100,BRL:-100,DEF:100,NRD:100",
                        help="comma list of SLIDER:VALUE, one sheet each")
@@ -104,7 +106,8 @@ def cmd_sheet(args: argparse.Namespace) -> int:
         values = [(v.split(":")[0], int(v.split(":")[1])) for v in args.values.split(",") if v]
     except (IndexError, ValueError):
         return error("--values takes SLIDER:VALUE pairs, for example SHA:100", 2)
-    return sheet.write_sheets(args.data.expanduser(), args.run.expanduser(), args.out.expanduser(), values, args.seed)
+    return sheet.write_sheets(args.data.expanduser(), args.run.expanduser(), args.out.expanduser(),
+                              args.key_dir.expanduser(), values, args.seed)
 
 
 def main(argv: list[str]) -> int:

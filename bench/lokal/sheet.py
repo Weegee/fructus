@@ -8,6 +8,7 @@ label is which goes to a separate file; the sheet itself carries no hint.
 
 from __future__ import annotations
 
+import io
 import json
 import random
 import sys
@@ -16,28 +17,62 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from messreihe import auswertung as aw
+
 from . import metrics as mt
 from .pipelines import CANDIDATES, NAMES
 
 CROP_W, CROP_H, ZOOM = 160, 120, 2
 CELL_W, CELL_H = CROP_W * ZOOM, CROP_H * ZOOM
 GAP = 12
-HEADER, LABEL_W = 62, 150
+HEADER, LABEL_W = 100, 150
 WHOLE_W = CELL_W
 BACKGROUND = (24, 24, 24)
 TEXT = (235, 235, 235)
 
 # (row label, feature name, centre of the crop relative to the feature rectangle: fractions of width and height)
+# The sheets are read by the owner, so the row labels and the header are German like the iOS names.
 CROPS = (
-    ("hard edge", "hard_edge", (0.5, 0.5)),
-    ("slanted edge", "slanted_edge", (0.5, 0.5)),
-    ("star", "siemens_star", (0.5, 0.5)),
-    ("full ramp", "ramp_full", (0.30, 0.5)),
-    ("dark ramp", "ramp_dark", (0.05, 0.5)),
-    ("dark patches", "dark_region", (0.5, 0.5)),
-    ("noise, sigma 10", "noise_luma10", (0.5, 0.5)),
-    ("noise, colour", "noise_rgb8", (0.5, 0.5)),
+    ("harte Kante", "hard_edge", (0.5, 0.5)),
+    ("schräge Kante", "slanted_edge", (0.5, 0.5)),
+    ("Siemensstern", "siemens_star", (0.5, 0.5)),
+    ("Verlauf ganz", "ramp_full", (0.30, 0.5)),
+    ("dunkler Verlauf", "ramp_dark", (0.05, 0.5)),
+    ("dunkle Felder", "dark_region", (0.5, 0.5)),
+    ("Rauschen σ 10", "noise_luma10", (0.5, 0.5)),
+    ("Farbrauschen", "noise_rgb8", (0.5, 0.5)),
 )
+WHOLE_LABEL = "ganzes Bild"
+FIRST_COLUMN = "Original (uncompressed)"
+# iOS name and English name of each slider, as in docs/entwicklung/messreihe.md
+SLIDER_NAMES = {"SHA": ("Schatten", "Shadows"), "BRL": ("Brillanz", "Brilliance"),
+                "DEF": ("Auflösung", "Definition"), "NRD": ("Störungen reduzieren", "Noise Reduction")}
+COUNT_WORDS = {1: "ein", 2: "zwei", 3: "drei", 4: "vier", 5: "fünf"}
+FONT_PATHS = ("/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+              "/usr/share/fonts/noto/NotoSans-Regular.ttf")
+
+
+def font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """DejaVu Sans if present (it has the glyphs σ and ›), else Pillow's default font."""
+    for path in FONT_PATHS:
+        if Path(path).is_file():
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size=size)
+
+
+def header_lines(slider: str, value: int, n_candidates: int) -> tuple[str, str]:
+    """The two header lines of a sheet: which setting was applied and what to judge."""
+    de, en = SLIDER_NAMES[slider]
+    signed = f"{value:+d}".replace("-", "−")
+    if abs(value) == 100:
+        position = "Regler ganz nach " + ("rechts" if value > 0 else "links")
+    else:
+        position = f"Regler auf {signed}"
+    first = f"{de} {signed} ({en}, {position}) · Fotos-App: Bearbeiten › Anpassen › {de}"
+    last = chr(ord("A") + n_candidates)
+    second = (f"Welches Ergebnis sieht am besten aus? Links das Original (unkomprimiert), A bis {last}: "
+              f"{COUNT_WORDS.get(n_candidates, n_candidates)} Kandidaten und das iPhone, gemischt.")
+    return first, second
 
 
 def shuffled_labels(names: list[str], seed: int) -> dict[str, str]:
@@ -61,29 +96,51 @@ def whole(img: np.ndarray) -> Image.Image:
     return Image.fromarray(np.ascontiguousarray(img)).resize((WHOLE_W, round(WHOLE_W * h / w)), Image.LANCZOS)
 
 
-def build_sheet(columns: list[tuple[str, np.ndarray]], layout: dict, title: str) -> Image.Image:
-    """columns: (header, image) pairs from left to right."""
-    font = ImageFont.load_default(size=18)
-    big = ImageFont.load_default(size=26)
+def phone_path(img: np.ndarray, qtables: dict, icc: bytes | None) -> np.ndarray:
+    """Sends 8-bit sRGB codes through the path of the phone result and decodes them as the phone images are.
+
+    sRGB to Display P3, JPEG with 4:2:0 chroma, the quantisation tables of a phone export and its ICC
+    profile; then the decode of `metrics.phone_to_srgb`. So a candidate carries the same compression as the
+    phone column and the two cannot be told apart by their artefacts.
+    """
+    lin = aw.SRGB_LUT[img] @ np.linalg.inv(aw.P3_TO_SRGB).T
+    buf = io.BytesIO()
+    extra = {"icc_profile": icc} if icc else {}
+    Image.fromarray(mt.encode_srgb(lin)).save(buf, "JPEG", qtables=qtables, subsampling=2, **extra)
+    buf.seek(0)
+    return mt.phone_to_srgb(buf)
+
+
+def build_sheet(columns: list[tuple[str, np.ndarray]], layout: dict, title: str | tuple[str, ...]) -> Image.Image:
+    """columns: (header, image) pairs from left to right; title: one line or several."""
+    small = font(18)
+    big = font(26)
+    lines = (title,) if isinstance(title, str) else title
     whole_h = whole(columns[0][1]).height
     height = HEADER + whole_h + GAP + len(CROPS) * (CELL_H + GAP) + GAP
     width = LABEL_W + len(columns) * (CELL_W + GAP)
     sheet = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(sheet)
-    draw.text((8, 4), title, fill=TEXT, font=font)
+    for k, line in enumerate(lines):
+        draw.text((8, 4 + 28 * k), line, fill=TEXT, font=small)
     for i, (header, img) in enumerate(columns):
         x = LABEL_W + i * (CELL_W + GAP)
-        draw.text((x + CELL_W // 2 - 10, 28), header, fill=TEXT, font=big)
+        draw.text((x + 6 if i == 0 else x + CELL_W // 2 - 10, 62), header, fill=TEXT, font=big if i else small)
         sheet.paste(whole(img), (x, HEADER))
         for j, (_, feature, centre) in enumerate(CROPS):
             sheet.paste(crop_at(img, layout, feature, centre), (x, HEADER + whole_h + GAP + j * (CELL_H + GAP)))
-    draw.text((8, HEADER), "whole image", fill=TEXT, font=font)
+    draw.text((8, HEADER), WHOLE_LABEL, fill=TEXT, font=small)
     for j, (label, _, _) in enumerate(CROPS):
-        draw.text((8, HEADER + whole_h + GAP + j * (CELL_H + GAP) + 4), label, fill=TEXT, font=font)
+        draw.text((8, HEADER + whole_h + GAP + j * (CELL_H + GAP) + 4), label, fill=TEXT, font=small)
     return sheet
 
 
-def write_sheets(data: Path, run: Path, out: Path, values: list[tuple[str, int]], seed: int | None) -> int:
+def write_sheets(data: Path, run: Path, out: Path, key_dir: Path, values: list[tuple[str, int]],
+                 seed: int | None) -> int:
+    """Writes one sheet per value into `out` and the label key into `key_dir`, never into `out`."""
+    if key_dir.resolve() == out.resolve():
+        print("lokal_ab.py: error: --key-dir must not be the folder of the sheets", file=sys.stderr)
+        return 1
     results_path = run / "results.json"
     measured = data / "auswertung" / "messwerte" / "messwerte.json"
     for path in (results_path, measured, data / "manifest.json"):
@@ -95,6 +152,7 @@ def write_sheets(data: Path, run: Path, out: Path, values: list[tuple[str, int]]
     layout = json.loads((data / "manifest.json").read_text(encoding="utf-8"))["layouts"]["master"]
     seed = random.SystemRandom().randrange(1, 10**6) if seed is None else seed
     out.mkdir(parents=True, exist_ok=True)
+    key_dir.mkdir(parents=True, exist_ok=True)
     key: dict[str, dict] = {}
     for n, (slider, value) in enumerate(values):
         rec_id = next((i for i, e in doc["records"].items() if e["slider"] == slider and e["value"] == value), None)
@@ -102,20 +160,23 @@ def write_sheets(data: Path, run: Path, out: Path, values: list[tuple[str, int]]
             print(f"lokal_ab.py: error: no result for {slider} {value:+d} in {results_path}", file=sys.stderr)
             return 1
         src = np.asarray(Image.open(data / "images" / f"{rec_id}_{slider}{value:+d}.jpg").convert("RGB"))
-        phone = mt.phone_to_srgb(files[rec_id]["file"])
-        pictures = {c: np.asarray(Image.open(run / "render" / f"{rec_id}_{c}.png").convert("RGB"))
-                    for c in CANDIDATES[slider]}
+        phone_file = files[rec_id]["file"]
+        phone = mt.phone_to_srgb(phone_file)
+        with Image.open(phone_file) as export:
+            qtables, icc = export.quantization, export.info.get("icc_profile")
+        pictures = {c: phone_path(np.asarray(Image.open(run / "render" / f"{rec_id}_{c}.png").convert("RGB")),
+                                  qtables, icc) for c in CANDIDATES[slider]}
         pictures["phone"] = phone
         labels = shuffled_labels(list(pictures), seed + n)
-        columns = [("Original", src)] + [(label, pictures[name]) for label, name in labels.items()]
+        columns = [(FIRST_COLUMN, src)] + [(label, pictures[name]) for label, name in labels.items()]
         name = f"blatt-{slider}{value:+d}.png"
-        build_sheet(columns, layout, f"Check {slider} {value:+d}: which result looks best? Original on the left.").save(out / name)
+        build_sheet(columns, layout, header_lines(slider, value, len(labels) - 1)).save(out / name)
         key[name] = {"seed": seed + n, "labels": labels}
         print(f"Wrote {out / name}", file=sys.stderr)
     lines = ["Key of the blind sheets. Do not look before you have chosen.", ""]
     for name, k in key.items():
         lines.append(name + ": " + ", ".join(f"{label} = {NAMES.get(c, 'phone result')}" for label, c in k["labels"].items()))
-    (out / "schluessel.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (out / "schluessel.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")
-    print(f"Wrote {len(key)} sheets and {out / 'schluessel.txt'}")
+    (key_dir / "schluessel.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (key_dir / "schluessel.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")
+    print(f"Wrote {len(key)} sheets and {key_dir / 'schluessel.txt'}")
     return 0

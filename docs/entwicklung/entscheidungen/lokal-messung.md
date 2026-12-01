@@ -46,6 +46,9 @@ The local noise level is 1.408 times the local mean of the finest wavelet level,
   [`bench/messreihe/auswertung.py`](../../../bench/messreihe/auswertung.py), the same as for the phone.
   Halo width: the farthest distance from the edge, within 70 px, where the deviation from the plateau is at
   least 1 % of the edge contrast. Distance to the phone: luminance code difference below the top strip.
+- **Blind sheets:** `bench/lokal_ab.py sheet` sends each candidate through the path of the phone result first
+  (Display P3, JPEG 4:2:0 with the quantisation tables and ICC profile of the matching export, same decode); the
+  metrics stay on the uncompressed renders. The label key goes to `--key-dir`, never into the sheet folder.
 - **Pass marks** T-ART-1 and T-ART-2 as in [messreihe-ergebnis.md](../messreihe-ergebnis.md): at least 224
   codes, largest step 4, overshoot at most 2 % (5 % for Shadows +), width at most 30 px. The phone itself
   fails T-ART-2 for Definition 50 to 100 because its halo reaches 70 px.

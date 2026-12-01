@@ -72,6 +72,50 @@ class PureTest(unittest.TestCase):
         self.assertEqual(first, sheet.shuffled_labels(names, 7))
         self.assertNotEqual({sheet.shuffled_labels(names, s)["A"] for s in range(20)}, {first["A"]})
 
+    def test_phone_path_applies_the_tables_of_the_export(self):
+        import io
+
+        from messreihe import auswertung as aw
+        rng = np.random.default_rng(3)
+        img = np.clip(scene(96, 64) + rng.normal(0, 6, (64, 96, 3)), 0, 255).astype(np.uint8)
+        # A stand-in for an export: coarse tables, 4:2:0, a P3 profile
+        from PIL import ImageCms
+        icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        tables = {0: [12] * 64, 1: [20] * 64}
+        buf = io.BytesIO()
+        Image.fromarray(img).save(buf, "JPEG", qtables=tables, subsampling=2, icc_profile=icc)
+        buf.seek(0)
+        with Image.open(buf) as export:
+            qtables = export.quantization
+            self.assertEqual(qtables[0], tables[0])
+        out = sheet.phone_path(img, qtables, icc)
+        self.assertEqual(out.shape, img.shape)
+        self.assertEqual(out.dtype, np.uint8)
+        self.assertFalse(np.array_equal(out, img))
+        self.assertLess(float(np.abs(out.astype(int) - img).mean()), 12.0)
+        # The path is the phone's: P3 profile, tables and 4:2:0 are in the intermediate file
+        lin = aw.SRGB_LUT[img] @ np.linalg.inv(aw.P3_TO_SRGB).T
+        buf = io.BytesIO()
+        Image.fromarray(mt.encode_srgb(lin)).save(buf, "JPEG", qtables=qtables, subsampling=2)
+        buf.seek(0)
+        with Image.open(buf) as im:
+            self.assertEqual(im.layer[0][1:3], (2, 2))
+            self.assertEqual(im.quantization[1], tables[1])
+
+    def test_phone_path_keeps_a_flat_image(self):
+        flat = np.full((32, 32, 3), 128, np.uint8)
+        out = sheet.phone_path(flat, {0: [2] * 64, 1: [2] * 64}, None)
+        self.assertLessEqual(int(np.abs(out.astype(int) - 128).max()), 1)
+
+    def test_header_names_the_setting_in_full(self):
+        first, second = sheet.header_lines("SHA", 100, 3)
+        self.assertEqual(first, "Schatten +100 (Shadows, Regler ganz nach rechts) · "
+                                "Fotos-App: Bearbeiten › Anpassen › Schatten")
+        self.assertIn("A bis D: drei Kandidaten und das iPhone", second)
+        self.assertIn("Regler ganz nach links", sheet.header_lines("BRL", -100, 3)[0])
+        self.assertIn("Brillanz −100", sheet.header_lines("BRL", -100, 3)[0])
+        self.assertIn("Störungen reduzieren +100", sheet.header_lines("NRD", 100, 2)[0])
+
     def test_edge_halo_measures_height_and_width(self):
         pos = np.arange(-100, 100) + 0.5
         esf = np.where(pos < 0, 0.2, 0.8)
