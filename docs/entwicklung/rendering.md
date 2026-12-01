@@ -126,7 +126,7 @@ and measures halo, banding, noise, hue, clipping, detail and GPU time. It needs 
 ```sh
 python3 bench/lokal_ab.py run --data ~/Bilder/fructus-messreihe --out ~/Bilder/fructus-messreihe/lokal-ab
 python3 bench/lokal_ab.py confirm --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab --out ~/Bilder/fructus-messreihe/sichtpruefung-2 --key-dir ~/Temp/schluessel-2
-python3 bench/lokal_ab.py sheet --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab --out ~/Bilder/fructus-messreihe/sichtpruefung
+python3 bench/lokal_ab.py sheet --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab --out ~/Bilder/fructus-messreihe/sichtpruefung --key-dir ~/Bilder/fructus-messreihe/schluessel
 ```
 
 `confirm` writes the blind sheets of a second round (render chain, old candidate and phone result); the label

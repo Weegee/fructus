@@ -36,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Renders the views for the render check: 448 and 360 dp wide, light, dark and text at 200 %;
  * the editor also in landscape (997 × 448 and 800 × 360 dp).
- * Files land in app/build/screenshots/; docs/entwicklung/ui.md says how to look at them.
+ * Files land in app/build/screenshots/; docs/entwicklung/building.md ("Screenshots of the views") says how to look at them.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

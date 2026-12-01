@@ -13,7 +13,7 @@ It needs Android 17 or newer.
 
 To get updates, add this address to [Obtainium](https://obtainium.imranr.dev/) as an app source:
 
-```
+```text
 https://github.com/Weegee/fructus
 ```
 

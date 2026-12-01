@@ -16,6 +16,7 @@ The line under the button says why. Use **Save as copy** instead.
 | The photo picker only allows reading | The photo came from the picker. Open it with **Open file** instead, which may allow writing. |
 | The app it came from only allows reading | That app gives Fructus no write access. |
 | The file is gone or access was revoked | Use **Save as copy**, or open the photo again. |
+| Original no longer available. Use Save as copy. | The photo was deleted or moved after you opened it. |
 | Source unknown, open the image again | Open the photo again from the picker or its app. |
 | Android hides the location; replacing would erase it | Android shows Fructus the photo without its location. |
 | HEIC is saved as JPEG | A replace would change the format; use Save as copy. |

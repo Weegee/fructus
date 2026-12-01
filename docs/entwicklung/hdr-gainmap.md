@@ -16,8 +16,7 @@ Marks: VERIFIED was measured or read in the source; INFERRED is derived; OPEN is
 minSdk is 37, so every supported device has the gainmap API; there is no export path without
 it. WebP and PNG exports drop the gainmap. HEIF sources export as JPEG and keep it.
 
-The "Keep HDR" switch belongs in the export sheet, which comes with M6; until then callers pass
-`keepHdr`, default on.
+The **Keep HDR** switch in **Format and size** of the export sheet sets `keepHdr`; it is on by default.
 
 ## Writer: platform (decided 2026-11-30, provisional)
 

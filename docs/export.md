@@ -26,7 +26,8 @@ HEIC photos are saved as JPEG, because Android cannot write HEIC.
 | Not enough memory to save this photo | Close other apps and try again. |
 | Not enough free space | Free some space and try again. |
 | The photo is too large for this phone to save | Crop it, or open a smaller version. |
-| Couldn't create the image, or couldn't save it | Close the sheet and try again. |
+| Couldn't create the image. Close this view and try again. | Close the sheet, then tap **Done** again. |
+| Couldn't save the image. Try again. | Tap the button again. |
 | The photo in the draft can't be read any more | Open it again from its app. |
 
 Nothing partial is left behind: the unfinished file is deleted at the next start at the latest.
