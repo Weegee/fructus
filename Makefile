@@ -9,7 +9,7 @@ GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
 RELEASE_APK := app/build/outputs/apk/release/app-release.apk
 
-.PHONY: help build test test-jdk test-host lint lint-workflows check release release-smoke probe probe-render test-device bench clean
+.PHONY: help build test test-jdk test-host lint lint-workflows check release release-smoke probe probe-render test-device test-frames bench clean
 .NOTPARALLEL:
 
 help:
@@ -22,6 +22,7 @@ help:
 	@echo "make release-smoke  build the shrunk release APK with the debug key and check it"
 	@echo "make probe   run the device probe on the connected phone"
 	@echo "make test-device  run the codec and export device tests on the connected phone"
+	@echo "make test-frames  measure the frame times of the release-like build on the connected phone"
 	@echo "make bench   run the encoder benchmark on this machine"
 	@echo "make probe-render  compare the phone's GPU with the Mesa references"
 
@@ -71,6 +72,10 @@ probe:
 
 test-device:
 	$(GRADLE) :core:codec:connectedDebugAndroidTest :app:connectedDebugAndroidTest
+
+# The frame-time gate drives the benchmark build (the release build, debug-signed and profileable) from outside.
+test-frames:
+	$(GRADLE) :framegate:connectedBenchmarkAndroidTest
 
 bench: build
 	JOBS=$(JOBS) bench/build-tools.sh

@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
@@ -116,7 +117,8 @@ fun EditorScreen(
     // Derived, so that a slider tick (which changes live) does not recompose the whole editor: only a turn does.
     val upright by remember(original) { derivedStateOf { original?.let { controller.live.crop.upright(ImageSize(it.width, it.height)) } } }
     val changed by remember(controller) { derivedStateOf { controller.hasChanges } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // The tags double as resource ids, so that the frame-time gate (framegate/) finds the controls from outside the app.
+    BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         if (maxWidth > maxHeight && maxHeight < LANDSCAPE_MAX_HEIGHT) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -435,6 +437,7 @@ private fun AreaBar(area: Area, onSelect: (Area) -> Unit, insets: Boolean = true
             NavigationBarItem(
                 selected = area == a,
                 onClick = { onSelect(a) },
+                modifier = Modifier.testTag("area-" + a.name.lowercase()),
                 icon = { Icon(painterResource(icon), null) },
                 label = {
                     // One line: at large text sizes the label shrinks (8 sp at 200 % still draws as 16) instead of breaking a word (T-UI-2).

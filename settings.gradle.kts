@@ -20,4 +20,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "fructus"
-include(":app", ":core:edit", ":core:render", ":core:codec", ":core:io", ":probe")
+include(":app", ":core:edit", ":core:render", ":core:codec", ":core:io", ":probe", ":framegate")

@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package de.wg.fructus.framegate
+
+import android.app.KeyguardManager
+import android.app.UiAutomation
+import android.content.Context
+import android.content.Intent
+import android.graphics.Rect
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Frame times of the editor as a user gets them: the release-like `benchmark` build, the real screens and the real
+ * preview, touched from outside. Three gestures on a synthetic picture: a drag of the Exposure slider, Rotate and
+ * Mirror in turns, and a drag of the straighten ruler. The numbers are the system's own (`dumpsys gfxinfo`).
+ * Pass marks per gesture: 90 % of the frames within one refresh period (8.3 ms at 120 Hz) and at most 1 % of the
+ * frames late on screen. The lines go to `adb logcat -s FructusPerf`.
+ *
+ * The phone must be unlocked. Touches go only to the editor: the gate stops when another app is in front. The
+ * accessibility services of the phone stay on, as they are part of what a user gets.
+ */
+@RunWith(AndroidJUnit4::class)
+class FrameTimeGateTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.context
+    private val automation: UiAutomation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+
+    private class Result(val name: String, val frames: Int, val p50: Int, val p90: Int, val p99: Int, val late: Float)
+
+    @Test
+    fun theEditorKeepsTheDisplayRate() {
+        assertTrue("the phone is locked: unlock it and run the gate again", !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
+        val period = 1000f / (context.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(0).refreshRate)
+        openEditor()
+        val results = ArrayList<Result>()
+        try {
+            val slider = bounds("slider")
+            results += measure("Exposure drag") {
+                swipe(slider.left + slider.width() * 0.25f, slider.right - slider.width() * 0.25f, slider.exactCenterY(), 2500)
+                swipe(slider.right - slider.width() * 0.25f, slider.left + slider.width() * 0.25f, slider.exactCenterY(), 2500)
+            }
+            tap(bounds("area-crop"))
+            SystemClock.sleep(1000)
+            val rotate = bounds("rotate")
+            val mirror = bounds("mirror")
+            results += measure("Rotate and Mirror") {
+                repeat(6) {
+                    tap(rotate)
+                    SystemClock.sleep(450)
+                    tap(mirror)
+                    SystemClock.sleep(450)
+                }
+            }
+            val ruler = bounds("ruler")
+            results += measure("Straighten drag") {
+                swipe(ruler.left + ruler.width() * 0.2f, ruler.right - ruler.width() * 0.25f, ruler.exactCenterY(), 2500)
+                swipe(ruler.right - ruler.width() * 0.25f, ruler.left + ruler.width() * 0.2f, ruler.exactCenterY(), 2500)
+            }
+        } finally {
+            shell("am force-stop $APP")
+        }
+        val failures = ArrayList<String>()
+        for (r in results) {
+            Log.i(TAG, "frame gate, %s: frames=%d p50=%d ms p90=%d ms p99=%d ms late=%.1f %% (refresh period %.1f ms)"
+                .format(r.name, r.frames, r.p50, r.p90, r.p99, r.late, period))
+            if (r.frames < 100) failures += "${r.name}: only ${r.frames} frames, the gesture did not reach the editor"
+            if (r.p90 > period) failures += "${r.name}: p90 ${r.p90} ms over %.1f ms".format(period)
+            if (r.late > 1f) failures += "${r.name}: %.1f %% of the frames late".format(r.late)
+        }
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
+    }
+
+    /** Starts the editor on the synthetic picture and waits until its controls are on screen. */
+    private fun openEditor() {
+        shell("am force-stop $APP")
+        context.grantUriPermission(APP, PictureProvider.URI, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(
+            Intent(Intent.ACTION_EDIT).setDataAndType(PictureProvider.URI, "image/jpeg")
+                .setClassName(APP, "$APP.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
+        val end = SystemClock.uptimeMillis() + 20_000
+        while (SystemClock.uptimeMillis() < end) {
+            if (find("slider") != null && find("area-crop") != null) {
+                SystemClock.sleep(1500) // the first preview and the entry animation
+                return
+            }
+            SystemClock.sleep(250)
+        }
+        fail("the editor did not open: is the benchmark build of $APP installed and the phone unlocked?")
+    }
+
+    /** The node of the editor with the test tag [tag]; null when it is not on screen or another app is in front. */
+    private fun find(tag: String): AccessibilityNodeInfo? {
+        val root = automation.rootInActiveWindow ?: return null
+        if (root.packageName != APP) return null
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node.viewIdResourceName == tag) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue += it }
+        }
+        return null
+    }
+
+    private fun bounds(tag: String): Rect {
+        val node = find(tag) ?: throw AssertionError("\"$tag\" is not on screen: the editor is not in front or its controls changed")
+        return Rect().also { node.getBoundsInScreen(it) }
+    }
+
+    /** Touches go nowhere but to the editor. */
+    private fun requireEditorInFront() {
+        val front = automation.rootInActiveWindow?.packageName
+        if (front != APP) throw AssertionError("another app is in front ($front): the gate stops and touches nothing")
+    }
+
+    private fun measure(name: String, gesture: () -> Unit): Result {
+        requireEditorInFront()
+        shell("dumpsys gfxinfo $APP reset")
+        gesture()
+        SystemClock.sleep(700)
+        requireEditorInFront()
+        val stats = shell("dumpsys gfxinfo $APP")
+        fun number(label: String) = Regex("$label: (\\d+)").find(stats)?.groupValues?.get(1)?.toInt() ?: 0
+        val late = Regex("Janky frames: \\d+ \\(([\\d.]+)%\\)").find(stats)?.groupValues?.get(1)?.toFloat() ?: 100f
+        return Result(name, number("Total frames rendered"), number("50th percentile"), number("90th percentile"), number("99th percentile"), late)
+    }
+
+    private fun tap(target: Rect) {
+        requireEditorInFront()
+        val down = SystemClock.uptimeMillis()
+        inject(down, down, MotionEvent.ACTION_DOWN, target.exactCenterX(), target.exactCenterY())
+        SystemClock.sleep(40)
+        inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, target.exactCenterX(), target.exactCenterY())
+    }
+
+    /** A finger moving from [fromX] to [toX] at height [y] in [millis], one position per frame. */
+    private fun swipe(fromX: Float, toX: Float, y: Float, millis: Long) {
+        requireEditorInFront()
+        val down = SystemClock.uptimeMillis()
+        inject(down, down, MotionEvent.ACTION_DOWN, fromX, y)
+        while (true) {
+            SystemClock.sleep(8)
+            val now = SystemClock.uptimeMillis()
+            if (now - down >= millis) break
+            inject(down, now, MotionEvent.ACTION_MOVE, fromX + (toX - fromX) * (now - down) / millis, y)
+        }
+        inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, toX, y)
+        inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, toX, y)
+    }
+
+    private fun inject(down: Long, time: Long, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(down, time, action, x, y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        automation.injectInputEvent(event, true)
+        event.recycle()
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    private companion object {
+        const val APP = "de.wg.fructus"
+        const val TAG = "FructusPerf"
+    }
+}

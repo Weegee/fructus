@@ -47,6 +47,13 @@ android {
                 else -> null
             }
         }
+        // The release build made measurable: same R8 output, signed with the debug key and open to the shell's
+        // profilers (src/benchmark/AndroidManifest.xml). The frame-time gate runs against it (make test-frames).
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
