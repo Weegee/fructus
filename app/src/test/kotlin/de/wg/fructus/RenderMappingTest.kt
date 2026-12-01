@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus
 
+import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.Crop
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.render.PixelRect
 import de.wg.fructus.core.render.PixelSize
+import de.wg.fructus.core.render.PointSliders
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -21,6 +23,23 @@ class RenderMappingTest {
             assertEquals(0.0, g.angle, 0.0)
             assertEquals(0, g.quarterTurns)
         }
+    }
+
+    @Test
+    fun thePointSlidersPassTheirValuesOn() {
+        var state = EditState()
+        val tools = listOf(
+            Adjustment.EXPOSURE, Adjustment.BLACK_POINT, Adjustment.BRIGHTNESS, Adjustment.CONTRAST, Adjustment.HIGHLIGHTS,
+            Adjustment.SHADOWS, Adjustment.SATURATION, Adjustment.VIBRANCE, Adjustment.WARMTH, Adjustment.TINT,
+        )
+        for ((i, tool) in tools.withIndex()) state = state.with(tool, i + 1)
+        assertEquals(PointSliders(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), state.toRenderParams(sizes[0]).sliders)
+    }
+
+    @Test
+    fun theLocalSlidersChangeNoRenderParameter() {
+        val state = EditState().with(Adjustment.SHARPNESS, 50).with(Adjustment.VIGNETTE, -40).with(Adjustment.BRILLIANCE, 30)
+        assertEquals(PointSliders(), state.toRenderParams(sizes[0]).sliders)
     }
 
     @Test

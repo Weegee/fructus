@@ -13,6 +13,7 @@ import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.io.ExportNames
 import de.wg.fructus.core.render.GainmapCarry
 import de.wg.fructus.core.render.PixelSize
+import de.wg.fructus.core.render.Primaries
 import de.wg.fructus.core.render.RenderParams
 import java.io.File
 import java.io.IOException
@@ -68,8 +69,8 @@ class Exporter(private val cacheDir: File, private val software: String) {
         } catch (e: Exception) {
             throw IOException("cannot decode the session copy", e)
         }
-        val params = paramsFor(ImageSize(decoded.width, decoded.height))
         val space = decoded.bitmap.colorSpace
+        val params = paramsFor(ImageSize(decoded.width, decoded.height)).copy(primaries = Primaries.of(space))
         val output = try {
             render(decoded.bitmap, params)
         } finally {

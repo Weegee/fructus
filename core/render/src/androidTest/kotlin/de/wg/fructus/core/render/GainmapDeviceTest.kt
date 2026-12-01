@@ -54,7 +54,7 @@ class GainmapDeviceTest {
             setDisplayRatioForFullHdr(4f)
             setMinDisplayRatioForHdrTransition(1.5f)
         }
-        val params = RenderParams(exposureEv = 1f, geometry = Geometry(1, crop = PixelRect(0, 0, 150, 200)))
+        val params = RenderParams(PointSliders(exposure = 50), geometry = Geometry(1, crop = PixelRect(0, 0, 150, 200)))
         val carried = GainmapCarry.carry(gainmap, PixelSize(400, 300), params)
         assertEquals(PixelSize(38, 50), PixelSize(carried.gainmapContents.width, carried.gainmapContents.height))
         assertArrayEquals(floatArrayOf(4f, 4f, 4f), carried.ratioMax, 0f)

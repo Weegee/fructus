@@ -6,12 +6,16 @@ import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.render.Geometry
 import de.wg.fructus.core.render.PixelRect
+import de.wg.fructus.core.render.PointSliders
 import de.wg.fructus.core.render.RenderParams
 
 /**
- * Slider values to shader numbers. Provisional until M3 fixes the scales from the measurements:
- * exposure ±100 is ±2 stops, contrast ±100 is a slope of 0.5 to 1.5. The other tools have no
- * shader yet and change nothing in the image.
+ * Slider values to render parameters. The point sliders (Black Point, Exposure, Brightness,
+ * Contrast, Highlights, Shadows -, Saturation, Vibrance, Warmth, Tint) pass their values on; the
+ * renderer turns them into shader numbers with the scales measured on the reference phone
+ * (`core/render/.../shader/sliders.json`, `SliderMapping.kt`). Saturation +, Warmth and Tint are
+ * provisional until M3b. The local sliders (Shadows +, Brilliance, Clarity, Sharpness, Noise,
+ * Vignette) have no shader yet and change nothing in the image.
  *
  * [source] is the decoded source before the turns. The geometry is the edit's turns, mirror,
  * angle and crop in whole pixels of that source ([de.wg.fructus.core.edit.Crop.pixels], T-RES-1).
@@ -19,8 +23,18 @@ import de.wg.fructus.core.render.RenderParams
  * the frame itself, over the whole turned image.
  */
 fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): RenderParams = RenderParams(
-    exposureEv = this[Adjustment.EXPOSURE] / 50f,
-    contrast = 1f + this[Adjustment.CONTRAST] / 200f,
+    sliders = PointSliders(
+        exposure = this[Adjustment.EXPOSURE],
+        blackPoint = this[Adjustment.BLACK_POINT],
+        brightness = this[Adjustment.BRIGHTNESS],
+        contrast = this[Adjustment.CONTRAST],
+        highlights = this[Adjustment.HIGHLIGHTS],
+        shadows = this[Adjustment.SHADOWS],
+        saturation = this[Adjustment.SATURATION],
+        vibrance = this[Adjustment.VIBRANCE],
+        warmth = this[Adjustment.WARMTH],
+        tint = this[Adjustment.TINT],
+    ),
     geometry = if (!angleAndCrop) Geometry(crop.quarterTurns, crop.mirror) else {
         val upright = crop.upright(source)
         val p = crop.pixels(upright)

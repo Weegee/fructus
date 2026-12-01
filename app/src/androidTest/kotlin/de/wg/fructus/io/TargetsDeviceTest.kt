@@ -29,6 +29,7 @@ import de.wg.fructus.core.render.Geometry
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PixelRect
 import de.wg.fructus.core.render.PixelSize
+import de.wg.fructus.core.render.PointSliders
 import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.toRenderParams
 import java.io.File
@@ -77,7 +78,7 @@ class TargetsDeviceTest {
     fun exportsTwelveMegapixelsAtFullSize() {
         val source = jpeg(4000, 3000)
         val start = System.nanoTime()
-        val out = export(source, RenderParams(exposureEv = 0.5f))
+        val out = export(source, RenderParams(PointSliders(exposure = 25)))
         Log.i("FructusTest", "export 12 MP: ${(System.nanoTime() - start) / 1_000_000} ms, ${out.bytes} bytes")
         val info = ImageDecoder.decodeBitmap(ImageDecoder.createSource(out.file))
         assertEquals(4000, info.width)
@@ -200,7 +201,7 @@ class TargetsDeviceTest {
         val first = export(jpeg(800, 600), RenderParams())
         val uri = Targets.saveCopy(context, first.file, "fructus-device-test-replace.jpg", first.mimeType).also { created += it }
         val backup = File(dir, "backup").apply { writeBytes(first.file.readBytes()) }
-        val second = export(jpeg(800, 600), RenderParams(exposureEv = 1f))
+        val second = export(jpeg(800, 600), RenderParams(PointSliders(exposure = 50)))
         val result = SafeReplace(Exporter::decodes).replace(second.file, backup, SourceAccess.Target(resolver, uri))
         assertEquals(ReplaceResult.Replaced, result)
         assertArrayEquals(second.file.readBytes(), resolver.openInputStream(uri)!!.use { it.readBytes() })

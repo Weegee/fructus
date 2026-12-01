@@ -20,11 +20,13 @@ import numpy as np  # noqa: E402
 from OpenGL import EGL  # noqa: E402
 from OpenGL import GLES3 as gl  # noqa: E402
 
+import slidermap  # noqa: E402
+
 SHADER_DIR = Path(__file__).resolve().parent.parent / "core" / "render" / "src" / "main" / "assets" / "shader"
 EGL_PLATFORM_SURFACELESS_MESA = 0x31DD
 EGL_OPENGL_ES3_BIT = 0x40
-# Rec. 709 / sRGB luminance weights; Display P3 sources get their own weights later.
-LUMA_SRGB = (0.2126, 0.7152, 0.0722)
+# Luminance weights of the working primaries (those of the source).
+LUMA = {"srgb": (0.2126, 0.7152, 0.0722), "p3": (0.2290, 0.6917, 0.0793)}
 
 
 class RenderError(Exception):
@@ -132,8 +134,8 @@ class Geometry:
 
 @dataclass(frozen=True)
 class Params:
-    exposure_ev: float = 0.0
-    contrast: float = 1.0
+    sliders: dict = field(default_factory=dict)  # slidermap.KEYS to whole values; missing means 0
+    primaries: str = "srgb"  # primaries of the working space, "srgb" or "p3"
     geometry: Geometry = field(default_factory=Geometry)
     transfer: int = 0  # 0: sRGB curve, 1: linear
     dither: float = 1.0
@@ -143,8 +145,8 @@ class Params:
         g = data.get("geometry", {})
         crop = g.get("crop")
         return Params(
-            exposure_ev=float(data.get("exposureEv", 0.0)),
-            contrast=float(data.get("contrast", 1.0)),
+            sliders=dict(data.get("sliders", {})),
+            primaries=data.get("primaries", "srgb"),
             geometry=Geometry(int(g.get("quarterTurns", 0)), bool(g.get("mirror", False)),
                               tuple(crop) if crop else None, float(g.get("angle", 0.0))),
         )
@@ -228,7 +230,13 @@ class Renderer:
             loc = gl.glGetUniformLocation(program, key)
             if loc < 0:
                 continue
-            if isinstance(value, float):
+            if isinstance(value, np.ndarray) and value.ndim == 2:
+                table = np.ascontiguousarray(value, np.float32)
+                if table.shape == (3, 3):
+                    gl.glUniformMatrix3fv(loc, 1, gl.GL_TRUE, table)  # row-major in the array
+                else:
+                    gl.glUniform4fv(loc, table.shape[0], table)
+            elif isinstance(value, float):
                 gl.glUniform1f(loc, value)
             elif isinstance(value, int):
                 gl.glUniform1i(loc, value)
@@ -273,8 +281,8 @@ class Renderer:
             "u_shift": (float(left + 0.5 - uw / 2), float(top + 0.5 - uh / 2)),
             "u_centre": (float(uw / 2 - 0.5), float(uh / 2 - 0.5)), "u_max": (float(uw - 1), float(uh - 1)),
             "u_region": (sx0, sy0) if geo.is_straight else (0, 0),  # see geometry.frag
-            "u_transfer": params.transfer, "u_ev": float(params.exposure_ev), "u_contrast": float(params.contrast),
-            "u_luma": LUMA_SRGB, "u_offset": (mapped[0] - rel[0], mapped[1] - rel[1]), "u_axisX": axis_x, "u_axisY": axis_y,
+            "u_transfer": params.transfer, **slidermap.uniforms(params.sliders, params.primaries),
+            "u_luma": LUMA[params.primaries], "u_offset": (mapped[0] - rel[0], mapped[1] - rel[1]), "u_axisX": axis_x, "u_axisY": axis_y,
             "u_origin": (tx, ty), "u_ditherAmount": float(params.dither),
         }
         made = [src]
