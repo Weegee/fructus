@@ -28,7 +28,7 @@ class RenderResult(val output: Bitmap, val linear: FloatArray?)
  * before; "source" is the decoded image; a list names alternatives, the first that exists is used), [stages]
  * are the stages that all have to be set for the pass to run (empty: always), [dir] the direction of a blur
  * pass, [group] the set of uniforms from the slider mapping the pass takes, [fixed] its own numbers. A pass
- * with [f32] writes RGBA32F, one with [linear] gets a target with linear filtering.
+ * with [f32] writes RGBA32F instead of RGBA16F. Every texture is read with nearest filtering.
  */
 private class PassDef(
     val name: String,
@@ -39,7 +39,6 @@ private class PassDef(
     val group: String?,
     val fixed: Map<String, Any>,
     val f32: Boolean,
-    val linear: Boolean,
 )
 
 /** The `analysis` section of `chain.json`: the guides of the local sliders, computed once per render. */
@@ -86,6 +85,12 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     /** GL_RENDERER of the driver, for reports. */
     val rendererName: String
+
+    /**
+     * Debug hook: when set, every pass of the analysis (`an:` prefix) and of the tile chain (`t:` prefix) hands
+     * its result as floats (name, width, height, RGBA values) to it, to find where two drivers first differ.
+     */
+    var trace: ((String, Int, Int, FloatArray) -> Unit)? = null
 
     /** GL_MAX_TEXTURE_SIZE of the driver. */
     val maxTextureSize: Int
@@ -141,7 +146,6 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 group = pass.optString("group").takeIf { it.isNotEmpty() },
                 fixed = fixed,
                 f32 = pass.optString("format") == "f32",
-                linear = pass.optBoolean("linear"),
             )
         }
         val list = chain.getJSONArray("passes")
@@ -288,6 +292,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 passUniforms(pass, frame)
                 extra(pass.program)
             }
+            trace?.invoke("an:" + pass.name, w, h, readFloat(0, 0, w, h))
             textures[pass.name] = target
             for ((name, last) in lastRead) {
                 if (last == i && name !in keep && name != pass.name) textures.remove(name)?.let { delete(it) }
@@ -320,6 +325,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                     uniform2i(analysis.accumulate, "u_chunk", x0, y0)
                     uniform2i(analysis.accumulate, "u_srcSize", size.width, size.height)
                 }
+                trace?.invoke("an:acc_${x0}_$y0", aw, ah, readFloat(0, 0, aw, ah))
                 delete(result)
                 delete(acc)
                 textures.values.forEach { delete(it) }
@@ -401,6 +407,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 uniform2f(program, "u_max", (upright.width - 1).toFloat(), (upright.height - 1).toFloat())
                 passUniforms(pass, frame)
             }
+            if (pass.name != "output") trace?.invoke("t:" + pass.name, w, h, readFloat(0, 0, w, h))
             textures[pass.name] = target
             for ((name, last) in lastRead) {
                 if (last == i && name !in guides) textures.remove(name)?.let { delete(it) }
@@ -468,9 +475,10 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     }
 
-    private fun texture(w: Int, h: Int, internal: Int, type: Int, data: ByteBuffer?, linear: Boolean = false): Int {
+    /** A texture read with nearest filtering only: the shaders make their own interpolation from texelFetch. */
+    private fun texture(w: Int, h: Int, internal: Int, type: Int, data: ByteBuffer?): Int {
         val tex = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
-        val filter = if (linear) GLES30.GL_LINEAR else GLES30.GL_NEAREST
+        val filter = GLES30.GL_NEAREST
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, filter)
@@ -483,8 +491,8 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     /** An empty target for the result of [pass]: RGBA16F, or RGBA32F for a pass that asks for it. */
     private fun target(pass: PassDef, w: Int, h: Int): Int =
-        if (pass.f32) texture(w, h, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null, pass.linear)
-        else texture(w, h, GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT, null, pass.linear)
+        if (pass.f32) texture(w, h, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null)
+        else texture(w, h, GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT, null)
 
     private fun delete(texture: Int) = GLES30.glDeleteTextures(1, intArrayOf(texture), 0)
 

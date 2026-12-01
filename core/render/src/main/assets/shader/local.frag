@@ -12,7 +12,7 @@
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_src; // linear RGBA16F; texel (0, 0) is source texel u_srcOrigin
-uniform highp sampler2D u_ab;  // guide (a, b) of the luminance code over the whole source, RGBA16F, linear filtering
+uniform highp sampler2D u_ab;  // guide (a, b) of the luminance code over the whole source, RGBA16F, read with guide() only
 uniform ivec2 u_srcOrigin;     // first texel of u_src in the source
 uniform ivec2 u_srcSize;       // size of the source the guide belongs to
 uniform vec3 u_luma;
@@ -47,11 +47,26 @@ float table(float t[8], float m) {
     return mix(t[i], t[i + 1], x - float(i));
 }
 
+// Bilinear sample of the guide at the point uv (0..1 over the whole source), clamped at the edge, from four
+// texelFetch reads and highp weights. The guide is RGBA32F, which filters in hardware only with
+// OES_texture_float_linear, and GPUs quantise the weights of their filter differently, so the shader does it.
+vec2 guide(vec2 uv) {
+    ivec2 size = textureSize(u_ab, 0);
+    vec2 t = uv * vec2(size) - 0.5;
+    vec2 f = floor(t);
+    vec2 w = t - f;
+    ivec2 i0 = clamp(ivec2(f), ivec2(0), size - 1);
+    ivec2 i1 = clamp(ivec2(f) + 1, ivec2(0), size - 1);
+    vec2 a = mix(texelFetch(u_ab, ivec2(i0.x, i0.y), 0).rg, texelFetch(u_ab, ivec2(i1.x, i0.y), 0).rg, w.x);
+    vec2 b = mix(texelFetch(u_ab, ivec2(i0.x, i1.y), 0).rg, texelFetch(u_ab, ivec2(i1.x, i1.y), 0).rg, w.x);
+    return mix(a, b, w.y);
+}
+
 void main() {
     vec4 c = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0);
     float y = dot(c.rgb, u_luma);
     float l = oetf(y);
-    vec2 ab = texture(u_ab, (vec2(u_srcOrigin) + gl_FragCoord.xy) / vec2(u_srcSize)).rg;
+    vec2 ab = guide((vec2(u_srcOrigin) + gl_FragCoord.xy) / vec2(u_srcSize));
     float m = ab.x * l + ab.y;
     float d = l - m;
     float boost = (table(u_K, m) - 1.0) * d;
