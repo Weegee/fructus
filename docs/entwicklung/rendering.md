@@ -182,8 +182,16 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   (`u_premul`), so the CPU does not.
 - Pass cache (`PassCache.kt`). Each pass has a key from its inputs' keys, the size and its uniform values (found
   by running the uniform setup dry). A pass whose key is unchanged is not drawn, so a late slider (Vignette) draws
-  few passes, an early one (Exposure) more. The guide image and the analysis passes are cached the same way. 200 MB
-  at most; `releasePreviewCaches()` empties it (before an export, on low memory).
+  few passes, an early one (Exposure) more. The guide image and the analysis passes are cached the same way, and so
+  are the pieces of the source the analysis reads (`an:src:*`), so a step of Exposure, Warmth, Tint or Black Point
+  with Shadows, Brilliance or Definition set uploads no source pixels again. The key logic (`passSeed`, `regionKey`,
+  `accumulatorKey`, `reuseOrDraw` in `PassCache.kt`) has JVM tests.
+- Memory of the cache: 200 MB for pass results, and a pool of at most 96 MB of freed textures waiting for the next
+  render. Four kinds of entry stay past the 200 MB because every later render needs them: the source texture, the
+  summed analysis image and the uploaded analysis pieces (forced entries, about 4 MB per 1024 px piece, so at most
+  16 MB for a 2048 px preview). The GPU memory of the live preview can therefore be a little over 300 MB.
+  `releasePreviewCaches()` empties it (before an export, on low memory).
+- A render that fails frees the textures it made (`TextureScope`); the live cache is dropped as well.
 - Zero-copy path (`renderLiveSurface`, `PreviewSurface.kt`). The editor shows a texture view (Compose
   `AndroidEmbeddedExternalSurface`, so zoom, pan and Compare are layer transforms) of the size of the picture. The
   renderer makes a window surface of it with the context's own EGL configuration (RGBA 8888, pbuffer and window

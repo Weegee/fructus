@@ -104,13 +104,16 @@ internal fun argbToRgba(argb: IntArray): ByteBuffer {
     return buffer
 }
 
-/** Turns RGBA bytes back into unpremultiplied ARGB colour ints. */
-internal fun rgbaToArgb(rgba: ByteBuffer, count: Int): IntArray {
-    val out = IntArray(count)
+/**
+ * Turns the first [count] pixels of RGBA bytes back into unpremultiplied ARGB colour ints, into [into] (its first
+ * [count] entries; a larger array lets every tile of an export share one) or a new array.
+ */
+internal fun rgbaToArgb(rgba: ByteBuffer, count: Int, into: IntArray = IntArray(count)): IntArray {
+    require(into.size >= count) { "$count colours do not fit into ${into.size}" }
     rgba.rewind()
-    rgba.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(out)
-    for (i in out.indices) out[i] = swapRedBlue(out[i])
-    return out
+    rgba.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(into, 0, count)
+    for (i in 0 until count) into[i] = swapRedBlue(into[i])
+    return into
 }
 
 /** ARGB as an int and RGBA bytes read as a little-endian int (ABGR) differ only in red and blue. */

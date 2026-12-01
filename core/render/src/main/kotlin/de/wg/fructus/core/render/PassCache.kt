@@ -56,6 +56,51 @@ internal class PassCache(private val budgetBytes: Long) {
     }
 }
 
+/**
+ * The texture of [name] for [key]: the cached one when the key is unchanged (then [onReuse] runs), else a new one
+ * from [draw] that is offered to the cache. The stale entry of that name is handed to [free] first, since a name
+ * holds one entry. With [force] the new entry stays although the budget is used up (a source texture, an
+ * accumulator: what every later render needs). A texture the cache refused stays the caller's to free.
+ */
+internal fun PassCache.reuseOrDraw(
+    name: String, key: Long, force: Boolean = false,
+    free: (Int) -> Unit, bytesOf: (Int) -> Long, onReuse: () -> Unit = {}, draw: () -> Int,
+): Int {
+    hit(name, key)?.let { onReuse(); return it.texture }
+    take(name)?.let { free(it.texture) }
+    val texture = draw()
+    offer(name, PassCache.Entry(key, texture, bytesOf(texture)), force)
+    return texture
+}
+
+/**
+ * The seed of the key of a pass: its name, program, size and, in sampler order, what it reads together with the key
+ * of that input in [keys]. Null when one input has no key (it was not cached, so this pass cannot be either).
+ * The caller mixes the pass's uniforms into the result.
+ */
+internal fun passSeed(name: String, program: Int, w: Int, h: Int, reads: Map<String, String>, keys: Map<String, Long>): KeyHash? {
+    val seed = KeyHash().mix(name).mix(program).mix(w).mix(h)
+    for ((sampler, input) in reads) seed.mix(sampler).mix(keys[input] ?: return null)
+    return seed
+}
+
+/** The key of the source texture of one region: the pixels (by [identity]) and the rectangle read from them. */
+internal fun regionKey(identity: Long, region: PixelRect): Long =
+    KeyHash().mix(identity).mix(region.left).mix(region.top).mix(region.width).mix(region.height).value
+
+/**
+ * The key of the summed analysis image: the pixels, the analysis size, the chunk size and the uniform key of each
+ * chunk pass ([passKeys], name to key, in chain order).
+ */
+internal fun accumulatorKey(identity: Long, width: Int, height: Int, chunk: Int, passKeys: List<Pair<String, Long>>): Long {
+    val seed = KeyHash().mix(identity).mix(width).mix(height).mix(chunk)
+    for ((name, key) in passKeys) seed.mix(name).mix(key)
+    return seed.value
+}
+
+/** The cache name of the uploaded source chunk at ([x], [y]) of the analysis. */
+internal fun chunkName(x: Int, y: Int): String = "an:src:${x}_$y"
+
 /** 64-bit mixing for the key of a pass: its inputs and the values of the uniforms it reads. */
 internal class KeyHash(seed: Long = -3750763034362895579L) {
     var value: Long = seed

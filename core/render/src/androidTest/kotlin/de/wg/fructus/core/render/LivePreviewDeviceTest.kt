@@ -138,6 +138,48 @@ class LivePreviewDeviceTest {
         }
     }
 
+    @Test
+    fun aStepOfAPointSliderUploadsNoSourcePixelsAgainWhileShadowsAreSet() {
+        val source = preview12Mp()
+        fun params(exposure: Int) = RenderParams(PointSliders(exposure = exposure, shadows = 40), local = LocalSliders(brilliance = 30, definition = 20))
+        GlesRenderer(assets).use { renderer ->
+            renderer.renderLive(source, params(10))
+            val uploaded = renderer.sourceUploads
+            assertTrue("the first frame uploads the source", uploaded > 0)
+            for (exposure in 11..15) {
+                val live = renderer.renderLive(source, params(exposure))
+                assertEquals("exposure $exposure uploaded source pixels again", uploaded, renderer.sourceUploads)
+                // The kept chunks must not change the picture: the plain preview uploads its own.
+                val worst = worstStep(renderer.renderPreview(source, params(exposure)), live.bitmap)
+                assertTrue("exposure $exposure: live differs from the plain preview by $worst steps", worst <= 1)
+            }
+        }
+    }
+
+    @Test
+    fun aFailedRenderLeavesNoTextureBehind() {
+        val source = preview12Mp()
+        val params = RenderParams(PointSliders(exposure = 10, shadows = 40), local = LocalSliders(definition = 20))
+        GlesRenderer(assets).use { renderer ->
+            // "an:" fails inside the analysis (a chunk in flight), "t:" inside the tile chain.
+            for (prefix in listOf("an:", "t:")) {
+                renderer.trace = { name, _, _, _ -> if (name.startsWith(prefix)) throw IllegalStateException("trace failed at $name") }
+                for (live in listOf(false, true)) {
+                    try {
+                        if (live) renderer.renderLive(source, params) else renderer.render(BitmapTileSource(source), params)
+                        org.junit.Assert.fail("expected the trace to fail the render")
+                    } catch (e: IllegalStateException) {
+                        assertTrue(e.message, e.message!!.startsWith("trace failed"))
+                    }
+                    assertEquals("textures left after a failed ${if (live) "live" else "export"} render at $prefix", 0, renderer.textureCount)
+                }
+            }
+            // And the renderer works afterwards.
+            renderer.trace = null
+            assertEquals(2048, renderer.renderLive(source, params).bitmap.width)
+        }
+    }
+
     // The zero-copy path: the picture goes to a window surface (here the surface of an ImageReader, which hands the
     // pixels back for the check) and never through glReadPixels or a bitmap.
 
