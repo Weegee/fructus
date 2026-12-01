@@ -56,9 +56,16 @@ private class Frame(
     val tone: ToneUniforms,
     val spatial: SpatialUniforms,
     val local: LocalUniforms,
+    val filter: FilterUniforms,
     val source: PixelSize,
     val output: PixelSize,
 ) {
+    /** Texels read around a tile before the geometry: Noise Reduction plus the filter (their margins add up). */
+    val preMargin: Int = local.preMargin + filter.margin
+
+    /** The uniforms per group of `chain.json`: those of the local sliders and of the filter. */
+    val groups: Map<String, Map<String, Any>> = local.groups + filter.groups
+
     /** The stages that are set: the passes of the other stages are not run. */
     val active: Set<String> = buildSet {
         if (spatial.sharpness) add("sharpness")
@@ -66,6 +73,10 @@ private class Frame(
         if (local.noise) add("noise")
         if (local.local) add("local")
         if (local.definition) add("definition")
+        if (filter.look) add("look")
+        if (filter.gym) add("gym")
+        // The analysis image after the local and tone passes feeds the guides of Definition and of the body filter.
+        if (local.definition || filter.gym) add("detail")
     }
 }
 
@@ -80,6 +91,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private val passes: List<PassDef>
     private val analysis: AnalysisDef
     private val sliderTables: SliderTables
+    private val filters: FilterCatalog
     private val vao: Int
     private val fbo: Int
 
@@ -160,6 +172,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             passes = (0 until anList.length()).map { pass(anList.getJSONObject(it)) },
         )
         sliderTables = SliderTables(assets.readText("shader/sliders.json"))
+        filters = FilterCatalog({ name -> runCatching { assets.readText("shader/$name") }.getOrNull() }, sliderTables.noiseMargin)
         vao = IntArray(1).also { GLES30.glGenVertexArrays(1, it, 0) }[0]
         fbo = IntArray(1).also { GLES30.glGenFramebuffers(1, it, 0) }[0]
     }
@@ -180,15 +193,16 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val size = params.geometry.outputSize(source.size)
         val spatial = sliderTables.spatial(params.spatial, size)
         val local = sliderTables.local(params.sliders, params.local, source.size, analysis.edge)
-        val frame = Frame(params, sliderTables.uniforms(params.sliders, params.primaries), spatial, local, source.size, size)
+        val filter = filters.uniforms(params.filter, source.size, local.analysis)
+        val frame = Frame(params, sliderTables.uniforms(params.sliders, params.primaries), spatial, local, filter, source.size, size)
         val output = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         // setPixels takes unpremultiplied colours and premultiplies them for a premultiplied bitmap.
         output.isPremultiplied = premultiplied
         val linear = if (keepLinear) FloatArray(size.width * size.height * 4) else null
         // A tile is drawn with a margin for the sharpness and noise passes, so its texture is larger than the tile.
-        val limit = maxOf(1, minOf(tile, maxTextureSize - 2 * (spatial.margin + local.preMargin)))
+        val limit = maxOf(1, minOf(tile, maxTextureSize - 2 * (spatial.margin + frame.preMargin)))
         // The guides of Shadows, Brilliance and Definition come from the whole source and are shared by all tiles.
-        val guides = if ("local" in frame.active || "definition" in frame.active) analyse(source, frame) else emptyMap()
+        val guides = if ("local" in frame.active || "definition" in frame.active || "gym" in frame.active) analyse(source, frame) else emptyMap()
         try {
             for (t in tiles(size, tileLimit(params.geometry, limit))) {
                 val (rgba, lin) = renderTile(source, frame, guides, t, keepLinear)
@@ -269,7 +283,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     /** The uniforms of one pass on top of the common ones: its group from the mapping, its own numbers, its direction. */
     private fun passUniforms(pass: PassDef, frame: Frame) {
-        pass.group?.let { g -> frame.local.groups.getValue(g).forEach { (name, value) -> uniform(pass.program, name, value) } }
+        pass.group?.let { g -> frame.groups.getValue(g).forEach { (name, value) -> uniform(pass.program, name, value) } }
         pass.fixed.forEach { (name, value) -> uniform(pass.program, name, value) }
         pass.dir?.let { uniform2i(pass.program, "u_dir", it[0], it[1]) }
     }
@@ -334,7 +348,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         }
         val run = analysis.passes.filter { runs(it, frame.active) }
         val textures = hashMapOf("analysis" to acc)
-        val keep = setOf("guide_local", "guide_definition")
+        val keep = setOf("guide_local", "guide_definition", "guide_gym")
         runChain(run, textures, keep, aw, ah, "source", frame) { program ->
             uniform2i(program, "u_srcOrigin", 0, 0)
             uniform2i(program, "u_srcSize", aw, ah)
@@ -356,8 +370,8 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         // Every pass from the geometry on works on this area; the result is cut back to the tile.
         val area = withMargin(t, full, spatial.margin)
         // The passes before the geometry (noise reduction) work on the source for a still larger area.
-        val base = withMargin(t, full, spatial.margin + frame.local.preMargin)
-        val region = geo.sourceRegion(source.size, base, frame.local.preMargin)
+        val base = withMargin(t, full, spatial.margin + frame.preMargin)
+        val region = geo.sourceRegion(source.size, base, frame.preMargin)
         val src = texture(region.width, region.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(region))
         // Exact path: the source texel of the area's first output texel and the axes of the output.
         // With an angle: the source texel of upright texel (0, 0) and the axes of the upright image.
@@ -522,13 +536,17 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private fun uniform2f(program: Int, name: String, x: Float, y: Float) { location(program, name)?.let { GLES30.glUniform2f(it, x, y) } }
     private fun uniform2i(program: Int, name: String, x: Int, y: Int) { location(program, name)?.let { GLES30.glUniform2i(it, x, y) } }
 
-    /** Sets a uniform by the type of its value: `Int`, `Float`, or a `FloatArray` (3 floats a `vec3`, more a float array). */
+    /** Sets a uniform by the type of its value: `Int`, `Float`, or a `FloatArray` (2 floats a `vec2`, 3 a `vec3`, more a float array). */
     private fun uniform(program: Int, name: String, value: Any) {
         val at = location(program, name) ?: return
         when (value) {
             is Int -> GLES30.glUniform1i(at, value)
             is Float -> GLES30.glUniform1f(at, value)
-            is FloatArray -> if (value.size == 3) GLES30.glUniform3fv(at, 1, value, 0) else GLES30.glUniform1fv(at, value.size, value, 0)
+            is FloatArray -> when (value.size) {
+                2 -> GLES30.glUniform2fv(at, 1, value, 0)
+                3 -> GLES30.glUniform3fv(at, 1, value, 0)
+                else -> GLES30.glUniform1fv(at, value.size, value, 0)
+            }
             else -> throw RenderException("$name: unsupported uniform ${value::class.simpleName}")
         }
     }

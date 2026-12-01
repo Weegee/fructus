@@ -13,7 +13,7 @@ os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
 
 PROG = "filter_ab.py"
 HERE = Path(__file__).resolve().parent
-LOOKS = HERE / "filter" / "looks"
+LOOKS = HERE.parent / "core" / "render" / "src" / "main" / "assets" / "shader" / "looks"
 HELP = f"""Usage: {PROG} COMMAND [OPTIONS]
 
 Runs the filter looks (bench/filter/look.frag) and the gym filter "Gym" with Mesa, fits looks to
@@ -47,11 +47,11 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=PROG, add_help=False)
     sub = p.add_subparsers(dest="command")
     ls = sub.add_parser("list", add_help=True, help="show the looks with their fit error")
-    ls.add_argument("--looks", type=Path, default=LOOKS, help="folder of look files (default: bench/filter/looks)")
+    ls.add_argument("--looks", type=Path, default=LOOKS, help="folder of look files (default: core/render/.../shader/looks)")
     fit = sub.add_parser("fit", add_help=True, help="fit the looks to their targets")
     fit.add_argument("--tables", type=Path, help="folder with the measured tables D01_*.npy ... (local only); "
                      "without it only the looks that start from a CSS recipe are fitted")
-    fit.add_argument("--out", type=Path, default=LOOKS, help="folder for the look files (default: bench/filter/looks)")
+    fit.add_argument("--out", type=Path, default=LOOKS, help="folder for the look files (default: core/render/.../shader/looks)")
     fit.add_argument("--only", default="", help="comma list of look ids (default: all)")
     render = sub.add_parser("render", add_help=True, help="render one photo")
     render.add_argument("photo", type=Path)

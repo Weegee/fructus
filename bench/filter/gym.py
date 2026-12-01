@@ -31,7 +31,7 @@ from lokal.gpu import Tex
 from .model import LUMA, FilterGpu, Rendered
 
 GUIDE_EDGE = 0.10      # edges above 0.1 (codes / 255 units) stay edges: epsilon = 0.1^2
-SHARPEN_SIGMA_4032 = 1.0  # px at a long edge of 4032, scaled with the output size
+SHARPEN_SIGMA_4032 = 1.0  # px at a long edge of 4032, scaled with the size of the source
 NODE_MEANS = (8, 40, 72, 104, 136, 168, 200, 232)  # local means of the mod_apply tables, in codes
 
 
@@ -62,7 +62,22 @@ class GymParams:
     vignette: float = 0.18
     vignette_r0: float = 0.55
     vignette_r1: float = 1.10
+    sharpen_sigma_4032: float = SHARPEN_SIGMA_4032
+    guide_edge: float = GUIDE_EDGE
     stages: tuple = field(default=(1, 2, 3, 4, 5, 6, 7))
+
+    @staticmethod
+    def from_json(data: dict) -> "GymParams":
+        """The numbers of the body filter as the app reads them (looks/athletic.json, key `params`)."""
+        p = GymParams()
+        for key, value in data.items():
+            if key == "stages" or not hasattr(p, key):
+                raise ValueError(f"gym params: unknown key {key}")
+            setattr(p, key, tuple(value) if isinstance(value, list) else value)
+        return p
+
+    def to_json(self) -> dict:
+        return {k: (list(v) if isinstance(v, tuple) else v) for k, v in self.__dict__.items() if k != "stages"}
 
 
 def scaled_tables(p: GymParams, t: float) -> tuple[np.ndarray, np.ndarray]:
@@ -139,7 +154,7 @@ class GymJob(pl.Job):
                 a = np.zeros(8, np.float32)
             if 3 not in p.stages:
                 k = np.ones(8, np.float32)
-            ab, bscale = self.guide_of(cur, p.guide_sigma, GUIDE_EDGE)
+            ab, bscale = self.guide_of(cur, p.guide_sigma, p.guide_edge)
             nxt = keep(self._target())
             # The app's own pass (core/render local.frag), as the local sliders use it.
             g.draw("app:local.frag", nxt, {"u_src": cur, "u_ab": ab}, u_srcOrigin=(0, 0),
@@ -148,11 +163,11 @@ class GymJob(pl.Job):
             cur = nxt
         mid = cur
         if 4 in p.stages and t > 0:
-            sigma = max(0.4, SHARPEN_SIGMA_4032 * max(self.width, self.height) / 4032)
+            sigma = max(0.4, p.sharpen_sigma_4032 * max(self.width, self.height) / 4032)
             cur = keep(self.sharpen(cur, p.sharpen_amount * t, sigma, p.sharpen_threshold, p.sharpen_limit))
         out = self._target()
         full = (self.width, self.height)
-        g.draw("filter:gym_finish.frag", out, {"u_src": cur, "u_mid": mid, "u_base": base},
+        g.draw("app:gym_finish.frag", out, {"u_src": cur, "u_mid": mid, "u_base": base},
                u_localShare=p.local_share, u_skinKeep=p.skin_keep, u_flushKeep=p.flush_keep,
                u_skinHue=p.skin_hue, u_skinWarm=p.skin_warm * t * (5 in p.stages), u_warmTarget=p.skin_target,
                u_warmRamp=tuple(float(v) for v in p.skin_ramp), u_hueMax=p.skin_hue_max,
@@ -163,7 +178,7 @@ class GymJob(pl.Job):
                u_shadowTint=tuple(float(v) * t * (6 in p.stages) for v in p.shadow_tint),
                u_highlightTint=tuple(float(v) * t * (6 in p.stages) for v in p.highlight_tint),
                u_vigA=float(p.vignette * t * (7 in p.stages)), u_vigR0=p.vignette_r0, u_vigR1=p.vignette_r1,
-               u_full=full, u_origin=(0, 0))
+               u_srcSize=full, u_srcOrigin=(0, 0))
         g.free(*owned)
         return out
 

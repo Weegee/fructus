@@ -19,7 +19,8 @@ import fructus_render as fr
 from lokal.gpu import Gpu, Tex
 
 FILTER_DIR = Path(__file__).resolve().parent
-LOOKS_DIR = FILTER_DIR / "looks"
+SHADER_DIR = FILTER_DIR.parent.parent / "core" / "render" / "src" / "main" / "assets" / "shader"
+LOOKS_DIR = SHADER_DIR / "looks"  # one JSON per look, read by the app and the bench
 TONE_NODES = 33
 SECTORS = 12
 LUMA = (0.2126, 0.7152, 0.0722)
@@ -27,13 +28,7 @@ GRAIN_REFERENCE_EDGE = 4000  # grain cell and vignette scale are quoted for an o
 
 
 class FilterGpu(Gpu):
-    """The candidate runner plus shaders of this folder: `filter:NAME.frag`."""
-
-    def program(self, name: str) -> int:
-        if name.startswith("filter:") and name not in self._programs:
-            path = FILTER_DIR / name[len("filter:"):]
-            self._programs[name] = fr.Renderer._program(self.vertex, path.read_text(encoding="utf-8"), name)
-        return super().program(name)
+    """The candidate runner; the filter shaders are the app's own (`app:look.frag`, `app:gym_finish.frag`)."""
 
 
 # -- colour maths (float64, same formulas as the shaders) ---------------------------------------------------
@@ -141,7 +136,7 @@ class Look:
         Path(path).write_text(json.dumps(self.to_json(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def uniforms(self, strength: float, full: tuple[int, int], origin: tuple[int, int] = (0, 0)) -> dict:
-        """Uniforms of look.frag. strength is 0..100; full is the size of the whole output (w, h)."""
+        """Uniforms of look.frag. strength is 0..100; full is the size of the whole source (w, h)."""
         scale = max(full) / GRAIN_REFERENCE_EDGE
         f = lambda v: tuple(float(x) for x in v)  # noqa: E731
         return {
@@ -152,14 +147,15 @@ class Look:
             "u_fade": float(self.fade), "u_fadeColor": f(self.fade_color),
             "u_grain": float(self.grain), "u_grainSize": float(max(1.0, self.grain_size * scale)),
             "u_vigA": float(self.vignette), "u_vigR0": float(self.vignette_r0), "u_vigR1": float(self.vignette_r1),
-            "u_full": (int(full[0]), int(full[1])), "u_origin": (int(origin[0]), int(origin[1])),
-            "u_strength": float(strength) / 100.0,
+            "u_srcSize": (int(full[0]), int(full[1])), "u_srcOrigin": (int(origin[0]), int(origin[1])),
+            "u_blend": float(strength) / 100.0,
         }
 
 
 def load_looks(directory: Path = LOOKS_DIR) -> list[Look]:
-    """All looks of a folder in the order of their `order` number (file name prefix NN-)."""
-    return [Look.load(p) for p in sorted(Path(directory).glob("*.json"))]
+    """All looks of a folder (the look files; the Gym file is not a look) in the order of their number."""
+    looks = [Look.load(p) for p in Path(directory).glob("*.json") if json.loads(p.read_text(encoding="utf-8")).get("kind") != "gym"]
+    return sorted(looks, key=lambda lk: lk.number)
 
 
 # -- the GPU job --------------------------------------------------------------------------------------------
@@ -193,7 +189,7 @@ class LookJob:
     def look(self, look: Look, strength: float = 100.0) -> Tex:
         """The look on linear light, RGBA16F; the caller frees it."""
         out = self.gpu.texture(self.width, self.height, "rgba16f")
-        self.gpu.draw("filter:look.frag", out, {"u_src": self.lin},
+        self.gpu.draw("app:look.frag", out, {"u_src": self.lin},
                       **look.uniforms(strength, (self.width, self.height)))
         return out
 
@@ -248,7 +244,7 @@ class NodeEvaluator:
         self.out = gpu.texture(NODES, NODES * NODES, "rgba32f")
 
     def __call__(self, look: Look, strength: float = 100.0) -> np.ndarray:
-        self.gpu.draw("filter:look.frag", self.out, {"u_src": self.src},
+        self.gpu.draw("app:look.frag", self.out, {"u_src": self.src},
                       **look.uniforms(strength, (NODES, NODES * NODES)))
         return self.gpu.read(self.out)[..., :3].reshape(NODES, NODES, NODES, 3).astype(np.float64)
 

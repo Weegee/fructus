@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The looks of milestone M8: working names, where each one starts, and the build that fits them.
 
-Names are own working titles (the German label is what the sheets show; ids and code stay English).
+The names are the owner's final choice (one English adjective each, the same in every language); the number is the place in the strip (1 is the body filter Athletic).
 A look starts from one of two sources:
   table   a measured 33 x 33 x 33 table of the iPhone series (local only, never in the repo); the
           look is fitted to it and only the fitted parameters are kept (messreihe-belege.md, Filters)
@@ -27,26 +27,27 @@ class Entry:
     table: str = ""         # id of the measured table (D01 ...), empty for a recipe
     mono: tuple[float, ...] = ()  # channel mix of a black-and-white look in linear light (start of the fit)
     optional: bool = False
+    recipe: str = ""        # id in css_recipes.json when it differs from the key (the recipes keep their old names)
 
     @property
     def file(self) -> str:
-        return f"{self.order:02d}-{self.id}.json"
+        return f"{self.id}.json"
 
 
 CATALOG = (
-    Entry(1, "punch", "Kräftig", table="D01"),
-    Entry(2, "punch-warm", "Kräftig warm", table="D02"),
-    Entry(3, "punch-cool", "Kräftig kühl", table="D03"),
-    Entry(4, "moody", "Düster", table="D04"),
-    Entry(5, "film-warm", "Warmer Film"),
-    Entry(6, "matte", "Matt weich"),
-    Entry(7, "airy", "Luftig hell"),
-    Entry(8, "split-retro", "Retro-Tönung"),
-    Entry(9, "rose", "Rosé"),
-    Entry(10, "rough", "Kontrast rau"),
-    Entry(11, "bw-soft", "Schwarzweiß weich", table="D07", mono=(0.222, 0.707, 0.071)),
-    Entry(12, "bw-hard", "Schwarzweiß hart", table="D09", mono=(0.25, 0.80, -0.05)),
-    Entry(13, "compact-cam", "Kompaktkamera", optional=True),
+    Entry(2, "strong", "Strong", table="D01"),
+    Entry(3, "sunny", "Sunny", table="D02"),
+    Entry(4, "cold", "Cold", table="D03"),
+    Entry(5, "moody", "Moody", table="D04"),
+    Entry(6, "analog", "Analog", recipe="film-warm"),
+    Entry(7, "matte", "Matte"),
+    Entry(8, "airy", "Airy"),
+    Entry(11, "nostalgic", "Nostalgic", recipe="split-retro"),
+    Entry(9, "rosy", "Rosy", recipe="rose"),
+    Entry(10, "gritty", "Gritty", recipe="rough"),
+    Entry(13, "classic", "Classic", table="D07", mono=(0.222, 0.707, 0.071)),
+    Entry(14, "dark", "Dark", table="D09", mono=(0.25, 0.80, -0.05)),
+    Entry(12, "retro", "Retro", recipe="compact-cam", optional=True),
 )
 
 
@@ -72,9 +73,9 @@ def build(entry: Entry, evaluator: NodeEvaluator, tables: Path | None, log=None)
             start.mixer = np.tile(np.array(entry.mono), (3, 1))
         extras = {}
     else:
-        recipe = recipes[entry.id]
+        recipe = recipes[entry.recipe or entry.id]
         target = css.css_target(recipe)
-        if entry.id == "compact-cam":
+        if entry.recipe == "compact-cam":
             start.origin = "own recipe in css_recipes.json, fitted to its node table"
         else:
             start.origin = ("fitted to the CSS recipe in css_recipes.json (CSSgram values, MIT licence, "

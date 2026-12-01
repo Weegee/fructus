@@ -20,6 +20,7 @@ import numpy as np  # noqa: E402
 from OpenGL import EGL  # noqa: E402
 from OpenGL import GLES3 as gl  # noqa: E402
 
+import filtermap  # noqa: E402
 import slidermap  # noqa: E402
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "core" / "render" / "src" / "main" / "assets" / "shader"
@@ -141,6 +142,7 @@ class Params:
     geometry: Geometry = field(default_factory=Geometry)
     transfer: int = 0  # 0: sRGB curve, 1: linear
     dither: float = 1.0
+    filter: tuple[str, float] | None = None  # step 10: key of a look or of the body filter and its strength 0..100
 
     @staticmethod
     def from_json(data: dict) -> "Params":
@@ -151,6 +153,7 @@ class Params:
             primaries=data.get("primaries", "srgb"),
             geometry=Geometry(int(g.get("quarterTurns", 0)), bool(g.get("mirror", False)),
                               tuple(crop) if crop else None, float(g.get("angle", 0.0))),
+            filter=(data["filter"]["key"], float(data["filter"].get("strength", 100))) if data.get("filter") else None,
         )
 
 
@@ -274,6 +277,11 @@ class Renderer:
         ow, oh = params.geometry.output_size(width, height)
         spatial = slidermap.spatial(params.sliders, (ow, oh))
         local = slidermap.local(params.sliders, (width, height))
+        key, strength = params.filter or (None, 0.0)
+        flt = filtermap.uniforms(key, strength, (width, height), local["analysis"])
+        # The filter (step 10) runs before the geometry: its margin adds to that of Noise Reduction, its groups
+        # join those of the local sliders.
+        local = {**local, "preMargin": local["preMargin"] + flt["margin"], "groups": {**local["groups"], **flt["groups"]}}
         linear = np.zeros((oh, ow, 4), np.float32)
         out = np.zeros((oh, ow, 4), np.uint8)
         common = {
@@ -283,7 +291,10 @@ class Renderer:
             **{k: v for k, v in spatial.items() if k.startswith("u_")},
         }
         active = {name for name in slidermap.SPATIAL_KEYS if spatial[name]} | {n for n in slidermap.LOCAL_STAGES if local[n]}
-        guides = self._analysis(source, local, common, active) if active & {"local", "definition"} else {}
+        active |= {n for n in ("look", "gym") if flt[n]}
+        if active & {"definition", "gym"}:
+            active.add("detail")  # the analysis image after the local and tone passes, for the guides of both
+        guides = self._analysis(source, local, common, active) if active & {"local", "definition", "gym"} else {}
         try:
             for tx, ty, tw, th in tiles(ow, oh, tile or max(ow, oh)):
                 lin_tile, out_tile = self._render_tile(source, params, spatial, local, common, active, guides, tx, ty, tw, th)
@@ -368,7 +379,7 @@ class Renderer:
                 acc = nxt
         run = [p for p in self.analysis["passes"] if _runs(p, active)]
         textures = {"analysis": acc}
-        keep = {"guide_local", "guide_definition"}
+        keep = {"guide_local", "guide_definition", "guide_gym"}
         self._run_chain(run, textures, keep, (aw, ah),
                         lambda p: self._uniforms_of(p, common, local) | {"u_srcOrigin": (0, 0), "u_srcSize": (aw, ah)})
         guides = {n: t for n, t in textures.items() if n in keep}

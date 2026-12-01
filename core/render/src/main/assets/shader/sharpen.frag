@@ -4,7 +4,8 @@
 // Y' = Y'in + amount * clamp(Y'in - blur, -limit, limit); the change is added to R, G and B, which
 // are then taken back to linear light. The cut of the detail to +-limit keeps the halo at a large
 // edge at amount * limit (candidate d of docs/entwicklung/entscheidungen/sharpness.md); there is no
-// threshold. Alpha comes from the geometry result.
+// threshold for the Sharpness slider (u_threshold stays 0). The Gym filter (step 10) runs the same pass
+// with a threshold: details below it are left alone and larger ones lose it. Alpha comes from the geometry result.
 precision highp float;
 precision highp int;
 uniform highp sampler2D u_src;   // geometry result, linear light, carries alpha
@@ -12,6 +13,7 @@ uniform highp sampler2D u_enc;   // sharpen_encode: encoded colours and Y'
 uniform highp sampler2D u_blur;  // the same, blurred
 uniform float u_amount;
 uniform float u_limit;           // in encoded units (codes / 255)
+uniform float u_threshold;       // in encoded units; 0 for the Sharpness slider
 out vec4 o_color;
 
 // Round to the nearest half float, ties to even, as linearize.frag does.
@@ -34,6 +36,8 @@ void main() {
     float alpha = texelFetch(u_src, p, 0).a;
     vec4 e = texelFetch(u_enc, p, 0);
     float blur = texelFetch(u_blur, p, 0).a;
-    float change = u_amount * clamp(e.a - blur, -u_limit, u_limit);
+    float d = e.a - blur;
+    d = sign(d) * max(abs(d) - u_threshold, 0.0);
+    float change = u_amount * clamp(d, -u_limit, u_limit);
     o_color = roundToHalf(vec4(srgbToLinear(e.rgb + change), alpha));
 }

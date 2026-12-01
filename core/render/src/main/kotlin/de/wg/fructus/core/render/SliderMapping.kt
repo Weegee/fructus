@@ -107,6 +107,8 @@ class SliderTables(json: String) {
     private fun rows(m: Map<*, *>, key: String) = (m[key] as List<*>).map { r -> (r as List<*>).map { (it as Number).toDouble() } }
 
     private val stageBits = map("stages").mapValues { (it.value as Number).toInt() }
+    /** Texels the wavelet noise passes read around a tile; the body filter's denoise reads as many. */
+    val noiseMargin: Int = (map("local", "noise")["margin"] as Number).toInt()
     val curveKnots = (map("knots")["curve"] as Number).toInt()
     val chromaKnots = (map("knots")["chroma"] as Number).toInt()
 

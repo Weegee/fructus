@@ -511,6 +511,187 @@
         "output8": 1,
         "linearF16Ulp": 2
       }
+    },
+    {
+      "name": "filter-strong-100",
+      "filter": {
+        "key": "strong",
+        "strength": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "filter-sunny-50",
+      "filter": {
+        "key": "sunny",
+        "strength": 50
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "filter-analog-grain",
+      "filter": {
+        "key": "analog",
+        "strength": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "filter-gritty-vignette",
+      "filter": {
+        "key": "gritty",
+        "strength": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "filter-dark-100",
+      "filter": {
+        "key": "dark",
+        "strength": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "filter-athletic-100",
+      "filter": {
+        "key": "athletic",
+        "strength": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 4
+      }
+    },
+    {
+      "name": "filter-athletic-40-detail",
+      "images": [
+        "detail"
+      ],
+      "filter": {
+        "key": "athletic",
+        "strength": 40
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 4
+      }
+    },
+    {
+      "name": "filter-athletic-tiled",
+      "images": [
+        "detail"
+      ],
+      "filter": {
+        "key": "athletic",
+        "strength": 100
+      },
+      "tile": 300,
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 4
+      }
+    },
+    {
+      "name": "filter-nostalgic-crop-tiled",
+      "images": [
+        "detail"
+      ],
+      "filter": {
+        "key": "nostalgic",
+        "strength": 80
+      },
+      "geometry": {
+        "crop": [
+          100,
+          4,
+          1800,
+          38
+        ]
+      },
+      "tile": 512,
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 4
+      }
+    },
+    {
+      "name": "filter-athletic-turn-crop-tiled",
+      "images": [
+        "detail"
+      ],
+      "filter": {
+        "key": "athletic",
+        "strength": 70
+      },
+      "geometry": {
+        "quarterTurns": 1,
+        "mirror": true,
+        "crop": [
+          2,
+          100,
+          40,
+          1800
+        ]
+      },
+      "tile": 512,
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 4
+      }
+    },
+    {
+      "name": "filter-athletic-with-sliders",
+      "images": [
+        "detail"
+      ],
+      "filter": {
+        "key": "athletic",
+        "strength": 80
+      },
+      "sliders": {
+        "shadows": 30,
+        "definition": 40,
+        "exposure": 15,
+        "noise": 20
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 2,
+        "linearF16Ulp": 4
+      }
+    },
+    {
+      "name": "filter-retro-strength-0",
+      "filter": {
+        "key": "retro",
+        "strength": 0
+      }
     }
   ]
 }

@@ -1,0 +1,62 @@
+{
+ "id": "athletic",
+ "number": 1,
+ "label": "Athletic",
+ "kind": "gym",
+ "origin": "own recipe of the body filter, tuned on public photos and one photo of the owner; see docs/entwicklung/entscheidungen/filters.md",
+ "params": {
+  "denoise": 0.5,
+  "shadow_offset": [
+   -1,
+   -4,
+   -8,
+   -8,
+   -5,
+   -2,
+   -1,
+   0
+  ],
+  "local_gain": [
+   0.13,
+   0.27,
+   0.34,
+   0.34,
+   0.3,
+   0.25,
+   0.12,
+   0.04
+  ],
+  "sharpen_amount": 1.0,
+  "sharpen_threshold": 2.0,
+  "sharpen_limit": 8.0,
+  "skin_hue": 32.0,
+  "skin_warm": 16.0,
+  "skin_target": 40.0,
+  "skin_ramp": [
+   8.0,
+   24.0
+  ],
+  "skin_hue_max": 46.0,
+  "skin_dark": -0.05,
+  "guide_sigma": 0.05,
+  "skin_keep": 0.3,
+  "local_share": 0.2,
+  "flush_keep": 0.4,
+  "skin_chroma": 1.37,
+  "dark_chroma": 1.15,
+  "chroma": 1.1,
+  "shadow_tint": [
+   -0.004,
+   -0.008
+  ],
+  "highlight_tint": [
+   0.006,
+   0.015
+  ],
+  "vignette": 0.18,
+  "vignette_r0": 0.55,
+  "vignette_r1": 1.1,
+  "sharpen_sigma_4032": 1.0,
+  "guide_edge": 0.1
+ }
+}

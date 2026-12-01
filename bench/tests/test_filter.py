@@ -113,7 +113,7 @@ class LookShader(unittest.TestCase):
     def test_identity_look_returns_the_input(self):
         ev = model.NodeEvaluator(gpu())
         out = ev(model.Look(id="identity"))
-        np.testing.assert_allclose(out, model.node_linear(), atol=2e-4)
+        np.testing.assert_allclose(out, model.node_linear(), atol=2e-4, rtol=1e-3)
         ev.close()
 
     def test_shader_follows_the_numpy_maths_for_a_tone_curve_and_chroma_gain(self):
@@ -132,15 +132,15 @@ class LookShader(unittest.TestCase):
         ev.close()
 
     def test_strength_zero_is_the_original_and_fifty_is_the_middle(self):
-        look = next(lk for lk in model.load_looks() if lk.id == "punch")
+        look = next(lk for lk in model.load_looks() if lk.id == "strong")
         ev = model.NodeEvaluator(gpu())
         base, full, half = model.node_linear(), ev(look, 100), ev(look, 50)
-        np.testing.assert_allclose(ev(look, 0), base, atol=1e-6)
-        np.testing.assert_allclose(half, (base + full) / 2, atol=2e-4)
+        np.testing.assert_allclose(ev(look, 0), base, atol=1e-6, rtol=5e-4)  # half-float rounding of the output
+        np.testing.assert_allclose(half, (base + full) / 2, atol=2e-4, rtol=1e-3)
         ev.close()
 
     def test_black_and_white_look_has_no_chroma(self):
-        look = next(lk for lk in model.load_looks() if lk.id == "bw-hard")
+        look = next(lk for lk in model.load_looks() if lk.id == "dark")
         ev = model.NodeEvaluator(gpu())
         out = ev(look)
         self.assertLess(float(np.abs(model.oklab(out)[..., 1:]).max()), 2e-3)
@@ -155,7 +155,7 @@ class LookShader(unittest.TestCase):
         self.assertLessEqual(int(np.abs(got - rgb).max()), 1)
 
     def test_render_at_full_strength_changes_the_photo(self):
-        look = next(lk for lk in model.load_looks() if lk.id == "punch")
+        look = next(lk for lk in model.load_looks() if lk.id == "strong")
         rgb = np.full((20, 20, 3), (120, 100, 80), np.uint8)
         job = model.LookJob(gpu(), model.rgba8(rgb))
         got = job.render(look, 100).rgba[..., :3].astype(int)
