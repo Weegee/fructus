@@ -1,16 +1,198 @@
 {
-  "comment": "Test cases for the render pipeline; bench/ on Linux and the device test in core/render read this file. A case may carry its own tolerance: with an angle every pixel is resampled, GPUs round sin and cos differently, and where alpha is small (gradient image, bottom rows) the division by alpha amplifies that.",
-  "tolerance": {"output8": 1, "linearF16Ulp": 2},
-  "images": ["levels", "gradient", "patches"],
+  "comment": "Test cases for the render pipeline; bench/ on Linux and the device test in core/render read this file. A case may carry its own tolerance: with an angle every pixel is resampled, GPUs round sin and cos differently, and where alpha is small (gradient image, bottom rows) the division by alpha amplifies that. \"sliders\" holds slider values of the app (bench/slidermap.py); \"primaries\" is srgb unless a case says p3. The curve tables and pow in the tone pass are rounded differently by GPU drivers; where alpha is small (gradient image) the division by alpha shows it, so two cases carry a wider linear tolerance.",
+  "tolerance": {
+    "output8": 1,
+    "linearF16Ulp": 2
+  },
+  "images": [
+    "levels",
+    "gradient",
+    "patches"
+  ],
   "cases": [
-    {"name": "identity"},
-    {"name": "exposure-plus-1", "exposureEv": 1.0},
-    {"name": "darker-more-contrast", "exposureEv": -0.5, "contrast": 1.3},
-    {"name": "turn-mirror-crop", "exposureEv": 0.25, "contrast": 0.8,
-     "geometry": {"quarterTurns": 1, "mirror": true, "crop": [3, 5, 40, 30]}},
-    {"name": "straighten", "geometry": {"angle": 12.0}, "tolerance": {"output8": 2, "linearF16Ulp": 16}},
-    {"name": "turn-mirror-straighten-crop", "exposureEv": 0.2,
-     "geometry": {"quarterTurns": 3, "mirror": true, "angle": -6.5, "crop": [4, 6, 44, 30]},
-     "tolerance": {"output8": 2, "linearF16Ulp": 16}}
+    {
+      "name": "identity"
+    },
+    {
+      "name": "exposure-plus-1",
+      "sliders": {
+        "exposure": 50
+      }
+    },
+    {
+      "name": "darker-more-contrast",
+      "sliders": {
+        "exposure": -25,
+        "contrast": 50
+      }
+    },
+    {
+      "name": "turn-mirror-crop",
+      "sliders": {
+        "exposure": 12,
+        "contrast": -50
+      },
+      "geometry": {
+        "quarterTurns": 1,
+        "mirror": true,
+        "crop": [
+          3,
+          5,
+          40,
+          30
+        ]
+      }
+    },
+    {
+      "name": "straighten",
+      "geometry": {
+        "angle": 12.0
+      },
+      "tolerance": {
+        "output8": 2,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "turn-mirror-straighten-crop",
+      "sliders": {
+        "exposure": 10
+      },
+      "geometry": {
+        "quarterTurns": 3,
+        "mirror": true,
+        "angle": -6.5,
+        "crop": [
+          4,
+          6,
+          44,
+          30
+        ]
+      },
+      "tolerance": {
+        "output8": 2,
+        "linearF16Ulp": 16
+      }
+    },
+    {
+      "name": "black-point-plus-50",
+      "sliders": {
+        "black_point": 50
+      }
+    },
+    {
+      "name": "black-point-minus-100",
+      "sliders": {
+        "black_point": -100
+      }
+    },
+    {
+      "name": "exposure-p3-clip",
+      "sliders": {
+        "exposure": 100
+      },
+      "primaries": "p3"
+    },
+    {
+      "name": "brightness-plus-100",
+      "sliders": {
+        "brightness": 100
+      }
+    },
+    {
+      "name": "brightness-minus-50",
+      "sliders": {
+        "brightness": -50
+      }
+    },
+    {
+      "name": "contrast-plus-100",
+      "sliders": {
+        "contrast": 100
+      }
+    },
+    {
+      "name": "highlights-plus-50",
+      "sliders": {
+        "highlights": 50
+      }
+    },
+    {
+      "name": "highlights-minus-100",
+      "sliders": {
+        "highlights": -100
+      }
+    },
+    {
+      "name": "shadows-minus-100",
+      "sliders": {
+        "shadows": -100
+      },
+      "tolerance": {
+        "output8": 1,
+        "linearF16Ulp": 8
+      }
+    },
+    {
+      "name": "shadows-plus-100-no-effect",
+      "sliders": {
+        "shadows": 100
+      }
+    },
+    {
+      "name": "saturation-minus-50",
+      "sliders": {
+        "saturation": -50
+      }
+    },
+    {
+      "name": "saturation-plus-50",
+      "sliders": {
+        "saturation": 50
+      }
+    },
+    {
+      "name": "vibrance-plus-100",
+      "sliders": {
+        "vibrance": 100
+      }
+    },
+    {
+      "name": "vibrance-minus-50",
+      "sliders": {
+        "vibrance": -50
+      }
+    },
+    {
+      "name": "warmth-plus-50",
+      "sliders": {
+        "warmth": 50
+      }
+    },
+    {
+      "name": "tint-minus-100",
+      "sliders": {
+        "tint": -100
+      }
+    },
+    {
+      "name": "all-point-sliders",
+      "sliders": {
+        "black_point": 20,
+        "exposure": -20,
+        "highlights": -60,
+        "shadows": -40,
+        "brightness": 30,
+        "contrast": 25,
+        "warmth": 20,
+        "tint": -10,
+        "saturation": 15,
+        "vibrance": 40
+      },
+      "tolerance": {
+        "output8": 1,
+        "linearF16Ulp": 8
+      }
+    }
   ]
 }

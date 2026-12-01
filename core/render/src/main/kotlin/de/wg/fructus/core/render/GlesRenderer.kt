@@ -31,6 +31,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private val context: EGLContext
     private val surface: EGLSurface
     private val passes: List<Pair<String, Int>>
+    private val sliderTables: SliderTables
     private val vao: Int
     private val fbo: Int
 
@@ -72,6 +73,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             val fragment = pass.getString("fragment")
             pass.getString("name") to program(vertex, assets.readText("shader/$fragment"), fragment)
         }
+        sliderTables = SliderTables(assets.readText("shader/sliders.json"))
         vao = IntArray(1).also { GLES30.glGenVertexArrays(1, it, 0) }[0]
         fbo = IntArray(1).also { GLES30.glGenFramebuffers(1, it, 0) }[0]
     }
@@ -115,7 +117,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val full = PixelSize(source.width, source.height)
         val target = previewSize(full, longEdge)
         val scaled = if (target == full) source else Bitmap.createScaledBitmap(source, target.width, target.height, true)
-        val previewParams = params.copy(geometry = params.geometry.scaled(full, target))
+        val previewParams = params.copy(geometry = params.geometry.scaled(full, target), primaries = Primaries.of(source.colorSpace))
         val output = render(BitmapTileSource(scaled), previewParams, tile = maxOf(target.width, target.height), premultiplied = true).output
         // The shaders keep the source's encoding, so the preview is in the source's colour space too.
         val space = source.colorSpace
@@ -136,6 +138,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val absolute = if (geo.isStraight) Texel(region.left, region.top) else Texel(0, 0)
         val upright = geo.uprightSize(source.size)
         val crop = geo.crop
+        val tone = sliderTables.uniforms(params.sliders, params.primaries)
         var current = src
         var w = region.width
         var h = region.height
@@ -153,10 +156,9 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             }
             draw(program, current, target, w, h) {
                 uniform1i(program, "u_transfer", params.transfer.uniform)
-                uniform1f(program, "u_ev", params.exposureEv)
-                uniform1f(program, "u_contrast", params.contrast)
+                uploadTone(program, tone)
                 uniform1f(program, "u_ditherAmount", params.dither)
-                location(program, "u_luma")?.let { GLES30.glUniform3fv(it, 1, LUMA_SRGB, 0) }
+                location(program, "u_luma")?.let { GLES30.glUniform3fv(it, 1, params.primaries.lumaWeights, 0) }
                 uniform2i(program, "u_offset", mapped.x - relative.x, mapped.y - relative.y)
                 uniform2i(program, "u_region", absolute.x, absolute.y)
                 uniform2i(program, "u_axisX", axisX.x, axisX.y)
@@ -179,6 +181,22 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         GLES30.glDeleteTextures(1, intArrayOf(current), 0)
         checkError("render")
         return out to linear
+    }
+
+    private fun uploadTone(program: Int, t: ToneUniforms) {
+        uniform1f(program, "u_blackPoint", t.blackPoint)
+        uniform1f(program, "u_ev", t.ev)
+        uniform1i(program, "u_stages", t.stages)
+        location(program, "u_curve")?.let { GLES30.glUniform4fv(it, t.curve.size / 4, t.curve, 0) }
+        location(program, "u_chroma")?.let { GLES30.glUniform4fv(it, t.chroma.size / 4, t.chroma, 0) }
+        uniform1f(program, "u_brightness", t.brightness)
+        uniform1f(program, "u_contrast", t.contrast)
+        location(program, "u_wbGain")?.let { GLES30.glUniform3fv(it, 1, t.wbGain, 0) }
+        uniform1f(program, "u_saturation", t.saturation)
+        location(program, "u_vibrance")?.let { GLES30.glUniform3fv(it, 1, t.vibrance, 0) }
+        // The matrices are row-major here and column-major in GL: transpose on upload.
+        location(program, "u_clipTo")?.let { GLES30.glUniformMatrix3fv(it, 1, true, t.clipTo, 0) }
+        location(program, "u_clipFrom")?.let { GLES30.glUniformMatrix3fv(it, 1, true, t.clipFrom, 0) }
     }
 
     private fun readFloat(w: Int, h: Int): FloatArray {

@@ -4,7 +4,7 @@
   "passes": [
     {"step": 1, "name": "linearize", "fragment": "linearize.frag"},
     {"step": 4, "name": "exposure", "fragment": "exposure.frag"},
-    {"step": 8, "name": "contrast", "fragment": "contrast.frag"},
+    {"step": 8, "name": "tone", "fragment": "tone.frag"},
     {"step": 12, "name": "geometry", "fragment": "geometry.frag"},
     {"step": 15, "name": "output", "fragment": "output.frag"}
   ]

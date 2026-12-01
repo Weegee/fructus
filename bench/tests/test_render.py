@@ -68,15 +68,15 @@ class ColourTest(unittest.TestCase):
         grey = np.full((4, 4, 4), 255, np.uint8)
         grey[..., :3] = 100
         base, _ = renderer().render(grey, fr.Params(dither=0.0))
-        brighter, _ = renderer().render(grey, fr.Params(exposure_ev=1.0, dither=0.0))
+        brighter, _ = renderer().render(grey, fr.Params(sliders={"exposure": 50}, dither=0.0))
         np.testing.assert_allclose(brighter[..., :3], base[..., :3] * 2, rtol=2e-3)
 
     def test_contrast_keeps_the_pivot_grey(self):
-        pivot = round(255 * (1.055 * 0.1845 ** (1 / 2.4) - 0.055))
+        pivot = round(255 * (1.055 * 0.25 ** (1 / 2.4) - 0.055))  # Y = 0.25, x = 0.5
         grey = np.full((2, 2, 4), 255, np.uint8)
         grey[..., :3] = pivot
         _, flat = renderer().render(grey, fr.Params(dither=0.0))
-        _, steep = renderer().render(grey, fr.Params(contrast=1.5, dither=0.0))
+        _, steep = renderer().render(grey, fr.Params(sliders={"contrast": 100}, dither=0.0))
         self.assertLessEqual(int(np.abs(flat.astype(int) - steep.astype(int)).max()), 1)
 
 
@@ -237,7 +237,7 @@ class StraightenTest(unittest.TestCase):
     def test_tiled_export_equals_single_pass_with_an_angle(self):
         source = referenz.test_images()["gradient"]
         geo = fr.Geometry(3, True, (4, 6, 44, 30), -6.5)
-        params = fr.Params(exposure_ev=0.2, geometry=geo)
+        params = fr.Params(sliders={"exposure": 10}, geometry=geo)
         linear, out = renderer().render(source, params)
         tiled_linear, tiled_out = renderer().render(source, params, tile=7)
         np.testing.assert_array_equal(tiled_out, out)

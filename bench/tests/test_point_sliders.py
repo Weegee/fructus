@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The point sliders in the shader chain on Mesa: banding (T-ART-1), neutral edits and the closed forms."""
+
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+
+import fructus_render as fr
+import slidermap
+
+RENDERER = None
+RAMP_WIDTH = 2048  # 8 px per code; the output keeps the dither of the app
+
+
+def renderer() -> fr.Renderer:
+    global RENDERER
+    if RENDERER is None:
+        RENDERER = fr.Renderer()
+    return RENDERER
+
+
+def ramp() -> np.ndarray:
+    """A smooth 8-bit grey ramp, 0 to 255 over RAMP_WIDTH pixels."""
+    img = np.full((4, RAMP_WIDTH, 4), 255, np.uint8)
+    img[..., :3] = (np.arange(RAMP_WIDTH) * 256 // RAMP_WIDTH).astype(np.uint8)[None, :, None]
+    return img
+
+
+def render(source: np.ndarray, **params):
+    return renderer().render(source, fr.Params(**params))
+
+
+# Where even the reference phone cannot reach 224 codes with a step of 4: these sliders move the
+# whole ramp into a smaller range or stretch it, so the floors are what it reaches (distinct codes,
+# largest gap between neighbouring codes; measured on its ramp, messreihe-ergebnis.md).
+IPHONE_FLOOR = {("exposure", -100): (138, 1), ("exposure", 100): (211, 7), ("black_point", -100): (194, 1),
+                ("contrast", -100): (213, 8)}
+
+
+class BandingTest(unittest.TestCase):
+    def test_point_sliders_at_the_ends_keep_the_ramp_smooth(self):  # T-ART-1
+        source = ramp()
+        for key in slidermap.KEYS:
+            for value in (-100, 100):
+                with self.subTest(slider=key, value=value):
+                    _, out = render(source, sliders={key: value})
+                    codes = np.unique(out[1, :, 1].astype(int))
+                    gap = int(np.diff(codes).max())
+                    floor, widest = IPHONE_FLOOR.get((key, value), (224, 4))
+                    self.assertGreaterEqual(len(codes), floor, f"{len(codes)} distinct codes")
+                    self.assertLessEqual(gap, widest, f"largest step {gap}")
+
+    def test_the_exposure_floors_are_the_range_the_ramp_can_reach(self):
+        _, out = render(ramp(), sliders={"exposure": -100})
+        self.assertEqual(len(np.unique(out[1, :, 1])), 138)  # the codes of 0 to 255 / 4 cannot be more
+
+
+class ChainTest(unittest.TestCase):
+    def test_an_edit_without_effect_equals_no_edit(self):
+        source = ramp()
+        plain, _ = render(source)
+        local, _ = render(source, sliders={"shadows": 100})  # local slider: no effect in the point pass
+        np.testing.assert_array_equal(plain, local)
+
+    def test_exposure_is_a_gain_with_a_hard_clip(self):
+        source = np.full((2, 2, 4), 255, np.uint8)
+        source[0, 0, :3] = 120
+        lin, _ = render(source, sliders={"exposure": 50})
+        grey = ((120 / 255 + 0.055) / 1.055) ** 2.4
+        self.assertAlmostEqual(float(lin[0, 0, 0]), min(2 * grey, 1.0), places=3)
+        self.assertAlmostEqual(float(lin[1, 1, 0]), 1.0, places=3)  # white stays at the range
+
+    def test_black_point_follows_c_minus_b_over_one_minus_b(self):
+        source = np.full((2, 2, 4), 255, np.uint8)
+        source[0, 0, :3] = 120
+        lin, _ = render(source, sliders={"black_point": 100})  # b = 0.05
+        grey = ((120 / 255 + 0.055) / 1.055) ** 2.4
+        self.assertAlmostEqual(float(lin[0, 0, 1]), (grey - 0.05) / 0.95, places=3)
+
+    def test_saturation_minus_100_gives_the_plain_mean(self):
+        source = np.full((2, 2, 4), 255, np.uint8)
+        source[0, 0, :3] = (200, 60, 20)
+        lin, _ = render(source, sliders={"saturation": -100})
+        decoded = ((np.array([200, 60, 20]) / 255 + 0.055) / 1.055) ** 2.4
+        np.testing.assert_allclose(lin[0, 0, :3], np.full(3, decoded.mean()), atol=2e-3)
+
+    def test_warmth_and_tint_keep_exact_greys(self):
+        source = ramp()
+        plain, _ = render(source)
+        for key in ("warmth", "tint"):
+            lin, _ = render(source, sliders={key: 100})
+            np.testing.assert_allclose(lin, plain, atol=1e-3)
+
+
+if __name__ == "__main__":
+    unittest.main()

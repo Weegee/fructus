@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 import fructus_render as fr
+import slidermap
 
 PROG = "referenz.py"
 REF_DIR = Path(__file__).resolve().parent / "referenz"
@@ -122,6 +123,8 @@ def generate(renderer: fr.Renderer) -> int:
             write_png(stem.with_suffix(".png"), out)
             write_f16(stem.with_suffix(".lin.f16.gz"), linear)
             written += 2
+    (REF_DIR / "mapping-check.json").write_text(json.dumps(slidermap.check_file(), separators=(",", ":")) + "\n", encoding="utf-8")
+    written += 1
     print(f"Wrote {written} files to {REF_DIR.relative_to(Path.cwd()) if REF_DIR.is_relative_to(Path.cwd()) else REF_DIR}")
     print(f"Renderer: {renderer.renderer_name}")
     return 0

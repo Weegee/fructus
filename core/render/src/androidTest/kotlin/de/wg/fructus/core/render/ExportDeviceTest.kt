@@ -23,7 +23,7 @@ class ExportDeviceTest {
         GlesRenderer(assets).use { renderer ->
             for ((w, h) in listOf(4000 to 3000, 8160 to 6120)) {
                 val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(120, 140, 160)) }
-                val plain = renderer.render(BitmapTileSource(source), RenderParams(exposureEv = 0.5f)).output
+                val plain = renderer.render(BitmapTileSource(source), RenderParams(PointSliders(exposure = 25))).output
                 assertEquals(w, plain.width)
                 assertEquals(h, plain.height)
                 plain.recycle()
@@ -41,10 +41,10 @@ class ExportDeviceTest {
         // A Canvas throws for unpremultiplied bitmaps with alpha; the editor draws the preview.
         val source = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.argb(128, 200, 100, 50)) }
         GlesRenderer(assets).use { renderer ->
-            val preview = renderer.renderPreview(source, RenderParams(exposureEv = 0.5f))
+            val preview = renderer.renderPreview(source, RenderParams(PointSliders(exposure = 25)))
             assertTrue(preview.isPremultiplied)
             Canvas(Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888)).drawBitmap(preview, 0f, 0f, null)
-            val export = renderer.render(BitmapTileSource(source), RenderParams(exposureEv = 0.5f)).output
+            val export = renderer.render(BitmapTileSource(source), RenderParams(PointSliders(exposure = 25))).output
             // Same colour; premultiplying at alpha 128 and back may move a channel by one step.
             val e = export.getPixel(10, 10)
             val p = preview.getPixel(10, 10)
@@ -60,7 +60,7 @@ class ExportDeviceTest {
         val source = Bitmap.createBitmap(97, 61, Bitmap.Config.ARGB_8888)
         for (y in 0 until 61) for (x in 0 until 97) source.setPixel(x, y, Color.argb(255, x * 2, y * 4, (x + y) % 256))
         GlesRenderer(assets).use { renderer ->
-            val params = RenderParams(exposureEv = 0.3f, contrast = 1.2f, geometry = Geometry(3, true, PixelRect(4, 6, 50, 80)))
+            val params = RenderParams(PointSliders(exposure = 15, contrast = 40), geometry = Geometry(3, true, PixelRect(4, 6, 50, 80)))
             val whole = renderer.render(BitmapTileSource(source), params, tile = 4096).output
             val tiled = renderer.render(BitmapTileSource(source), params, tile = 16).output
             assertTrue(whole.sameAs(tiled))
@@ -114,7 +114,7 @@ class ExportDeviceTest {
         val source = Bitmap.createBitmap(97, 61, Bitmap.Config.ARGB_8888)
         for (y in 0 until 61) for (x in 0 until 97) source.setPixel(x, y, Color.argb(255, x * 2, y * 4, (x + y) % 256))
         GlesRenderer(assets).use { renderer ->
-            val params = RenderParams(exposureEv = 0.3f, contrast = 1.2f, geometry = Geometry(3, true, PixelRect(4, 6, 50, 80), -6.5))
+            val params = RenderParams(PointSliders(exposure = 15, contrast = 40), geometry = Geometry(3, true, PixelRect(4, 6, 50, 80), -6.5))
             val whole = renderer.render(BitmapTileSource(source), params, tile = 4096).output
             val tiled = renderer.render(BitmapTileSource(source), params, tile = 16).output
             assertTrue(whole.sameAs(tiled))

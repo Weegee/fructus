@@ -94,8 +94,15 @@ class ReferenceDeviceTest {
         val g = case.optJSONObject("geometry")
         val crop = g?.optJSONArray("crop")?.let { PixelRect(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
         return RenderParams(
-            exposureEv = case.optDouble("exposureEv", 0.0).toFloat(),
-            contrast = case.optDouble("contrast", 1.0).toFloat(),
+            sliders = case.optJSONObject("sliders")?.let { s ->
+                PointSliders(
+                    exposure = s.optInt("exposure"), blackPoint = s.optInt("black_point"), brightness = s.optInt("brightness"),
+                    contrast = s.optInt("contrast"), highlights = s.optInt("highlights"), shadows = s.optInt("shadows"),
+                    saturation = s.optInt("saturation"), vibrance = s.optInt("vibrance"), warmth = s.optInt("warmth"),
+                    tint = s.optInt("tint"),
+                )
+            } ?: PointSliders(),
+            primaries = if (case.optString("primaries", "srgb") == "p3") Primaries.DISPLAY_P3 else Primaries.SRGB,
             geometry = Geometry(g?.optInt("quarterTurns", 0) ?: 0, g?.optBoolean("mirror", false) ?: false, crop,
                 g?.optDouble("angle", 0.0) ?: 0.0),
         )
