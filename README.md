@@ -1,10 +1,39 @@
 # Fructus
 
-Fructus is a lean photo editor for Android that works offline.
+Fructus is a lean photo editor for Android that works offline: it adjusts, filters, crops and
+straightens a photo, then saves a copy, replaces the original, shares it or copies it. It asks for no
+permissions, has no network access and no account.
 
-It is in early development: there is no release to install yet. The debug build opens a
-photo from the picker, a file or another app, adjusts, filters, crops and straightens it with undo,
-keeps the draft, and saves, replaces, shares or copies the result.
+It needs Android 17 or newer.
+
+## Install
+
+1. Open the [latest release](https://github.com/Weegee/fructus/releases/latest) and download `fructus-*.apk`.
+2. Open the file and allow your browser or file manager to install apps when Android asks.
+
+To get updates, add this address to [Obtainium](https://obtainium.imranr.dev/) as an app source:
+
+```
+https://github.com/Weegee/fructus
+```
+
+## Use
+
+1. Tap **Choose photo**, or use **Edit** or **Share** on a photo in another app.
+2. Move a slider on the **Adjust** tab, pick a look on **Filters**, or frame the photo on **Crop**.
+3. Tap **Done**, then **Save as copy**. The edited photo is in Pictures/Fructus.
+
+Closing the app keeps your edits as a draft for 7 days.
+
+## Read on
+
+- [Open a photo](docs/open.md), including drafts and what to do when a photo does not open
+- [Adjust a photo](docs/adjust.md)
+- [Apply a filter](docs/filters.md)
+- [Crop, rotate and straighten](docs/crop.md)
+- [Save, share or copy](docs/export.md), including format and size
+- [Replace the original](docs/replace-original.md)
+- [What changed](CHANGELOG.md)
 
 ## Build from source
 
@@ -17,11 +46,8 @@ tools/setup-android-sdk.sh --accept-licenses
 make build
 ```
 
-`make build` finds JDK 17 and `~/Android/Sdk` by itself, even when another JDK is the
-system default; the first run downloads Gradle. The debug APK is then in
-`app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is then in `app/build/outputs/apk/debug/app-debug.apk`. Tests, lint, the
+release build and the modules are in [docs/entwicklung/building.md](docs/entwicklung/building.md);
+how a release is made is in [docs/entwicklung/release.md](docs/entwicklung/release.md).
 
-## More
-
-- Tests, lint, SDK packages and modules: [docs/entwicklung/building.md](docs/entwicklung/building.md)
-- License: GPL-3.0-or-later, see [LICENSE](LICENSE)
+License: GPL-3.0-or-later, see [LICENSE](LICENSE).

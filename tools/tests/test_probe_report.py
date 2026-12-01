@@ -44,9 +44,9 @@ class ProbeReportTest(unittest.TestCase):
             self.assertIn("REFUTED", rows["10.4-2"])
             self.assertIn("UNVERIFIED (BLOCKED:", rows["M1-GAINMAP"])
             self.assertIn("| VERIFIED |", rows["10.4-5"])
-            self.assertIn("SKIP: measured in M3b", rows["10.4-12"])
             self.assertIn("VERIFIED (measured in M3: see messreihe-ergebnis.md)", rows["10.4-10"])
-            self.assertIn("Result: 3 of 22 points verified, 1 refuted, 18 open.", text)
+            self.assertIn("VERIFIED (measured in M3b: see legal-assessment.md)", rows["10.4-12"])
+            self.assertIn("Result: 4 of 22 points verified, 1 refuted, 17 open.", text)
             self.assertIn("Measured on Pixel 8 Pro, API 37, build TEST.1, 2026-11-30.", text)
             self.assertEqual(len(rows) - 1, 22)
             self.assertEqual(len(evidence.read_text().splitlines()), 5)
@@ -80,7 +80,7 @@ class ProbeReportTest(unittest.TestCase):
             self.assertNotIn("- old", text)
             self.assertIn("| VERIFIED (per app: see Acceptance test) |", text)
             self.assertIn("10.4-4: SKIP: left out in the acceptance test", text)
-            self.assertIn("Result: 2 of 22 points verified", text)
+            self.assertIn("Result: 3 of 22 points verified", text)
 
     def test_left_out_point_measured_by_hand(self):
         with tempfile.TemporaryDirectory() as tmp:

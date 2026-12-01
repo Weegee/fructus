@@ -34,7 +34,7 @@ POINTS = [
     ("10.4-9", "jpegli builds with the NDK; encode times on ARM", [], "skip", "M4"),
     ("10.4-10", "Curves, order and working space of the iOS sliders", [], "doc:messreihe-ergebnis.md", "M3"),
     ("10.4-11", "The same GLSL files give the same images on Mesa and Mali", ["P16"], "auto", "M2"),
-    ("10.4-12", "Legal assessment of the binary analysis", [], "skip", "M3b"),
+    ("10.4-12", "Legal assessment of the binary analysis", [], "doc:legal-assessment.md", "M3b"),
 ]
 
 

@@ -42,3 +42,5 @@ jobs:
           FRUCTUS_TEST_JDK: ${{ env.JAVA_HOME_21_X64 }}
       - name: Lint
         run: make lint
+      - name: Release build (shrunk, debug key)
+        run: make release-smoke

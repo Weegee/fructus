@@ -35,7 +35,9 @@ newest `/usr/lib/jvm/java-NN-openjdk` from 21 up as `FRUCTUS_TEST_JDK`.
 | `make test` | JVM unit tests of all modules; Compose tests and screenshots of the views under Robolectric; manifest check: no network or storage permission; shaders against the reference images on Mesa |
 | `make lint` | Android lint, shellcheck |
 | `make lint-workflows` | GitHub Actions workflow (actionlint) |
-| `make check` | all of the above |
+| `make release-smoke` | the shrunk (R8) release APK, signed with the debug key; `tools/check-release.sh` checks permissions, version, native codec and signature |
+| `make release` | the release APK signed with your key, see [release.md](release.md) |
+| `make check` | build, test, lint, workflow lint and `release-smoke` |
 
 ## Screenshots of the views
 
@@ -45,7 +47,7 @@ view; the tests in `app/src/test/.../ScreenshotTest.kt` list the states.
 
 ## CI
 
-`.github/workflows/build.yml` runs `make build`, `make test` and `make lint` on every push to
+`.github/workflows/build.yml` runs `make build`, `make test`, `make lint` and `make release-smoke` on every push to
 `master` and every pull request. It installs the SDK packages with the same setup script.
 
 ## Device probe
@@ -69,6 +71,8 @@ sources as tarballs with fixed versions, checks their SHA-256 and unpacks them i
 `native/CMakeLists.txt`.
 
 ## Device tests on the phone
+
+Before a release also walk through [device-checks.md](device-checks.md).
 
 Codec tests (formats, alpha, EXIF orientation, colour profiles, metadata, encode times) and
 export tests (full-size export, copy in Pictures/Fructus, safe replace, trash, share). Connect

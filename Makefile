@@ -7,8 +7,9 @@ FRUCTUS_TEST_JDK ?= $(lastword $(sort $(wildcard /usr/lib/jvm/java-2[1-9]-openjd
 export JAVA_HOME ANDROID_HOME FRUCTUS_TEST_JDK
 GRADLE := ./gradlew --console=plain --max-workers=$(JOBS)
 APK := app/build/outputs/apk/debug/app-debug.apk
+RELEASE_APK := app/build/outputs/apk/release/app-release.apk
 
-.PHONY: help build test lint lint-workflows check probe probe-render test-device bench clean
+.PHONY: help build test lint lint-workflows check release release-smoke probe probe-render test-device bench clean
 .NOTPARALLEL:
 
 help:
@@ -16,7 +17,9 @@ help:
 	@echo "make test    run the unit and Compose tests, the manifest check and the shader references"
 	@echo "make lint    run Android lint and shellcheck"
 	@echo "make lint-workflows  check the GitHub Actions workflow"
-	@echo "make check   build, test and lint"
+	@echo "make check   build, test, lint and the shrunk release build"
+	@echo "make release build the release APK (sign it with FRUCTUS_KEYSTORE, see docs/entwicklung/release.md) and check it"
+	@echo "make release-smoke  build the shrunk release APK with the debug key and check it"
 	@echo "make probe   run the device probe on the connected phone"
 	@echo "make test-device  run the codec and export device tests on the connected phone"
 	@echo "make bench   run the encoder benchmark on this machine"
@@ -39,7 +42,17 @@ lint:
 lint-workflows:
 	actionlint
 
-check: build test lint lint-workflows
+check: build test lint lint-workflows release-smoke
+
+release:
+	@test -n "$(FRUCTUS_KEYSTORE)" || { echo "make: error: FRUCTUS_KEYSTORE is not set, so the APK would be unsigned. See docs/entwicklung/release.md." >&2; exit 1; }
+	$(GRADLE) :app:assembleRelease
+	tools/check-release.sh $(RELEASE_APK)
+
+# R8 can break what the JVM tests cannot see: build the shrunk APK and check it, signed with the debug key.
+release-smoke:
+	$(GRADLE) -Pfructus.debugSignRelease=true :app:assembleRelease
+	tools/check-release.sh --debug-key $(RELEASE_APK)
 
 probe:
 	tools/probe.sh run

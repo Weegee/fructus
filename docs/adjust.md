@@ -1,0 +1,20 @@
+# Adjust a photo
+
+The **Adjust** tab holds 15 sliders. Each one shows its value; the preview follows as you move it.
+
+1. Tap a slider name below the photo, for example **Exposure**.
+2. Drag the slider, or tap **Less** and **More** to move one step.
+3. Tap the value to set that slider back to 0.
+4. Pinch or double-tap the photo to look at details; the sliders keep working.
+
+| Slider | What it does |
+| --- | --- |
+| Exposure, Brightness, Black point | Overall light and the darkest point |
+| Brilliance, Highlights, Shadows, Contrast | Light and dark areas apart |
+| Saturation, Vibrance, Warmth, Tint | Colour |
+| Sharpness, Clarity, Noise | Detail, grain |
+| Vignette | Darker or lighter corners |
+
+Along the top: **Undo** and **Redo** step through every change. Hold **Compare** to see the original. **Reset** puts all sliders back to 0. A ring around a slider name means it is changed.
+
+Sharpness and Vignette follow the size of the finished photo, so the saved photo looks like the preview.

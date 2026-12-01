@@ -1,0 +1,36 @@
+# Save, share or copy
+
+1. Tap **Done** in the editor. The sheet **Save and share** opens.
+2. Check the line **Format and size**: it shows the format, the size and whether the location stays in the file.
+3. Pick one action:
+   - **Save as copy** writes a new file to Pictures/Fructus. The original stays as it is.
+   - **Share** sends the edited photo to another app.
+   - **Copy to clipboard** lets you paste it into a chat or note.
+   - **Replace original** overwrites the photo: see [replace-original.md](replace-original.md).
+
+## Format and size
+
+Tap **Format and size** to change how the file is made.
+
+- **Optimal** keeps the quality. The file is never larger than the original of the same format: if the first result would be larger, Fructus keeps the original bytes (when you changed nothing) or lowers the quality just enough, and says so. A PNG cannot get smaller without losing detail, so it may stay larger; the sheet tells you.
+- **Smaller** gives you a Quality slider from a smaller file to better quality.
+- **Keep HDR** keeps the bright areas of an HDR photo glowing on HDR screens.
+- **Remove location** deletes the place the photo was taken. Other metadata, such as the date and the camera, is kept.
+
+HEIC photos are saved as JPEG, because Android cannot write HEIC.
+
+## When saving fails
+
+| Message | What helps |
+| --- | --- |
+| Not enough memory to save this photo | Close other apps and try again. |
+| Not enough free space | Free some space and try again. |
+| The photo is too large for this phone to save | Crop it, or open a smaller version. |
+| Couldn't create the image, or couldn't save it | Close the sheet and try again. |
+| The photo in the draft can't be read any more | Open it again from its app. |
+
+Nothing partial is left behind: the unfinished file is deleted at the next start at the latest.
+
+## Screenshots
+
+For a screenshot opened from the screenshot preview, the first action is **Copy and delete screenshot**: the image goes to the clipboard and the screenshot to the trash, where Android keeps it for a while.
