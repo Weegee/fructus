@@ -36,11 +36,14 @@ tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | so
 [ -n "$tools" ] || { printf '%s: error: no build-tools in %s\nRun: tools/setup-android-sdk.sh\n' "$prog" "$sdk" >&2; exit 1; }
 
 fail=0
-bad() { printf '%s: error: %s\n' "$prog" "$1" >&2; fail=1; }
-ok() { printf '  ok  %s\n' "$1"; }
+ok() { printf 'PASS  %s\n' "$1"; }
+bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
 
-"$root/tools/check-manifest.sh" "$apk" >/dev/null || fail=1
-[ $fail -eq 0 ] && ok "no network or storage permission"
+if "$root/tools/check-manifest.sh" "$apk" >/dev/null; then
+  ok "no network or storage permission"
+else
+  bad "a network or storage permission, or the APK could not be read (see the message above)"
+fi
 
 version=$(sed -n 's/^fructus\.versionName=//p' "$root/gradle.properties")
 code=${version//./}
@@ -48,6 +51,10 @@ badging=$("$tools/aapt2" dump badging "$apk")
 case $badging in
   *"versionName='$version'"*"versionCode='$code'"* | *"versionCode='$code'"*"versionName='$version'"*) ok "version $version, code $code" ;;
   *) bad "the APK is not version $version (code $code): rebuild with make release" ;;
+esac
+case $badging in
+  *application-debuggable*) bad "the APK is debuggable: build the release type (make release)" ;;
+  *) ok "not debuggable" ;;
 esac
 
 entries=$(unzip -Z1 "$apk")
@@ -68,4 +75,5 @@ else
   bad "the APK is not signed or its signature is broken (set FRUCTUS_KEYSTORE for a release)"
 fi
 
+[ $fail -eq 0 ] || printf '%s: error: %s did not pass; see the FAIL lines\n' "$prog" "${apk##*/}" >&2
 exit $fail

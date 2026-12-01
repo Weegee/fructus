@@ -184,7 +184,8 @@ run() {
 
 cmd=${1:-}
 case $cmd in
-  ''|-h|--help) usage; exit 0 ;;
+  -h|--help) usage; exit 0 ;;
+  '') usage_error "no command given" "Try: tools/probe.sh --help" ;;
   run|clip|recheck|pull|report) [ $# -eq 1 ] || usage_error "$cmd takes no argument" "Try: tools/probe.sh --help" ;;
   mode)
     [ $# -eq 2 ] || usage_error "mode needs one of: ${modes// /, }" "Try: tools/probe.sh --help"

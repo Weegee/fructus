@@ -62,6 +62,13 @@ class ProbeShTest(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("no new P09-recheck line", done.stderr)
 
+    def test_no_command_is_a_usage_error(self):
+        done = subprocess.run([str(PROBE_SH)], env=dict(os.environ, ADB="/bin/false"),
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("no command given", done.stderr)
+
 
 
 FAKE_RENDER_ADB = """#!/usr/bin/env bash
