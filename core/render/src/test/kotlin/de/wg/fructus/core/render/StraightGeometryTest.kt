@@ -177,4 +177,19 @@ class StraightGeometryTest {
         assertTrue(values.min() >= 0 && values.max() <= 39 * 6)
         assertEquals(40 * 40, out.size)
     }
+
+    @Test
+    fun theExtraMarginGrowsTheRegionOnEverySideUntilTheImageEnds() {
+        for (angle in angles) {
+            val g = Geometry(0, false, null, angle)
+            val out = g.outputSize(source)
+            val tile = PixelRect(out.width / 3, out.height / 4, maxOf(1, out.width / 3), maxOf(1, out.height / 2))
+            val plain = g.sourceRegion(source, tile)
+            val wide = g.sourceRegion(source, tile, 64)
+            assertEquals(maxOf(0, plain.left - 64), wide.left)
+            assertEquals(maxOf(0, plain.top - 64), wide.top)
+            assertEquals(minOf(source.width, plain.right + 64), wide.right)
+            assertEquals(minOf(source.height, plain.bottom + 64), wide.bottom)
+        }
+    }
 }

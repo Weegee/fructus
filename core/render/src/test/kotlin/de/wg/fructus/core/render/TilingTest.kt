@@ -33,7 +33,7 @@ class TilingTest {
     @Test
     fun theMarginAreaHoldsTheTileAndStaysInTheImage() {
         val full = PixelSize(8160, 6120)
-        for (margin in listOf(0, 7, 25)) for (t in tiles(full)) {
+        for (margin in listOf(0, 7, 25, 64 + 25)) for (t in tiles(full)) {
             val a = withMargin(t, full, margin)
             assertTrue(a.left <= t.left && a.top <= t.top && a.right >= t.right && a.bottom >= t.bottom)
             assertTrue(a.left >= 0 && a.top >= 0 && a.right <= full.width && a.bottom <= full.height)

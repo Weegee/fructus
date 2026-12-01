@@ -129,10 +129,12 @@ data class Geometry(
 
     /**
      * The smallest source rectangle that an output [tile] reads. With an angle it also holds the
-     * kernel taps around every sample, and one more texel against rounding on the GPU.
+     * kernel taps around every sample, and one more texel against rounding on the GPU. [extra] adds that many
+     * texels on every side for the passes before the geometry (noise reduction): they see the real edge of the
+     * image, not the clamped position the geometry samples at, so their margin counts from there.
      */
-    fun sourceRegion(source: PixelSize, tile: PixelRect): PixelRect {
-        if (isStraight) return straightRegion(source, tile)
+    fun sourceRegion(source: PixelSize, tile: PixelRect, extra: Int = 0): PixelRect {
+        if (isStraight) return straightRegion(source, tile, extra)
         val corners = listOf(
             sourceTexel(source, tile.left, tile.top),
             sourceTexel(source, tile.right - 1, tile.top),
@@ -144,7 +146,7 @@ data class Geometry(
         return PixelRect(x0, y0, corners.maxOf { it.x } - x0 + 1, corners.maxOf { it.y } - y0 + 1)
     }
 
-    private fun straightRegion(source: PixelSize, tile: PixelRect): PixelRect {
+    private fun straightRegion(source: PixelSize, tile: PixelRect, extra: Int): PixelRect {
         // The sample position is linear in the output texel and then clamped, which keeps it
         // inside the box of the four corner samples; the source map is a turn, so the box maps to a box.
         val up = listOf(
@@ -157,10 +159,10 @@ data class Geometry(
             Point(up.minOf { it.x }, up.minOf { it.y }), Point(up.maxOf { it.x }, up.minOf { it.y }),
             Point(up.minOf { it.x }, up.maxOf { it.y }), Point(up.maxOf { it.x }, up.maxOf { it.y }),
         ).map { toSource(source, it) }
-        val x0 = max(0, floor(box.minOf { it.x }).toInt() - KERNEL_BEFORE - 1)
-        val y0 = max(0, floor(box.minOf { it.y }).toInt() - KERNEL_BEFORE - 1)
-        val x1 = min(source.width - 1, floor(box.maxOf { it.x }).toInt() + KERNEL_AFTER + 1)
-        val y1 = min(source.height - 1, floor(box.maxOf { it.y }).toInt() + KERNEL_AFTER + 1)
+        val x0 = max(0, floor(box.minOf { it.x }).toInt() - KERNEL_BEFORE - 1 - extra)
+        val y0 = max(0, floor(box.minOf { it.y }).toInt() - KERNEL_BEFORE - 1 - extra)
+        val x1 = min(source.width - 1, floor(box.maxOf { it.x }).toInt() + KERNEL_AFTER + 1 + extra)
+        val y1 = min(source.height - 1, floor(box.maxOf { it.y }).toInt() + KERNEL_AFTER + 1 + extra)
         return PixelRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
     }
 

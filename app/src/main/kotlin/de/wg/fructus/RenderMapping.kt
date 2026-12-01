@@ -5,6 +5,7 @@ import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.render.Geometry
+import de.wg.fructus.core.render.LocalSliders
 import de.wg.fructus.core.render.PixelRect
 import de.wg.fructus.core.render.PointSliders
 import de.wg.fructus.core.render.RenderParams
@@ -17,8 +18,10 @@ import de.wg.fructus.core.render.SpatialSliders
  * (`core/render/.../shader/sliders.json`, `SliderMapping.kt`). Saturation +, Warmth and Tint are
  * provisional until M3b. The spatial sliders Sharpness (0 to 100) and Vignette (-100 to 100) pass
  * their values on too; their passes read the size of the output, so the preview at 2048 px and the
- * export look alike and the vignette follows the crop. The local sliders (Shadows +, Brilliance,
- * Clarity, Noise) have no shader yet and change nothing in the image.
+ * export look alike and the vignette follows the crop. The local sliders have shaders now: Shadows above 0
+ * (carried in [PointSliders.shadows]), Brilliance, Clarity (the Definition of the chain; the key of the tool is
+ * stable, so it keeps its name) and Noise pass their values on as [LocalSliders]; their guides come from the
+ * whole source at a fixed analysis size, so the preview and a tiled export look the same.
  *
  * [source] is the decoded source before the turns. The geometry is the edit's turns, mirror,
  * angle and crop in whole pixels of that source ([de.wg.fructus.core.edit.Crop.pixels], T-RES-1).
@@ -41,6 +44,11 @@ fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): R
     spatial = SpatialSliders(
         sharpness = this[Adjustment.SHARPNESS],
         vignette = this[Adjustment.VIGNETTE],
+    ),
+    local = LocalSliders(
+        brilliance = this[Adjustment.BRILLIANCE],
+        definition = this[Adjustment.CLARITY],
+        noise = this[Adjustment.NOISE],
     ),
     geometry = if (!angleAndCrop) Geometry(crop.quarterTurns, crop.mirror) else {
         val upright = crop.upright(source)

@@ -5,6 +5,7 @@ import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.Crop
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
+import de.wg.fructus.core.render.LocalSliders
 import de.wg.fructus.core.render.PixelRect
 import de.wg.fructus.core.render.PixelSize
 import de.wg.fructus.core.render.PointSliders
@@ -46,10 +47,12 @@ class RenderMappingTest {
     }
 
     @Test
-    fun theLocalSlidersChangeNoRenderParameter() {
-        val state = EditState().with(Adjustment.BRILLIANCE, 30).with(Adjustment.CLARITY, 20).with(Adjustment.NOISE, 10)
+    fun theLocalSlidersPassTheirValuesOn() {
+        val state = EditState().with(Adjustment.BRILLIANCE, -30).with(Adjustment.CLARITY, 20).with(Adjustment.NOISE, 10)
+        assertEquals(LocalSliders(brilliance = -30, definition = 20, noise = 10), state.toRenderParams(sizes[0]).local)
         assertEquals(PointSliders(), state.toRenderParams(sizes[0]).sliders)
         assertEquals(SpatialSliders(), state.toRenderParams(sizes[0]).spatial)
+        assertEquals(LocalSliders(), EditState().toRenderParams(sizes[0]).local)
     }
 
     @Test

@@ -11,6 +11,7 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES30
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -23,17 +24,51 @@ class RenderException(message: String) : RuntimeException(message)
 class RenderResult(val output: Bitmap, val linear: FloatArray?)
 
 /**
- * One entry of `shader/chain.json`: [inputs] maps samplers to the earlier result they read (null: the
- * pass before; "source" is the decoded image), [stage] is the stage that has to be set for the pass to run
- * (null: always), [dir] the direction of a blur pass.
+ * One entry of `shader/chain.json`: [inputs] maps samplers to the earlier result they read (null: the pass
+ * before; "source" is the decoded image; a list names alternatives, the first that exists is used), [stages]
+ * are the stages that all have to be set for the pass to run (empty: always), [dir] the direction of a blur
+ * pass, [group] the set of uniforms from the slider mapping the pass takes, [fixed] its own numbers. A pass
+ * with [f32] writes RGBA32F, one with [linear] gets a target with linear filtering.
  */
 private class PassDef(
     val name: String,
     val program: Int,
-    val stage: String?,
-    val inputs: Map<String, String?>,
+    val stages: Set<String>,
+    val inputs: Map<String, Any?>,
     val dir: IntArray?,
+    val group: String?,
+    val fixed: Map<String, Any>,
+    val f32: Boolean,
+    val linear: Boolean,
 )
+
+/** The `analysis` section of `chain.json`: the guides of the local sliders, computed once per render. */
+private class AnalysisDef(
+    val edge: Int,
+    val chunk: Int,
+    val chunkPasses: List<String>,
+    val accumulate: Int,
+    val passes: List<PassDef>,
+)
+
+/** What every pass of one render shares: the parameters and the numbers the mapping made of them. */
+private class Frame(
+    val params: RenderParams,
+    val tone: ToneUniforms,
+    val spatial: SpatialUniforms,
+    val local: LocalUniforms,
+    val source: PixelSize,
+    val output: PixelSize,
+) {
+    /** The stages that are set: the passes of the other stages are not run. */
+    val active: Set<String> = buildSet {
+        if (spatial.sharpness) add("sharpness")
+        if (spatial.vignette) add("vignette")
+        if (local.noise) add("noise")
+        if (local.local) add("local")
+        if (local.definition) add("definition")
+    }
+}
 
 /**
  * Runs the passes of `shader/chain.json` with OpenGL ES 3 on its own offscreen EGL context, with
@@ -44,6 +79,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private val context: EGLContext
     private val surface: EGLSurface
     private val passes: List<PassDef>
+    private val analysis: AnalysisDef
     private val sliderTables: SliderTables
     private val vao: Int
     private val fbo: Int
@@ -80,21 +116,45 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         maxTextureSize = IntArray(1).also { GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, it, 0) }[0]
         val chain = JSONObject(assets.readText("shader/chain.json"))
         val vertex = assets.readText("shader/" + chain.getString("vertex"))
-        val list = chain.getJSONArray("passes")
-        val compiled = HashMap<String, Int>() // the two blur passes share one program
-        passes = (0 until list.length()).map { i ->
-            val pass = list.getJSONObject(i)
-            val fragment = pass.getString("fragment")
-            val inputs = LinkedHashMap<String, String?>().apply { put("u_src", null) }
-            pass.optJSONObject("inputs")?.let { o -> o.keys().forEach { k -> inputs[k] = o.getString(k) } }
-            PassDef(
+        val compiled = HashMap<String, Int>() // passes that share a fragment share one program
+        fun programOf(fragment: String) = compiled.getOrPut(fragment) { program(vertex, assets.readText("shader/$fragment"), fragment) }
+        fun pass(pass: JSONObject): PassDef {
+            val inputs = LinkedHashMap<String, Any?>().apply { put("u_src", null) }
+            pass.optJSONObject("inputs")?.let { o ->
+                o.keys().forEach { k -> inputs[k] = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } } ?: o.getString(k) }
+            }
+            val fixed = LinkedHashMap<String, Any>()
+            pass.optJSONObject("uniforms")?.let { o ->
+                o.keys().forEach { k -> fixed[k] = o.get(k).let { v -> if (v is Double) v.toFloat() else (v as Number).toInt() } }
+            }
+            val stages = when (val w = pass.opt("when")) {
+                null -> emptySet()
+                is JSONArray -> List(w.length()) { w.getString(it) }.toSet()
+                else -> setOf(w.toString())
+            }
+            return PassDef(
                 name = pass.getString("name"),
-                program = compiled.getOrPut(fragment) { program(vertex, assets.readText("shader/$fragment"), fragment) },
-                stage = if (pass.has("when")) pass.getString("when") else null,
+                program = programOf(pass.getString("fragment")),
+                stages = stages,
                 inputs = inputs,
                 dir = pass.optJSONArray("dir")?.let { intArrayOf(it.getInt(0), it.getInt(1)) },
+                group = pass.optString("group").takeIf { it.isNotEmpty() },
+                fixed = fixed,
+                f32 = pass.optString("format") == "f32",
+                linear = pass.optBoolean("linear"),
             )
         }
+        val list = chain.getJSONArray("passes")
+        passes = (0 until list.length()).map { pass(list.getJSONObject(it)) }
+        val an = chain.getJSONObject("analysis")
+        val anList = an.getJSONArray("passes")
+        analysis = AnalysisDef(
+            edge = an.getInt("size"),
+            chunk = an.getInt("chunk"),
+            chunkPasses = an.getJSONArray("chunkPasses").let { a -> List(a.length()) { a.getString(it) } },
+            accumulate = programOf(an.getString("accumulate")),
+            passes = (0 until anList.length()).map { pass(anList.getJSONObject(it)) },
+        )
         sliderTables = SliderTables(assets.readText("shader/sliders.json"))
         vao = IntArray(1).also { GLES30.glGenVertexArrays(1, it, 0) }[0]
         fbo = IntArray(1).also { GLES30.glGenFramebuffers(1, it, 0) }[0]
@@ -115,20 +175,28 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     ): RenderResult {
         val size = params.geometry.outputSize(source.size)
         val spatial = sliderTables.spatial(params.spatial, size)
+        val local = sliderTables.local(params.sliders, params.local, source.size, analysis.edge)
+        val frame = Frame(params, sliderTables.uniforms(params.sliders, params.primaries), spatial, local, source.size, size)
         val output = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         // setPixels takes unpremultiplied colours and premultiplies them for a premultiplied bitmap.
         output.isPremultiplied = premultiplied
         val linear = if (keepLinear) FloatArray(size.width * size.height * 4) else null
-        // A tile is drawn with a margin for the sharpness passes, so its texture is larger than the tile.
-        val limit = maxOf(1, minOf(tile, maxTextureSize - 2 * spatial.margin))
-        for (t in tiles(size, tileLimit(params.geometry, limit))) {
-            val (rgba, lin) = renderTile(source, params, spatial, size, t, keepLinear)
-            output.setPixels(rgbaToArgb(rgba, t.width * t.height), 0, t.width, t.left, t.top, t.width, t.height)
-            if (linear != null && lin != null) {
-                for (row in 0 until t.height) {
-                    System.arraycopy(lin, row * t.width * 4, linear, ((t.top + row) * size.width + t.left) * 4, t.width * 4)
+        // A tile is drawn with a margin for the sharpness and noise passes, so its texture is larger than the tile.
+        val limit = maxOf(1, minOf(tile, maxTextureSize - 2 * (spatial.margin + local.preMargin)))
+        // The guides of Shadows, Brilliance and Definition come from the whole source and are shared by all tiles.
+        val guides = if ("local" in frame.active || "definition" in frame.active) analyse(source, frame) else emptyMap()
+        try {
+            for (t in tiles(size, tileLimit(params.geometry, limit))) {
+                val (rgba, lin) = renderTile(source, frame, guides, t, keepLinear)
+                output.setPixels(rgbaToArgb(rgba, t.width * t.height), 0, t.width, t.left, t.top, t.width, t.height)
+                if (linear != null && lin != null) {
+                    for (row in 0 until t.height) {
+                        System.arraycopy(lin, row * t.width * 4, linear, ((t.top + row) * size.width + t.left) * 4, t.width * 4)
+                    }
                 }
             }
+        } finally {
+            guides.values.forEach { delete(it) }
         }
         return RenderResult(output, linear)
     }
@@ -150,14 +218,140 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         return output
     }
 
+    /** Whether [pass] runs: all the stages it names are set. */
+    private fun runs(pass: PassDef, active: Set<String>) = active.containsAll(pass.stages)
+
+    /**
+     * For every pass of [run] the texture each sampler reads: u_src defaults to the pass before ([first] for the
+     * first), an input given as a list is the first alternative that exists at that point.
+     */
+    private fun resolve(run: List<PassDef>, preset: Set<String>, first: String): List<Map<String, String>> {
+        val seen = HashSet(preset)
+        var previous = first
+        return run.map { pass ->
+            val reads = LinkedHashMap<String, String>()
+            for ((sampler, input) in pass.inputs) {
+                reads[sampler] = when (input) {
+                    null -> previous
+                    is List<*> -> input.first { it in seen } as String
+                    else -> input as String
+                }
+            }
+            seen += pass.name
+            previous = pass.name
+            reads
+        }
+    }
+
+    /** The uniforms every pass shares: the common ones, then those of the spatial sliders and the noise threshold. */
+    private fun commonUniforms(program: Int, frame: Frame) {
+        val params = frame.params
+        val spatial = frame.spatial
+        uniform1i(program, "u_transfer", params.transfer.uniform)
+        uploadTone(program, frame.tone)
+        uniform1f(program, "u_ditherAmount", params.dither)
+        location(program, "u_luma")?.let { GLES30.glUniform3fv(it, 1, params.primaries.lumaWeights, 0) }
+        uniform1f(program, "u_amount", spatial.amount)
+        uniform1f(program, "u_limit", spatial.limit)
+        uniform1f(program, "u_sigma", spatial.sigma)
+        uniform1i(program, "u_mode", spatial.vignetteMode)
+        uniform1f(program, "u_strength", spatial.strength)
+        uniform1f(program, "u_r0", spatial.r0)
+        uniform1f(program, "u_r1", spatial.r1)
+        uniform2i(program, "u_full", frame.output.width, frame.output.height)
+        location(program, "u_k")?.let { GLES30.glUniform3fv(it, 1, frame.local.noiseK, 0) }
+        uniform2i(program, "u_srcSize", frame.source.width, frame.source.height)
+    }
+
+    /** The uniforms of one pass on top of the common ones: its group from the mapping, its own numbers, its direction. */
+    private fun passUniforms(pass: PassDef, frame: Frame) {
+        pass.group?.let { g -> frame.local.groups.getValue(g).forEach { (name, value) -> uniform(pass.program, name, value) } }
+        pass.fixed.forEach { (name, value) -> uniform(pass.program, name, value) }
+        pass.dir?.let { uniform2i(pass.program, "u_dir", it[0], it[1]) }
+    }
+
+    /**
+     * Runs [run] on textures of [w] x [h]: the passes read what [resolve] says, every texture is freed after its
+     * last read except those in [keep], and [extra] sets uniforms on top of the common and pass ones.
+     */
+    private fun runChain(
+        run: List<PassDef>, textures: MutableMap<String, Int>, keep: Set<String>, w: Int, h: Int, first: String,
+        frame: Frame, extra: (Int) -> Unit,
+    ) {
+        val reads = resolve(run, textures.keys.toSet(), first)
+        val lastRead = HashMap<String, Int>()
+        reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
+        run.forEachIndexed { i, pass ->
+            val target = target(pass, w, h)
+            draw(pass.program, reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }, target, w, h) {
+                commonUniforms(pass.program, frame)
+                passUniforms(pass, frame)
+                extra(pass.program)
+            }
+            textures[pass.name] = target
+            for ((name, last) in lastRead) {
+                if (last == i && name !in keep && name != pass.name) textures.remove(name)?.let { delete(it) }
+            }
+            if (pass.name !in lastRead && pass.name !in keep) textures.remove(pass.name)?.let { delete(it) } // nobody reads it
+        }
+    }
+
+    /**
+     * The guide textures (`guide_local`, `guide_definition`): the source goes through the chunk passes in pieces of
+     * `chunk` pixels and is averaged to the analysis size, then the analysis passes of `chain.json` turn that into
+     * the guides. The result does not depend on the pieces, so tiles, preview and export share the same guide.
+     */
+    private fun analyse(source: TileSource, frame: Frame): Map<String, Int> {
+        requireFloatTargets()
+        val size = source.size
+        val (aw, ah) = frame.local.analysis.let { it.width to it.height }
+        val first = passes.filter { it.name in analysis.chunkPasses }
+        var acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(aw * ah * 16).order(ByteOrder.nativeOrder()))
+        for (y0 in 0 until size.height step analysis.chunk) {
+            for (x0 in 0 until size.width step analysis.chunk) {
+                val rect = PixelRect(x0, y0, minOf(analysis.chunk, size.width - x0), minOf(analysis.chunk, size.height - y0))
+                val textures = hashMapOf("source" to texture(rect.width, rect.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(rect)))
+                runChain(first, textures, setOf(first.last().name), rect.width, rect.height, "source", frame) { program ->
+                    uniform2i(program, "u_srcOrigin", x0, y0)
+                }
+                val result = textures.remove(first.last().name)!!
+                val next = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null)
+                draw(analysis.accumulate, listOf("u_src" to result, "u_acc" to acc), next, aw, ah) {
+                    uniform2i(analysis.accumulate, "u_chunk", x0, y0)
+                    uniform2i(analysis.accumulate, "u_srcSize", size.width, size.height)
+                }
+                delete(result)
+                delete(acc)
+                textures.values.forEach { delete(it) }
+                acc = next
+            }
+        }
+        val run = analysis.passes.filter { runs(it, frame.active) }
+        val textures = hashMapOf("analysis" to acc)
+        val keep = setOf("guide_local", "guide_definition")
+        runChain(run, textures, keep, aw, ah, "source", frame) { program ->
+            uniform2i(program, "u_srcOrigin", 0, 0)
+            uniform2i(program, "u_srcSize", aw, ah)
+        }
+        val guides = textures.filterKeys { it in keep }
+        textures.filterKeys { it !in keep }.values.forEach { delete(it) }
+        checkError("analysis")
+        return guides
+    }
+
     private fun renderTile(
-        source: TileSource, params: RenderParams, spatial: SpatialUniforms, full: PixelSize, t: PixelRect, keepLinear: Boolean,
+        source: TileSource, frame: Frame, guides: Map<String, Int>, t: PixelRect, keepLinear: Boolean,
     ): Pair<ByteBuffer, FloatArray?> {
+        val params = frame.params
+        val spatial = frame.spatial
         val geo = params.geometry
+        val full = frame.output
         // The area drawn: the tile and the margin of the sharpness passes around it, cut at the image edge.
         // Every pass from the geometry on works on this area; the result is cut back to the tile.
         val area = withMargin(t, full, spatial.margin)
-        val region = geo.sourceRegion(source.size, area)
+        // The passes before the geometry (noise reduction) work on the source for a still larger area.
+        val base = withMargin(t, full, spatial.margin + frame.local.preMargin)
+        val region = geo.sourceRegion(source.size, base, frame.local.preMargin)
         val src = texture(region.width, region.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, source.readRgba8(region))
         // Exact path: the source texel of the area's first output texel and the axes of the output.
         // With an angle: the source texel of upright texel (0, 0) and the axes of the upright image.
@@ -168,21 +362,12 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val absolute = if (geo.isStraight) Texel(region.left, region.top) else Texel(0, 0)
         val upright = geo.uprightSize(source.size)
         val crop = geo.crop
-        val tone = sliderTables.uniforms(params.sliders, params.primaries)
-        val active = buildSet {
-            if (spatial.sharpness) add("sharpness")
-            if (spatial.vignette) add("vignette")
-        }
-        val run = passes.filter { it.stage == null || it.stage in active }
+        val run = passes.filter { runs(it, frame.active) }
+        val reads = resolve(run, setOf("source") + guides.keys, "source")
         // Each result is freed after the last pass that reads it, as a 50 MP export renders many tiles.
         val lastRead = HashMap<String, Int>()
-        var before = "source"
-        run.forEachIndexed { i, pass ->
-            pass.inputs.values.forEach { lastRead[it ?: before] = i }
-            before = pass.name
-        }
-        val textures = HashMap<String, Int>().apply { put("source", src) }
-        before = "source"
+        reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
+        val textures = HashMap<String, Int>().apply { put("source", src); putAll(guides) }
         var w = region.width
         var h = region.height
         var linear: FloatArray? = null
@@ -196,46 +381,47 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 if (keepLinear) linear = readFloat(t.left - area.left, t.top - area.top, t.width, t.height)
                 texture(w, h, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, null)
             } else {
-                texture(w, h, GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT, null)
+                target(pass, w, h)
             }
-            val inputs = pass.inputs.map { (sampler, name) -> sampler to textures.getValue(name ?: before) }
+            val inputs = reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }
             draw(pass.program, inputs, target, w, h) {
                 val program = pass.program
-                uniform1i(program, "u_transfer", params.transfer.uniform)
-                uploadTone(program, tone)
-                uniform1f(program, "u_ditherAmount", params.dither)
-                location(program, "u_luma")?.let { GLES30.glUniform3fv(it, 1, params.primaries.lumaWeights, 0) }
+                commonUniforms(program, frame)
                 uniform2i(program, "u_offset", mapped.x - relative.x, mapped.y - relative.y)
                 uniform2i(program, "u_region", absolute.x, absolute.y)
                 uniform2i(program, "u_axisX", axisX.x, axisX.y)
                 uniform2i(program, "u_axisY", axisY.x, axisY.y)
                 uniform2i(program, "u_origin", area.left, area.top)
+                uniform2i(program, "u_srcOrigin", region.left, region.top)
                 uniform1i(program, "u_straight", if (geo.isStraight) 1 else 0)
                 uniform2f(program, "u_rot", geo.angleCos.toFloat(), geo.angleSin.toFloat())
                 uniform2f(program, "u_shift",
                     ((crop?.left ?: 0) + 0.5 - upright.width / 2.0).toFloat(), ((crop?.top ?: 0) + 0.5 - upright.height / 2.0).toFloat())
                 uniform2f(program, "u_centre", (upright.width / 2.0 - 0.5).toFloat(), (upright.height / 2.0 - 0.5).toFloat())
                 uniform2f(program, "u_max", (upright.width - 1).toFloat(), (upright.height - 1).toFloat())
-                uniform1f(program, "u_amount", spatial.amount)
-                uniform1f(program, "u_limit", spatial.limit)
-                uniform1f(program, "u_sigma", spatial.sigma)
-                uniform1i(program, "u_mode", spatial.vignetteMode)
-                uniform1f(program, "u_strength", spatial.strength)
-                uniform1f(program, "u_r0", spatial.r0)
-                uniform1f(program, "u_r1", spatial.r1)
-                uniform2i(program, "u_full", full.width, full.height)
-                pass.dir?.let { uniform2i(program, "u_dir", it[0], it[1]) }
+                passUniforms(pass, frame)
             }
             textures[pass.name] = target
-            before = pass.name
-            for (done in lastRead.filterValues { it == i }.keys) textures.remove(done)?.let { GLES30.glDeleteTextures(1, intArrayOf(it), 0) }
+            for ((name, last) in lastRead) {
+                if (last == i && name !in guides) textures.remove(name)?.let { delete(it) }
+            }
         }
         val out = ByteBuffer.allocateDirect(t.width * t.height * 4).order(ByteOrder.nativeOrder())
         GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
         GLES30.glReadPixels(t.left - area.left, t.top - area.top, t.width, t.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
-        textures.values.forEach { GLES30.glDeleteTextures(1, intArrayOf(it), 0) }
+        textures.filterKeys { it !in guides }.values.forEach { delete(it) }
         checkError("render")
         return out to linear
+    }
+
+    /** The float targets of the analysis need EXT_color_buffer_float (core in OpenGL ES 3.2). */
+    private fun requireFloatTargets() {
+        val version = GLES30.glGetString(GLES30.GL_VERSION) ?: ""
+        val minor = Regex("""OpenGL ES (\d+)\.(\d+)""").find(version)?.destructured?.let { (a, b) -> a.toInt() * 100 + b.toInt() }
+        val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+        if ((minor ?: 0) < 302 && "GL_EXT_color_buffer_float" !in extensions) {
+            throw RenderException("this GPU cannot draw to 32-bit float textures (EXT_color_buffer_float is missing), which Shadows, Brilliance and Definition need; set them to 0")
+        }
     }
 
     private fun uploadTone(program: Int, t: ToneUniforms) {
@@ -268,7 +454,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, target, 0)
         if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            throw RenderException("render target incomplete; RGBA16F needs EXT_color_buffer_half_float")
+            throw RenderException("render target incomplete; RGBA16F needs EXT_color_buffer_half_float, RGBA32F EXT_color_buffer_float")
         }
         GLES30.glViewport(0, 0, w, h)
         GLES30.glUseProgram(program)
@@ -282,15 +468,25 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
     }
 
-    private fun texture(w: Int, h: Int, internal: Int, type: Int, data: ByteBuffer?): Int {
+    private fun texture(w: Int, h: Int, internal: Int, type: Int, data: ByteBuffer?, linear: Boolean = false): Int {
         val tex = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
+        val filter = if (linear) GLES30.GL_LINEAR else GLES30.GL_NEAREST
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, filter)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internal, w, h, 0, GLES30.GL_RGBA, type, data)
         return tex
     }
+
+    /** An empty target for the result of [pass]: RGBA16F, or RGBA32F for a pass that asks for it. */
+    private fun target(pass: PassDef, w: Int, h: Int): Int =
+        if (pass.f32) texture(w, h, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null, pass.linear)
+        else texture(w, h, GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT, null, pass.linear)
+
+    private fun delete(texture: Int) = GLES30.glDeleteTextures(1, intArrayOf(texture), 0)
 
     private fun program(vertex: String, fragment: String, name: String): Int {
         fun compile(kind: Int, source: String): Int {
@@ -317,6 +513,17 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private fun uniform1f(program: Int, name: String, v: Float) { location(program, name)?.let { GLES30.glUniform1f(it, v) } }
     private fun uniform2f(program: Int, name: String, x: Float, y: Float) { location(program, name)?.let { GLES30.glUniform2f(it, x, y) } }
     private fun uniform2i(program: Int, name: String, x: Int, y: Int) { location(program, name)?.let { GLES30.glUniform2i(it, x, y) } }
+
+    /** Sets a uniform by the type of its value: `Int`, `Float`, or a `FloatArray` (3 floats a `vec3`, more a float array). */
+    private fun uniform(program: Int, name: String, value: Any) {
+        val at = location(program, name) ?: return
+        when (value) {
+            is Int -> GLES30.glUniform1i(at, value)
+            is Float -> GLES30.glUniform1f(at, value)
+            is FloatArray -> if (value.size == 3) GLES30.glUniform3fv(at, 1, value, 0) else GLES30.glUniform1fv(at, value.size, value, 0)
+            else -> throw RenderException("$name: unsupported uniform ${value::class.simpleName}")
+        }
+    }
 
     private fun checkError(what: String) {
         val error = GLES30.glGetError()

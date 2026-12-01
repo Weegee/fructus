@@ -3,6 +3,7 @@ package de.wg.fructus.core.render
 
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.sqrt
 
 /** Values of the point sliders, whole numbers from -100 to 100; 0 changes nothing. */
 data class PointSliders(
@@ -22,6 +23,31 @@ data class PointSliders(
 data class SpatialSliders(
     val sharpness: Int = 0,
     val vignette: Int = 0,
+)
+
+/** Values of the local sliders: Brilliance -100 to 100, Definition and Noise Reduction 0 to 100 (Shadows above 0 is in [PointSliders]). */
+data class LocalSliders(
+    val brilliance: Int = 0,
+    val definition: Int = 0,
+    val noise: Int = 0,
+)
+
+/**
+ * The numbers of the local passes (step 2 Noise Reduction, step 6 Shadows above 0 and Brilliance, step 11
+ * Definition) for a source of one size. [noise], [local] and [definition] say whether the passes run at all.
+ * [preMargin] is the number of texels the noise passes read around a tile. [noiseK] is `u_k` of the noise
+ * passes. [analysis] is the size of the analysis image the guides are computed from. [groups] holds, per
+ * group named in `chain.json`, the uniforms of the passes of that group: `Float`, `Int` or a `FloatArray`
+ * (an array of eight floats is a uniform array).
+ */
+class LocalUniforms(
+    val noise: Boolean,
+    val local: Boolean,
+    val definition: Boolean,
+    val preMargin: Int,
+    val noiseK: FloatArray,
+    val analysis: PixelSize,
+    val groups: Map<String, Map<String, Any>>,
 )
 
 /**
@@ -70,7 +96,7 @@ class ToneUniforms(
  * Slider values to shader numbers, from the scales measured on the reference phone. The scales
  * and curve tables are in `shader/sliders.json`; `bench/slidermap.py` is the Python twin and
  * both are checked against `bench/referenz/mapping-check.json`. Shadows above 0 is a local
- * slider and sets nothing here; the spatial sliders go through [spatial].
+ * slider and sets nothing here; the spatial sliders go through [spatial] and the local ones through [local].
  */
 class SliderTables(json: String) {
     private val root = MiniJson.parse(json) as Map<*, *>
@@ -213,6 +239,67 @@ class SliderTables(json: String) {
             strength = strength.toFloat(),
             r0 = interp(a, xs, r0, r0[0]).toFloat(),
             r1 = interp(a, xs, r1, r1[0]).toFloat(),
+        )
+    }
+
+    /**
+     * Steps 2, 6 and 11 for a source of [source] pixels. Shadows above 0 and Brilliance share step 6: both are
+     * a strength (linear between the measured values and down to 0) times a measured table of offsets and gain
+     * deviations, and their offsets and deviations add up. Definition is one gain with the detail limited to
+     * a cap; Noise Reduction is the threshold of the wavelet shrinkage. The guides are computed on an analysis
+     * image of [analysisEdge] pixels on the long edge, the size `chain.json` names.
+     */
+    fun local(p: PointSliders, l: LocalSliders, source: PixelSize, analysisEdge: Int): LocalUniforms {
+        val nodes = 8
+
+        fun strength(key: String, value: Double): Double {
+            val t = map("local", key)
+            return interp(value, list(t, "values"), list(t, "strength"))
+        }
+
+        fun model(key: String, value: Double): Pair<List<Double>, List<Double>> {
+            val t = map("local", key)
+            val s = strength(key, value)
+            return list(t, "a").map { s * it / 255.0 } to list(t, "k").map { s * (it - 1.0) }
+        }
+
+        var a = List(nodes) { 0.0 }
+        var dk = List(nodes) { 0.0 }
+        fun add(m: Pair<List<Double>, List<Double>>) {
+            a = a.indices.map { a[it] + m.first[it] }
+            dk = dk.indices.map { dk[it] + m.second[it] }
+        }
+        if (p.shadows > 0) add(model("shadowsUp", p.shadows.toDouble()))
+        if (l.brilliance != 0) add(model(if (l.brilliance > 0) "brillianceUp" else "brillianceDown", abs(l.brilliance).toDouble()))
+        val definition = strength("definition", l.definition.toDouble())
+        val noise = strength("noise", l.noise.toDouble())
+        val noiseTable = map("local", "noise")
+        val scale = minOf(1.0, analysisEdge.toDouble() / maxOf(source.width, source.height))
+        // Rounded half to even, as the Python twin does.
+        val aw = maxOf(1, Math.rint(source.width * scale).toInt())
+        val ah = maxOf(1, Math.rint(source.height * scale).toInt())
+
+        val guide = map("local", "guide")
+        fun guideGroup(sigmaFraction: Double, edge: Double): Map<String, Any> {
+            val sigma = sigmaFraction * maxOf(aw, ah) / sqrt(2.0)
+            return mapOf("u_radius" to maxOf(1, ceil(3.0 * sigma).toInt()), "u_sigma" to sigma.toFloat(), "u_eps" to (edge * edge).toFloat())
+        }
+        val chroma = num(noiseTable, "chroma")
+        val definitionCap = num(map("local", "definition"), "cap")
+        return LocalUniforms(
+            noise = noise > 0.0, local = p.shadows > 0 || l.brilliance != 0, definition = definition > 0.0,
+            preMargin = if (noise > 0.0) num(noiseTable, "margin").toInt() else 0,
+            noiseK = floatArrayOf(noise.toFloat(), (noise * chroma).toFloat(), (noise * chroma).toFloat()),
+            analysis = PixelSize(aw, ah),
+            groups = mapOf(
+                "local" to mapOf("u_A" to FloatArray(nodes) { a[it].toFloat() }, "u_K" to FloatArray(nodes) { (1.0 + dk[it]).toFloat() }, "u_detailCap" to 0f),
+                "definition" to mapOf(
+                    "u_A" to FloatArray(nodes), "u_K" to FloatArray(nodes) { (1.0 + definition).toFloat() },
+                    "u_detailCap" to (if (definition > 0.0) definitionCap else 0.0).toFloat(),
+                ),
+                "guide_local" to guideGroup(num(guide, "sigma"), num(guide, "edge")),
+                "guide_definition" to guideGroup(num(guide, "definitionSigma"), num(guide, "definitionEdge")),
+            ),
         )
     }
 

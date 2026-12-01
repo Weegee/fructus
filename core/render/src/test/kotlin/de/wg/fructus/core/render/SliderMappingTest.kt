@@ -23,7 +23,30 @@ class SliderMappingTest {
 
     private fun spatialSliders(m: Map<*, *>) = SpatialSliders((m["sharpness"] as Number?)?.toInt() ?: 0, (m["vignette"] as Number?)?.toInt() ?: 0)
 
-    private fun floats(value: Any?): List<Double> = (value as? List<*>)?.flatMap { floats(it) } ?: listOf((value as Number).toDouble())
+    private fun localSliders(m: Map<*, *>): LocalSliders {
+        fun v(key: String) = (m[key] as Number?)?.toInt() ?: 0
+        return LocalSliders(v("brilliance"), v("definition"), v("noise"))
+    }
+
+    private fun floats(value: Any?): List<Double> = when (value) {
+        is List<*> -> value.flatMap { floats(it) }
+        is Boolean -> listOf(if (value) 1.0 else 0.0)
+        else -> listOf((value as Number).toDouble())
+    }
+
+    private val analysisEdge = ((((MiniJson.parse(File("src/main/assets/shader/chain.json").readText()) as Map<*, *>)["analysis"]) as Map<*, *>)["size"] as Number).toInt()
+
+    private fun localSummary(l: LocalUniforms): Map<String, List<Double>> {
+        val a = l.groups.getValue("local")
+        return mapOf(
+            "stages" to listOf(l.noise, l.local, l.definition).map { if (it) 1.0 else 0.0 }, "preMargin" to listOf(l.preMargin.toDouble()),
+            "noiseK" to l.noiseK.map { it.toDouble() }, "analysis" to listOf(l.analysis.width.toDouble(), l.analysis.height.toDouble()),
+            "localA" to (a["u_A"] as FloatArray).map { it.toDouble() }, "localK" to (a["u_K"] as FloatArray).map { it.toDouble() },
+            "definitionK" to listOf((l.groups.getValue("definition")["u_K"] as FloatArray)[0].toDouble()),
+            "definitionCap" to listOf((l.groups.getValue("definition")["u_detailCap"] as Float).toDouble()),
+            "guide" to listOf("guide_local", "guide_definition").map { (l.groups.getValue(it)["u_sigma"] as Float).toDouble() },
+        )
+    }
 
     private fun summary(u: ToneUniforms, sp: SpatialUniforms): Map<String, List<Double>> {
         fun column(table: FloatArray, slot: Int) = table.indices.filter { it % 4 == slot }.sumOf { table[it].toDouble() }
@@ -51,6 +74,14 @@ class SliderMappingTest {
             val set = case["sliders"] as Map<*, *>
             val got = summary(tables.uniforms(sliders(set), primaries), tables.spatial(spatialSliders(set), PixelSize(4032, 3024)))
             val want = case["uniforms"] as Map<*, *>
+            val local = localSummary(tables.local(sliders(set), localSliders(set), PixelSize(4032, 3024), analysisEdge))
+            for ((key, values) in local) {
+                val expected = floats((want["local"] as Map<*, *>)[key])
+                assertEquals("${case["sliders"]} local $key", expected.size, values.size)
+                for (i in values.indices) {
+                    assertEquals("${case["sliders"]} local $key[$i]", expected[i], values[i], 1e-4 * maxOf(1.0, abs(expected[i])))
+                }
+            }
             for ((key, values) in got) {
                 val expected = floats(want[key])
                 assertEquals("${case["sliders"]} $key", expected.size, values.size)
@@ -83,6 +114,46 @@ class SliderMappingTest {
     fun shadowsAbove0IsLocalAndSetsNothing() {
         assertEquals(0, tables.uniforms(PointSliders(shadows = 100)).stages)
         assertTrue(tables.uniforms(PointSliders(shadows = -100)).stages != 0)
+    }
+
+    @Test
+    fun untouchedLocalSlidersRunNoPass() {
+        val u = tables.local(PointSliders(), LocalSliders(), PixelSize(4032, 3024), analysisEdge)
+        assertEquals(listOf(false, false, false), listOf(u.noise, u.local, u.definition))
+        assertEquals(0, u.preMargin)
+    }
+
+    @Test
+    fun localSlidersHitTheMeasuredStrengthsAndFallToZero() {
+        val size = PixelSize(4032, 3024)
+        val full = tables.local(PointSliders(shadows = 100), LocalSliders(definition = 100, noise = 100), size, analysisEdge)
+        assertEquals(true, full.local)
+        assertEquals(1.74f + 1f, (full.groups.getValue("definition")["u_K"] as FloatArray)[0], 1e-6f)
+        assertEquals(0.12f, full.groups.getValue("definition")["u_detailCap"] as Float, 0f)
+        assertEquals(2.24f, full.noiseK[0], 1e-6f)
+        assertEquals(2.24f * 1.4f, full.noiseK[1], 1e-5f)
+        assertEquals(64, full.preMargin)
+        val half = tables.local(PointSliders(), LocalSliders(definition = 12), size, analysisEdge)
+        assertEquals(1f + 0.32f * 12 / 25, (half.groups.getValue("definition")["u_K"] as FloatArray)[0], 1e-6f) // linear down to 0
+        assertEquals(PixelSize(512, 384), half.analysis)
+    }
+
+    @Test
+    fun shadowsAndBrillianceAddTheirDeviationsAndOffsets() {
+        val size = PixelSize(4032, 3024)
+        fun a(p: PointSliders, l: LocalSliders) = tables.local(p, l, size, analysisEdge).groups.getValue("local")["u_A"] as FloatArray
+        val both = a(PointSliders(shadows = 100), LocalSliders(brilliance = 100))
+        val one = a(PointSliders(shadows = 100), LocalSliders())
+        val other = a(PointSliders(), LocalSliders(brilliance = 100))
+        for (i in both.indices) assertEquals(one[i] + other[i], both[i], 1e-6f)
+    }
+
+    @Test
+    fun theGuideRadiusHoldsTheTapsOfTheBlur() {
+        for (edge in listOf(512, 2048, 4032)) {
+            val g = tables.local(PointSliders(shadows = 50), LocalSliders(), PixelSize(edge, edge * 3 / 4), analysisEdge).groups.getValue("guide_local")
+            assertTrue((g["u_radius"] as Int) >= Math.ceil(3.0 * (g["u_sigma"] as Float)).toInt() - 1)
+        }
     }
 
     @Test

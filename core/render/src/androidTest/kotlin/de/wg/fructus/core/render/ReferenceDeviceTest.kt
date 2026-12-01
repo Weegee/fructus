@@ -113,6 +113,11 @@ class ReferenceDeviceTest {
                 sharpness = case.optJSONObject("sliders")?.optInt("sharpness") ?: 0,
                 vignette = case.optJSONObject("sliders")?.optInt("vignette") ?: 0,
             ),
+            local = LocalSliders(
+                brilliance = case.optJSONObject("sliders")?.optInt("brilliance") ?: 0,
+                definition = case.optJSONObject("sliders")?.optInt("definition") ?: 0,
+                noise = case.optJSONObject("sliders")?.optInt("noise") ?: 0,
+            ),
             primaries = if (case.optString("primaries", "srgb") == "p3") Primaries.DISPLAY_P3 else Primaries.SRGB,
             geometry = Geometry(g?.optInt("quarterTurns", 0) ?: 0, g?.optBoolean("mirror", false) ?: false, crop,
                 g?.optDouble("angle", 0.0) ?: 0.0),
