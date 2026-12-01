@@ -71,12 +71,16 @@ Java_de_wg_fructus_core_codec_NativeCodec_encodeWebp(
         config.use_sharp_yuv = 1;
     }
     config.exact = exact ? 1 : 0;
-    picture.use_argb = lossless ? 1 : 0;
+    // Sharp YUV is applied by WebPEncode when it converts an ARGB picture. A picture imported as YUV (use_argb 0) is
+    // converted at import with the plain method, and config.use_sharp_yuv would have no effect.
+    picture.use_argb = 1;
     picture.width = (int) px.width;
     picture.height = (int) px.height;
     int imported = px.has_alpha
             ? WebPPictureImportRGBA(&picture, px.rgba, (int) px.width * 4)
             : WebPPictureImportRGBX(&picture, px.rgba, (int) px.width * 4);
+    // The picture holds its own copy now: free ours before the encoder allocates its working memory.
+    fr_pixels_free(&px);
     if (!imported) {
         fr_throw(env, "java/lang/OutOfMemoryError", "no memory for WebP picture");
         goto done;
