@@ -25,15 +25,18 @@ class CacheCleanerTest {
     }
 
     @Test
-    fun keepsOnlyTheNewestShareOrClipboardFile() {
+    fun keepsTheNewestFileOfEachFolder() {
         val c = cache()
-        val oldShare = file(c, "share/a.jpg", 5_000)
-        val oldClip = file(c, "clip/b.jpg", 3_000)
-        val newClip = file(c, "clip/c.jpg", 1_000)
-        CacheCleaner.clean(c)
+        val oldShare = file(c, "share/a.jpg", 7_000)
+        val oldClip = file(c, "clip/b.jpg", 5_000)
+        val newClip = file(c, "clip/c.jpg", 3_000)
+        // Shared after the copy: the clipboard image must still be there for a later paste.
+        val newShare = file(c, "share/d.jpg", 1_000)
+        assertEquals(2, CacheCleaner.clean(c))
         assertFalse(oldShare.exists())
         assertFalse(oldClip.exists())
         assertTrue(newClip.exists())
+        assertTrue(newShare.exists())
     }
 
     @Test

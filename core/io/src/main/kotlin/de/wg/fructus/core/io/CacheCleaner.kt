@@ -15,16 +15,18 @@ object CacheCleaner {
     const val CLIP = "clip"
 
     /**
-     * Deletes everything in [cacheDir]/export, and from share and clipboard folders all files except the
-     * newest one (the clipboard image is read when someone pastes, which can be much later). Returns the
-     * number of files deleted.
+     * Deletes everything in [cacheDir]/export, and from the share and clipboard folders all files except the
+     * newest one of each folder (the clipboard image is read when someone pastes, which can be much later).
+     * Returns the number of files deleted.
      */
     fun clean(cacheDir: File): Int {
         var deleted = 0
         File(cacheDir, EXPORT).walkBottomUp().filter { it.isFile }.forEach { if (it.delete()) deleted++ }
-        val shared = listOf(SHARE, CLIP).flatMap { File(cacheDir, it).listFiles()?.filter(File::isFile).orEmpty() }
-        val newest = shared.maxByOrNull { it.lastModified() }
-        for (file in shared) if (file !== newest && file.delete()) deleted++
+        for (name in listOf(SHARE, CLIP)) {
+            val files = File(cacheDir, name).listFiles()?.filter(File::isFile).orEmpty()
+            val newest = files.maxByOrNull { it.lastModified() }
+            for (file in files) if (file !== newest && file.delete()) deleted++
+        }
         return deleted
     }
 }

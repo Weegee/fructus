@@ -2,6 +2,8 @@
 package de.wg.fructus.core.io
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExportNamesTest {
@@ -23,6 +25,20 @@ class ExportNamesTest {
         assertEquals("image.png", ExportNames.forExport("???.png", "png"))
         assertEquals("Ä Ö ü 日本.jpg", ExportNames.forExport("Ä Ö ü 日本.jpg", "jpg"))
         assertEquals(ExportNames.MAX_BASE_LENGTH, ExportNames.base("x".repeat(400) + ".jpg").length)
+    }
+
+    @Test
+    fun longNamesFitTheFileSystemInBytes() {
+        val base = ExportNames.base("\u6F22".repeat(150) + ".jpg")
+        assertTrue(base.toByteArray(Charsets.UTF_8).size <= ExportNames.MAX_BASE_BYTES)
+        assertTrue(base.isNotEmpty())
+    }
+
+    @Test
+    fun aCutNeverSplitsAPair() {
+        // The leading "x" puts the 100th char between the two halves of a pair.
+        val result = ExportNames.base("x" + "\uD83D\uDE00".repeat(150) + ".jpg")
+        assertFalse(Character.isHighSurrogate(result.last()))
     }
 
     @Test

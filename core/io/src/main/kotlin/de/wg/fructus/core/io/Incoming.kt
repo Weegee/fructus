@@ -79,7 +79,8 @@ object IncomingIntent {
         val end = rest.indexOfAny(charArrayOf('/', '?', '#')).let { if (it < 0) rest.length else it }
         // User info and port have no place in a content URI; refuse rather than guess.
         val authority = rest.substring(0, end)
-        return if ('@' in authority || ':' in authority) null else authority
+        // Android decodes percent escapes in the authority; a plain authority has none, so refuse rather than decode.
+        return if ('@' in authority || ':' in authority || '%' in authority) null else authority
     }
 
     /** The path of a `content://` URI without query and fragment, or "" when it has none. */

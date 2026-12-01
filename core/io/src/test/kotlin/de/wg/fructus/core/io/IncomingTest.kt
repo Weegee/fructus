@@ -82,6 +82,8 @@ class IncomingTest {
         assertNull(parse(ACTION_VIEW, data = "content://user@media/external/images/media/1"))
         assertNull(parse(ACTION_VIEW, data = "content://media:80/external/images/media/1"))
         assertNull(parse(ACTION_VIEW, data = "content:///external/images/media/1"))
+        // Android decodes %2E in the authority, so this would reach the own provider.
+        assertFalse(IncomingIntent.isAccepted("content://${own.replace(".", "%2E")}/share/a.jpg", own))
     }
 
     @Test

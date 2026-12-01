@@ -81,6 +81,8 @@ class DraftStore(private val dir: File) {
      * Returns the draft that was deleted, or null when nothing was deleted.
      */
     fun expire(now: Long, maxAgeMillis: Long = MAX_AGE_MILLIS): Draft? = synchronized(LOCK) {
+        // A kill during an import leaves its part file behind; no session owns it.
+        dir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
         if (!sourceFile.isFile && !draftFile.isFile) return null
         val draft = load()
         if (draft != null && now - draft.savedAt <= maxAgeMillis) return null
