@@ -44,7 +44,10 @@ interface PreviewSurfaceHost {
     /** The surface exists: the renderer may draw to it from now on. */
     fun attach(surface: Surface)
 
-    /** The surface goes away: the renderer must let go of it before this returns. */
+    /**
+     * The surface goes away: the renderer is told to let go of it, on its own thread, and this returns at once. A frame
+     * in flight may fail on the vanishing surface; that is not a failure of the surface path.
+     */
     fun detach()
 }
 

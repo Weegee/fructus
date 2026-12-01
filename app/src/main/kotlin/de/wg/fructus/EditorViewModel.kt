@@ -50,6 +50,7 @@ import de.wg.fructus.ui.Orientation
 import de.wg.fructus.ui.PreviewPath
 import de.wg.fructus.ui.PERF_TAG
 import de.wg.fructus.ui.PreviewSurfaceHost
+import de.wg.fructus.ui.SurfaceHandoff
 import de.wg.fructus.ui.perfLogEnabled
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
@@ -57,6 +58,7 @@ import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.io.FailureKind
 import de.wg.fructus.io.Failures
 import de.wg.fructus.io.ImageFailure
+import de.wg.fructus.io.IoSlots
 import de.wg.fructus.io.MemoryInfo
 import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
@@ -74,7 +76,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -98,10 +99,17 @@ enum class Screen { START, EDITOR }
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app), PreviewSurfaceHost {
     private val store = DraftStore(File(app.filesDir, "session"))
-    private val io = Dispatchers.IO.limitedParallelism(1)
+    private val slots = IoSlots()
+
+    /** Draft, session copy and opening: one slot, so the draft writes keep their order. Exports have their own, [slots]. */
+    private val io = slots.session
+    private val exportIo = slots.export
     private val perfLog = perfLogEnabled(app)
     private val glThread = Executors.newSingleThreadExecutor { Thread(it, "FructusPreview") }
     private val gl = glThread.asCoroutineDispatcher()
+
+    /** Lets the display surface go without the main thread waiting for the render thread. */
+    private val handoff = SurfaceHandoff(glThread)
     private var renderer: GlesRenderer? = null
     private var draft: Draft? = null
     private val journal = ReplaceJournal(File(app.cacheDir, "replace"))
@@ -166,8 +174,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     }
 
     override fun detach() {
-        // The surface is released right after this returns: wait until the renderer has let go of it.
-        runCatching { glThread.submit { renderer?.detachDisplay() }.get(2, TimeUnit.SECONDS) }
+        // The release runs on the render thread after the frame in flight; the main thread does not wait for it. A frame
+        // that fails on the vanishing surface meanwhile is not held against the surface path (see [render]).
+        handoff.leave { renderer?.detachDisplay() }
         frameSize = null
         viewModelScope.launch { surfaces++ }
     }
@@ -378,9 +387,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         preview = null
         thumbnails.clear()
         viewModelScope.launch {
-            withContext(io) {
-                store.clear()
-                // The finished exports hold the edited photo at full size (T-PRIV-1).
+            withContext(io) { store.clear() }
+            // The finished exports hold the edited photo at full size (T-PRIV-1). They go on the export slot, behind an
+            // export still running, which would otherwise write its file after this cleanup.
+            withContext(exportIo) {
                 File(getApplication<Application>().cacheDir, CacheCleaner.EXPORT).listFiles()?.forEach { if (it != keep) it.delete() }
             }
             SourceAccess.release(getApplication(), old?.source)
@@ -427,7 +437,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             otherJob?.cancel()
             otherJob = null
             exportSheet = exportSheet?.copy(otherSizeText = null)
-            viewModelScope.launch(io) { File(getApplication<Application>().cacheDir, "export").listFiles()?.filter { it.name.startsWith("other") }?.forEach { it.delete() } }
+            viewModelScope.launch(exportIo) { File(getApplication<Application>().cacheDir, "export").listFiles()?.filter { it.name.startsWith("other") }?.forEach { it.delete() } }
         }
         if (TrimAction.SHRINK_PREVIEW in actions && originalBitmap != null && !trimmed) shrinkPreview()
         if (TrimAction.RELEASE_GL in actions) {
@@ -565,7 +575,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                         return@withContext Shown.OnSurface(IntSize(drawn.width, drawn.height))
                     }
                     // Not drawn: a source the surface cannot show, or a failure; the bitmap path takes over.
-                    r.displayFailure?.let { failSurface(it) }
+                    r.displayFailure?.let { if (handoff.leaving) Log.d(PERF_TAG, "frame lost with its surface: $it") else failSurface(it) }
                 }
                 val frame = r.renderLive(source, params)
                 val s = frame.stats
@@ -628,7 +638,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val live = controller.live
         val params = { size: ImageSize -> live.toRenderParams(size) }
         otherJob?.cancel()
-        val job = viewModelScope.async(io) { runExport(d, params, opts, "other", live.isDefault) }
+        val job = viewModelScope.async(exportIo) { runExport(d, params, opts, "other", live.isDefault) }
         otherJob = job
         viewModelScope.launch {
             val file = job.await() ?: return@launch
@@ -865,7 +875,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportJob?.cancel()
         exportKey = key
         val opts = options
-        val job = viewModelScope.async(io) { runExport(d, params, opts, "export", unchanged) }
+        val job = viewModelScope.async(exportIo) { runExport(d, params, opts, "export", unchanged) }
         exportJob = job
         viewModelScope.launch { showExport(job.await()) }
     }
