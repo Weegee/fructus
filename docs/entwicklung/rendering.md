@@ -52,3 +52,18 @@ make probe-render
 
 The row 10.4-11 in `docs/entwicklung/device-probe.md` shows the result. Each render is logged
 with the tag `FructusRender` (`adb logcat -s FructusRender`).
+
+## Compare candidates for the local sliders
+
+`bench/lokal_ab.py` runs the candidate shaders of `bench/kandidaten/` for Shadows, Brilliance, Definition and
+Noise Reduction on the synthetic test images of the measurement series, calibrates each to the phone result
+and measures halo, banding, noise, hue, clipping, detail and GPU time. It needs the private series folder
+(`manifest.json`, `images/`, `auswertung/messwerte/`); run it without `-I`:
+
+```sh
+python3 bench/lokal_ab.py run --data ~/Bilder/fructus-messreihe --out ~/Bilder/fructus-messreihe/lokal-ab
+python3 bench/lokal_ab.py sheet --data ~/Bilder/fructus-messreihe --run ~/Bilder/fructus-messreihe/lokal-ab --out ~/Bilder/fructus-messreihe/sichtpruefung
+```
+
+Results and the draft decisions: [entscheidungen/](entscheidungen/). The unit tests in `bench/tests/test_lokal.py`
+use synthetic images only and run with `make test`.
