@@ -10,8 +10,9 @@ was the same as for Brilliance: a gain per RGB channel, clipped. The fix is the 
 detail gain, a cap that limits the boost of single pixels softly (`u_detailCap`). Because that cap takes part
 of the detail, the strength rose from 1.25 to 1.74 at +100 for the same mean change. Before / after at +100:
 colour lost 9.7 / 0.1 %, clipped 7.3 / 4.4 %, hue error 1.8 / 0.1 deg, halo 2.5 / 0.8 % to 1.8 / 0.5 %
-(70 px, as the phone), distance to the phone 6.7 / 6.3. Round two of the check (render chain, old
-candidate, phone result) is in `sichtpruefung-2`, pending the owner's pick.
+(70 px, as the phone), distance to the phone 6.7 / 6.3. In round two (render chain, old
+candidate, phone result) the owner ranked the phone first, the render chain with the colour fix second and
+the old candidate last (colour loss).
 
 ## Result
 
@@ -45,8 +46,7 @@ Equal mean absolute change at edges, star and lines as the phone (all values: [l
 
 ## Open
 
-- Round two of the check, `blatt2-DEF+100`: pending. The phone was best in round one; if it still is, the gap is
-  the halo width (70 px for both) or the noise gain (1.9 against 1.45 at +100).
+- The phone still looks better on Definition +100 than the render chain; the colour loss is gone.
 - The phone gives no gain to the dark noise patch; neither candidate has that rule yet.
 - `llf` on the phone: R32F targets need EXT_color_buffer_float; cost on a mobile GPU is unknown.
 

@@ -47,7 +47,6 @@ Remaining noise (after / before, standard deviation of the code); strength calib
 
 ## Open
 
-- Visual check of `blatt-NRD+100`: pending.
 - Photographic noise (signal dependent, correlated): not tested; no own photos in this round.
 - Chroma factor per value: 1.4 fits 25, the phone's chroma falls more slowly than ours.
 - On the phone the estimate and the 5 levels cost memory (RGBA32F at 12 MP is 193 MB per level).

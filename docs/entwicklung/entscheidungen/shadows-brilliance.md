@@ -13,8 +13,9 @@ Laplacian (`llf`) and the tone equalizer (`te`) stay out.
 - Cause in `mod`: the gain was applied per RGB channel and clipped, so saturated colours ran to white or grey.
 - Fix: the gain is a ratio of the luminance, limited so that no channel passes 1; chromaticity and hue stay
   and only the luminance is limited. A soft floor (0.02 of the range) keeps dark colours off exact black.
-  Round two of the blind check on Brilliance -100 and Definition +100 (render chain, old candidate, phone
-  result, new labels): `sichtpruefung-2`, pending the owner's pick.
+  Round two of the blind check on Brilliance -100 (render chain, old candidate, phone result, new labels):
+  the owner picked the render chain with the colour fix as best and the phone result as worst (artefacts);
+  the old candidate lost colours. Brilliance - stays with `mod`.
 
 ## After the fix
 
@@ -35,7 +36,7 @@ makes the mean change of the calibration patches unreliable.
 | Slider | Pick | Why |
 | --- | --- | --- |
 | Shadows + | `mod` | owner's pick in the blind check; no halo (0.2 % over, 0 px), 3 ms for 12 MP |
-| Brilliance +/- | `mod` | owner's pick at +100; at -100 `llf` was better before the colour fix, see round two |
+| Brilliance +/- | `mod` | owner's pick at +100, and at -100 after the colour fix (round two) |
 | both | not `llf`, not `te` | `llf`: halo of 70 px at Shadows +100 (3.7 %), ten times the GPU time; `te` lost colour |
 
 ## Measured
@@ -69,7 +70,6 @@ At ±100, equal mean luminance change as the phone (details and all values: [lok
 
 ## Open
 
-- Round two of the blind check (Brilliance -100, Definition +100): pending. If `llf` still wins at -100, Brilliance - moves to it.
 - Banding at ±100: try the app's dither, or a smoother tone curve; neither is measured.
 - Brilliance halo at +50 and +100 (`mod` 42 px at +50): tune the guide edge threshold on photos.
 - Brilliance -100: the strength range of `mod` and `te` is too large; the phone's -100 is not a scaled -50.
