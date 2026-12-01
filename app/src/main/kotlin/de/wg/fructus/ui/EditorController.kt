@@ -45,8 +45,13 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
     /** True while a handle, the image or the straighten ruler is being dragged. */
     val cropDragging: Boolean get() = cropBase != null
 
-    /** What Reset undoes: only the geometry in the crop area, everything elsewhere. */
-    val canReset: Boolean get() = if (area == Area.CROP) !live.crop.isDefault else hasChanges
+    /** What Reset undoes: only the geometry in the crop area, only the filter in the filter area, everything elsewhere. */
+    val canReset: Boolean
+        get() = when (area) {
+            Area.CROP -> !live.crop.isDefault
+            Area.FILTER -> live.filter != null
+            else -> hasChanges
+        }
 
     fun replace(next: History) {
         cropBase = null
@@ -90,8 +95,29 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
 
     fun reset() {
         commitPending()
-        if (area == Area.CROP) commit(live.withCrop(Crop())) else update(history.reset())
+        when (area) {
+            Area.CROP -> commit(live.withCrop(Crop()))
+            Area.FILTER -> resetFilter()
+            else -> update(history.reset())
+        }
     }
+
+    /**
+     * Chooses the filter [key], or none with null: one step. The first filter starts at full strength, switching
+     * keeps the strength ([EditState.withFilter]); choosing the filter that is already on changes nothing.
+     */
+    fun selectFilter(key: String?) = commit(live.withFilter(key))
+
+    /** A drag moved the filter strength to [value] (0 to 100); nothing is committed until [commitPending]. */
+    fun slideFilterStrength(value: Int) {
+        live = live.withFilterStrength(value)
+    }
+
+    /** The filter strength was set by a single action (accessibility, tap on the value): one step. */
+    fun setFilterStrength(value: Int) = commit(live.withFilterStrength(value))
+
+    /** Removes the filter and its strength: one step. */
+    fun resetFilter() = commit(live.withFilter(null))
 
     /** Turns the picture a quarter to the left: one step. */
     fun rotateLeft() = commit(live.withCrop(live.crop.rotatedLeft()))
