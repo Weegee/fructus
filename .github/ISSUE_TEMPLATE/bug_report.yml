@@ -1,0 +1,43 @@
+name: Report a problem
+description: Something in Fructus does not work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Say what happened and what you expected instead. Copy an error message word for word, or add a screenshot below.
+      placeholder: |
+        Saving a copy shows "Couldn't create the image". I expected the edited photo in my gallery.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, step by step?
+      description: Say where the photo came from, for example the camera, a screenshot or a chat app.
+      placeholder: |
+        1. Opened a camera photo from the gallery with Edit
+        2. Turned up Shadows
+        3. Tapped Done, then Save as copy
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Fructus version
+      description: In Android under Settings → Apps → Fructus, at the bottom, or in Obtainium. If you can't find it, write "don't know".
+      placeholder: "20261201.02"
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      description: Both are in Android under Settings → About phone.
+      placeholder: Pixel 8 Pro, Android 17
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or screen recording
+      description: Tap or drop the file onto this box. Issues are public, so leave out private photos; a test photo shows the problem just as well.

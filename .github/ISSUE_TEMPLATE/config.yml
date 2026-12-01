@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to use Fructus
+    url: https://github.com/Weegee/fructus#read-on
+    about: Guides for opening, adjusting, cropping and saving photos.

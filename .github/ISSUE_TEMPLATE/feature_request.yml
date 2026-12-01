@@ -1,0 +1,20 @@
+name: Suggest an idea
+description: Something you want to do with your photos that Fructus cannot do yet.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Fructus stays small and works without internet, permissions or an account. Ideas that need these do not fit.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the task or the photo, not the button you have in mind.
+      placeholder: I take photos of documents and want the page straight and without the table around it.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Fructus help?
+      description: An idea, or how another app does it.
