@@ -9,7 +9,7 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
 - `shader/chain.json` lists the passes in order. Each pass reads the previous result with
   `texelFetch` and writes an RGBA16F target; only the last pass writes 8 bits. A pass may also name
   earlier results as further inputs (`inputs`), and `when` runs it only while its stage (`sharpness`,
-  `vignette`, `noise`, `local`, `definition`) is set: a slider at 0 skips the passes, costs no time and
+  `vignette`, `noise`, `local`, `definition`, `look`, `gym`) is set: a slider at 0 skips the passes, costs no time and
   leaves the image exact.
   Every pass that writes RGBA16F rounds to the nearest half float itself (`roundToHalf`).
 - The passes so far, numbered as in the processing order:
@@ -21,6 +21,7 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   | 4 | `exposure` | Warmth and Tint (shift of I and Q in a fourth-root YIQ space), then Black Point and Exposure in linear light; values outside 0 to 1 stay |
   | 6 | `local` | Shadows above 0 and Brilliance: out = m + a(m) + k(m) (in − m) on the luminance, m from the guide |
   | 8 | `tone` | Highlights, Shadows −, Brightness, Contrast, Saturation, Vibrance, then one clip per channel to the Display P3 range (also when only Exposure or Black Point is set) |
+  | 10 | `look` or `gym_*` | Filter: one look (`look.frag`) or the body filter Athletic (the `gym_*` passes), blended with the unfiltered image by the strength; see below |
   | 11 | `definition` | Definition: the same shader, a = 0 and one gain on the detail, limited by a soft cap |
   | 12 | `geometry` | quarter turns, mirror, crop; exact, no resampling |
   | 13 | `sharpen_encode`, `sharpen_blur_x`, `sharpen_blur_y`, `sharpen` | Sharpness: unsharp mask on the luma of the sRGB-encoded colours, Gaussian radius 1.72 px at 4032 px on the long edge of the output, the detail cut to ±21 codes |
@@ -134,10 +135,34 @@ key goes to the folder of `--key-dir`, never next to the sheets.
 Results and the decisions: [entscheidungen/](entscheidungen/). The unit tests in `bench/tests/test_lokal.py`
 use synthetic images only and run with `make test`.
 
+## Filters (step 10)
+
+The filter runs after the colour sliders (step 8) and before Definition and the geometry. Places that were
+weighed: before the sliders the look would also change what the sliders read (Auto, guide, clipping), and the
+sliders would act on the filtered picture, not on the photo; after the geometry the grain and the vignette
+would have to follow the crop, and the body filter's guide would have to be built twice. At step 10 the look
+reads the picture the sliders made, in linear light and still in the source frame (so grain and vignette scale
+with the source and not with the crop), and Definition and Sharpness still see the final colours.
+
+- Each filter is one file `shader/looks/KEY.json` (`id`, `number` for the order of the strip, the parameters), read
+  by `FilterCatalog.kt` and `bench/filtermap.py`; `bench/referenz/filter-check.json` ties the two together. The
+  keys in order: athletic, strong, sunny, cold, moody, analog, matte, airy, rosy, gritty, nostalgic, retro,
+  classic, dark.
+- A look is one pass (`look.frag`: channel mixer, tone curve in Oklab, chroma and hue per sector, white balance,
+  split toning, grain, fade, vignette). The strength is the blend `u_blend` with the unfiltered image. Athletic
+  runs the passes `gym_noise_*` (luma denoise), `gym_local` (the shader of step 6 with the guide `guide_gym`),
+  `gym_sharpen` (the sharpen passes with a threshold) and `gym_finish` (skin, split toning, vignette); the
+  strength scales every amount.
+- No filter, an unknown key and strength 0 skip the passes: the image stays exact. Athletic reads around each pixel,
+  so with it set the source area grows by the noise margin plus 3 sigma of its sharpening plus 1 px (`preMargin`).
+- Keep the uniform names of the filter shaders apart from the common ones: `gym_finish.frag` once declared
+  `u_chroma` as a float, the name of the tone curve array. Mesa accepted the upload, the phone's driver answered
+  `GL_INVALID_OPERATION`; the uniform is now `u_chromaGain`, and `GlesRenderer.uniform` names the uniform that fails.
+
 ## Compare the filter looks
 
-`bench/filter_ab.py` runs the filter looks (`bench/filter/look.frag`, one JSON of parameters per look) and the
-body filter "Gym" with Mesa, fits looks to their targets, times them and writes example sheets for the
+`bench/filter_ab.py` runs the filter looks (`shader/looks/`) and the
+body filter Athletic with Mesa, fits looks to their targets, times them and writes example sheets for the
 pick. The photos for the sheets are public images outside the repository.
 
 ```sh

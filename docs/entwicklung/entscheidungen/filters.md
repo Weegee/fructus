@@ -1,44 +1,61 @@
 # Filters decision (M8)
 
-Status 2026-12-01: **draft, user's pick: pending**. Thirteen looks and the body filter "Gym" run as
-GLSL ES 3.0 shaders on the bench; the sheets for the pick are rendered. Names are working titles.
+Status 2026-12-01: **accepted, names final; the strip is built as variant A** (one row of looks, the strength
+slider fixed below; picked by the user, see `docs/entwicklung/ansichten/filter/`). All thirteen looks and the
+body filter Athletic are accepted, the final tuning of Athletic (49b5a4c) too. The filters run as step 10 of the
+render chain in `core/render`, on the bench and on the phone: [rendering.md](../rendering.md).
 
 ## Result
 
 | Part | Choice | Why |
 | --- | --- | --- |
-| Look shader | one point operation in linear light (`bench/filter/look.frag`), every look is a JSON file of parameters | 1.0 to 1.3 ms for 12 MP including the output pass; a look costs no code, only numbers |
-| Parameters | channel mixer, tone curve on Oklab L (33 nodes), chroma gain by lightness, chroma and hue shift per 12 hue sectors, white balance, split toning, fade, grain, vignette, strength 0 to 100 | the model of the measured recipes (messreihe-belege.md, Filters) |
-| Looks 1 to 4, 11, 12 | fitted to the measured iPhone tables | mean error 0.7 to 3.4 dE_ok x 100 |
-| Looks 5 to 10 | fitted to CSS recipes (CSSgram values, MIT) | starting points only: the recipes are fan approximations |
-| Look 13 | own recipe | no usable public recipe |
-| Body filter Gym | seven stages, one slider s, no person mask | 30 ms for 12 MP, 26 ms of them the denoise |
+| Look shader | one point operation in linear light (`shader/look.frag`), every look is a JSON file of parameters in `shader/looks/` | about 1 ms for 12 MP; a look costs no code, only numbers |
+| Parameters | channel mixer, tone curve on Oklab L (33 nodes), chroma gain by lightness, chroma and hue shift per 12 hue sectors, white balance, split toning, fade, grain, vignette, strength 0 to 100 | the model of the measured tables and of the recipes |
+| Looks strong, sunny, cold, moody, classic, dark | fitted to the measured iPhone tables | mean error 0.7 to 3.4 dE_ok x 100 |
+| Looks analog, matte, airy, rosy, gritty, nostalgic | fitted to CSS recipes (CSSgram values, MIT) | starting points only: the recipes are fan approximations |
+| Look retro | own recipe | no usable public recipe |
+| Body filter Athletic | seven stages, one strength, no person mask, built from the chain's own shaders | about 30 ms for 12 MP on the bench GPU, most of it the denoise |
 
-## The looks
+## Names
 
-| No | Working name | Id | Origin | Error mean / p95 | GPU ms |
+English only, one-word adjectives, identical in every language (`translatable="false"` in `values/strings.xml`,
+no German entries); the texts around them are translated. No name is a platform name. The order is the order of
+the strip, "None" comes first.
+
+| No | Name | Key | Old id | Origin | Error mean / p95 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Kräftig | `punch` | measured table, fitted | 3.40 / 7.92 | 1.3 |
-| 2 | Kräftig warm | `punch-warm` | measured table, fitted | 2.57 / 5.82 | 1.3 |
-| 3 | Kräftig kühl | `punch-cool` | measured table, fitted | 2.60 / 5.93 | 1.3 |
-| 4 | Düster | `moody` | measured table, fitted | 1.13 / 2.38 | 1.3 |
-| 5 | Warmer Film | `film-warm` | CSS recipe, grain added | 1.73 / 3.38 | 1.2 |
-| 6 | Matt weich | `matte` | CSS recipe | 2.42 / 5.18 | 1.1 |
-| 7 | Luftig hell | `airy` | CSS recipe | 2.28 / 4.59 | 1.2 |
-| 8 | Retro-Tönung | `split-retro` | CSS recipe | 1.90 / 3.69 | 1.2 |
-| 9 | Rosé | `rose` | CSS recipe, vignette by hand | 1.53 / 3.62 | 1.2 |
-| 10 | Kontrast rau | `rough` | CSS recipe, vignette by hand | 3.93 / 7.38 | 1.2 |
-| 11 | Schwarzweiß weich | `bw-soft` | measured table, fitted | 0.67 / 1.70 | 1.1 |
-| 12 | Schwarzweiß hart | `bw-hard` | measured table, fitted | 2.06 / 6.73 | 1.0 |
-| 13 | Kompaktkamera | `compact-cam` | own recipe | 2.46 / 4.99 | 1.2 |
+| 1 | Athletic | `athletic` | Gym | body filter | - |
+| 2 | Strong | `strong` | `punch` | measured table, fitted | 3.40 / 7.92 |
+| 3 | Sunny | `sunny` | `punch-warm` | measured table, fitted | 2.57 / 5.82 |
+| 4 | Cold | `cold` | `punch-cool` | measured table, fitted | 2.60 / 5.93 |
+| 5 | Moody | `moody` | `moody` | measured table, fitted | 1.13 / 2.38 |
+| 6 | Analog | `analog` | `film-warm` | CSS recipe, grain added | 1.73 / 3.38 |
+| 7 | Matte | `matte` | `matte` | CSS recipe | 2.42 / 5.18 |
+| 8 | Airy | `airy` | `airy` | CSS recipe | 2.28 / 4.59 |
+| 9 | Rosy | `rosy` | `rose` | CSS recipe, vignette by hand | 1.53 / 3.62 |
+| 10 | Gritty | `gritty` | `rough` | CSS recipe, vignette by hand | 3.93 / 7.38 |
+| 11 | Nostalgic | `nostalgic` | `split-retro` | CSS recipe | 1.90 / 3.69 |
+| 12 | Retro | `retro` | `compact-cam` | own recipe | 2.46 / 4.99 |
+| 13 | Classic | `classic` | `bw-soft` | measured table, fitted | 0.67 / 1.70 |
+| 14 | Dark | `dark` | `bw-hard` | measured table, fitted | 2.06 / 6.73 |
 
 The error is the distance to the target over all 35 937 nodes of the colour cube (dE_ok x 100, Oklab),
-before the output pass fits colours into sRGB. For looks 5 to 10 and 13 the target is the recipe, not the
-platform's real filter. Where the targets came from, all fit stages and the timing: [filters-messung.md](filters-messung.md).
+before the output pass fits colours into sRGB. For the CSS and own recipes the target is the recipe, not the
+platform's real filter. Where the targets came from, all fit stages and the timing: [filters-messung.md](filters-messung.md)
+(it still uses the old ids).
 
-## Body filter "Gym"
+## Place in the chain
 
-Name: **Gym** (working title; "Definition" is a slider of the Adjust tab). Seven stages behind one slider s from
+Step 10, after the colour sliders and before Definition and the geometry; the reasons and the passes are in
+[rendering.md](../rendering.md). Athletic is built from the chain's shaders (`noise_*` copies, `local.frag`
+with its own guide `guide_gym`, `sharpen_*` with a new `u_threshold`, `gym_finish.frag`). One change against the
+tuned bench version: its local contrast ran on the luma alone (`mod_apply.frag`); the chain's `local.frag` keeps
+the colours by a ratio. The result differs by a mean of 0.1 code (99.9th percentile 1, single pixels up to 13).
+The looks match the old bench pipeline bit for bit.
+
+## Body filter Athletic (working name Gym)
+
+Key `athletic`. The numbers below use the working name Gym. Seven stages behind one strength s from
 0 to 100, each scaled linearly from neutral to the value at s = 100:
 
 1. luma denoise (wavelet, threshold 0.5 of the noise level; the first version used 1.4 and made skin and beards waxy)
@@ -119,16 +136,13 @@ change in the beard colour.
 
 ## Open
 
-- **User's pick: pending.** The sheets are in `~/Bilder/fructus-filter/blaetter/` (outside the repository);
-  the decision is made on them, in the user's words: number and name.
-- Names and number of looks are open (plan item O7); all names are working titles and none is a platform name.
+- **UI variant:** A is built. A second round after a day of use may change it.
 - The fit to the CSS recipes shows how well the model holds a recipe, not how close the look is to a platform.
-- Looks 8 and 10 push light backgrounds to yellow or green tints on the sheets; their recipes may need a hand
-  edit once the pick is made.
+- Gritty and nostalgic push light backgrounds to yellow or green tints on the sheets; their recipes may need a
+  hand edit after use.
 - The body filter's skin window (centre 32 degrees), the warm target (40) and limit (46), the amounts and the stage
-  order are INFERRED from the research and tuned by eye: the first version on 8 public photos and an own photo of
-  the user, the second only on the own photo. Other skin (dark, tanned, other light) and the public photos have not
-  been checked with the second version; they need own photos in other light. Without a mask the vignette and the
-  local contrast act on the background too, and the skin rule also catches hair and wood of the same hue.
-- The shader runs only with Mesa on an RX 6800 XT; the phone's GPU time and the half-float result are not
-  tested. The denoise is the cost (26 ms); on a phone it may need the preview size.
+  order are INFERRED from the research and tuned by eye on public photos and an own photo of the user. Other skin
+  (dark, tanned, other light) needs own photos in other light. Without a mask the vignette and the local contrast
+  act on the background too, and the skin rule also catches hair and wood of the same hue.
+- The reference images of the looks and of Athletic agree between Mesa and the phone's GPU (Mali-G715, 129 renders,
+  largest difference 1 step in 8 bits, 12 half-float steps in the linear image).

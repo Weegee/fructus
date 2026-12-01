@@ -4,6 +4,7 @@
 
 - New start view: choose a photo or open a file, or continue the last draft.
 - New editor: 15 sliders and Auto with − and + for single steps, undo, redo, compare and reset. Exposure and contrast already change the image; the other sliders follow.
+- New Filter tab: a row of 14 looks with a strength slider below the photo; "None" takes the filter off, undo and compare work as for the sliders.
 - Sharpness and Vignette change the image. Sharpness scales with the size of the photo, so the preview looks like the saved photo; Vignette follows the crop.
 - Shadows, Brilliance, Definition and Noise Reduction change the image and keep colours: saturated colours no longer turn white or grey.
 - The draft keeps the whole history and survives closing the app.
