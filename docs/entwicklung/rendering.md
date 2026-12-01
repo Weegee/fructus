@@ -71,7 +71,7 @@ use synthetic images only and run with `make test`.
 ## Compare the filter looks
 
 `bench/filter_ab.py` runs the filter looks (`bench/filter/look.frag`, one JSON of parameters per look) and the
-body filter "Definition" with Mesa, fits looks to their targets, times them and writes example sheets for the
+body filter "Gym" with Mesa, fits looks to their targets, times them and writes example sheets for the
 pick. The photos for the sheets are public images outside the repository.
 
 ```sh

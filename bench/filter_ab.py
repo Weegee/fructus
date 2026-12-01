@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Filter looks and the body filter (milestone M8, bench only): steps `list`, `fit`, `render`, `sheet` and `time`."""
+"""Filter looks and the gym filter (milestone M8, bench only): steps `list`, `fit`, `render`, `sheet` and `time`."""
 
 from __future__ import annotations
 
@@ -16,15 +16,15 @@ HERE = Path(__file__).resolve().parent
 LOOKS = HERE / "filter" / "looks"
 HELP = f"""Usage: {PROG} COMMAND [OPTIONS]
 
-Runs the filter looks (bench/filter/look.frag) and the body filter "Definition" with Mesa, fits looks to
+Runs the filter looks (bench/filter/look.frag) and the gym filter "Gym" with Mesa, fits looks to
 their targets and writes example sheets for the visual pick.
 
 Commands:
   list    show the looks with their fit error
   fit     fit the looks to the measured tables and the CSS recipes; writes bench/filter/looks/
-  render  render one photo with one look or with the body filter
-  sheet   write one sheet per photo: all looks at strength 100, the body filter at 50 and 100
-  time    GPU time per look and for the body filter on a 12 MP picture
+  render  render one photo with one look or with the gym filter
+  sheet   write the sheets per photo: all looks at 100 with Gym at 50 and 100, and Gym at 25 to 100 with 200 % crops
+  time    GPU time per look and for the gym filter on a 12 MP picture
 
 Examples:
   Show the looks and their error:
@@ -57,7 +57,7 @@ def parser() -> argparse.ArgumentParser:
     render.add_argument("photo", type=Path)
     which = render.add_mutually_exclusive_group(required=True)
     which.add_argument("--look", help="look id or number")
-    which.add_argument("--body", action="store_true", help="the body filter instead of a look")
+    which.add_argument("--gym", action="store_true", help="the gym filter instead of a look")
     render.add_argument("--strength", type=float, default=100.0, help="0 to 100 (default: 100)")
     render.add_argument("--out", type=Path, required=True, help="result file, .png or .jpg")
     render.add_argument("--looks", type=Path, default=LOOKS, help="folder of look files")
@@ -66,8 +66,9 @@ def parser() -> argparse.ArgumentParser:
     sheet.add_argument("--photos", type=Path, required=True, help="folder with the photos (.jpg)")
     sheet.add_argument("--out", type=Path, required=True, help="folder for the sheets (created)")
     sheet.add_argument("--looks", type=Path, default=LOOKS, help="folder of look files")
-    sheet.add_argument("--detail", default="gym-,portrait-", help="photos whose name starts with one of these also get "
-                       "a 1:1 detail sheet of the body filter (comma list; default: gym-,portrait-)")
+    sheet.add_argument("--gym", default="gym-,portrait-,privat", help="photos whose name starts with one of these get "
+                       "the Gym sheets: whole picture at 25 to 100 and crops at 200 %% (comma list; default: gym-,portrait-,privat)")
+    sheet.add_argument("--gym-only", action="store_true", help="write only the Gym sheets, no look sheets")
     tm = sub.add_parser("time", add_help=True, help="GPU time per look on a 12 MP picture")
     tm.add_argument("--looks", type=Path, default=LOOKS, help="folder of look files")
     tm.add_argument("--size", default="4000x3000", help="picture size WxH (default: 4000x3000, 12 MP)")
@@ -157,7 +158,7 @@ def pick(looks, ref: str):
 def cmd_render(args: argparse.Namespace) -> int:
     from PIL import Image
     from filter import model, sheet
-    from filter.body import BodyJob
+    from filter.gym import GymJob
     if not 0 <= args.strength <= 100:
         return error("--strength takes a value from 0 to 100", 2)
     photo = args.photo.expanduser()
@@ -165,9 +166,9 @@ def cmd_render(args: argparse.Namespace) -> int:
         return error(f"{photo} not found")
     img = sheet.load_photo(photo, args.edge or None)
     gpu = model.FilterGpu()
-    if args.body:
-        job = BodyJob(gpu, model.rgba8(img))
-        rendered = job.render_body(args.strength)
+    if args.gym:
+        job = GymJob(gpu, model.rgba8(img))
+        rendered = job.render_gym(args.strength)
     else:
         look = pick(load_looks(args.looks), args.look)
         job = model.LookJob(gpu, model.rgba8(img))
@@ -189,11 +190,12 @@ def cmd_sheet(args: argparse.Namespace) -> int:
     out = args.out.expanduser()
     out.mkdir(parents=True, exist_ok=True)
     gpu = model.FilterGpu()
-    prefixes = tuple(v for v in args.detail.split(",") if v)
+    prefixes = tuple(v for v in args.gym.split(",") if v)
     for n, photo in enumerate(photos, 1):
         info(f"[{n}/{len(photos)}] {photo.name}")
-        written = [sheet.write_look_sheet(gpu, photo, looks, out, photo.stem)]
+        written = [] if args.gym_only else [sheet.write_look_sheet(gpu, photo, looks, out, photo.stem)]
         if prefixes and photo.stem.startswith(prefixes):
+            written.append(sheet.write_gym_sheet(gpu, photo, out, photo.stem))
             written.append(sheet.write_detail_sheet(gpu, photo, out, photo.stem))
         for path in written:
             print(path)
@@ -210,10 +212,10 @@ def cmd_time(args: argparse.Namespace) -> int:
     gpu = model.FilterGpu()
     times = sheet.time_gpu(gpu, looks, width, height, args.runs)
     rows = [[str(lk.number), lk.id, f"{times[lk.id]:.1f}"] for lk in looks]
-    rows += [["", key, f"{times[key]:.1f}"] for key in times if key.startswith("body")]
+    rows += [["", key, f"{times[key]:.1f}"] for key in times if key.startswith("gym")]
     print(table(["no", "id", "GPU ms"], rows, {0, 2}))
     info(f"{width} x {height} px ({width * height / 1e6:.1f} MP), median of {args.runs} runs, {gpu.renderer_name}; "
-         "look and output pass, without the shared linearize pass; body-* rows are single stages")
+         "look and output pass, without the shared linearize pass; gym-* rows are single stages")
     return 0
 
 

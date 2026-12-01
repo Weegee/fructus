@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Filter looks and the body filter: parameter files, colour maths, the shader against its own maths, the fit,
-the CSS recipes, the body filter's skin rule and the command line. Synthetic data only; the shader tests
+"""Filter looks and the gym filter: parameter files, colour maths, the shader against its own maths, the fit,
+the CSS recipes, the gym filter's skin rule and the command line. Synthetic data only; the shader tests
 run with Mesa like test_render.py does.
 """
 
@@ -15,7 +15,7 @@ import numpy as np
 
 import filter_ab
 from filter import css, fit, model, sheet
-from filter.body import BodyJob, BodyParams
+from filter.gym import GymJob, GymParams
 
 GPU = None
 
@@ -206,10 +206,10 @@ class Fit(unittest.TestCase):
         self.assertEqual(set(fit.summary(np.ones((3, 3, 3)))), {"mean", "p95", "max"})
 
 
-class BodyFilter(unittest.TestCase):
-    def render(self, img: np.ndarray, s: float, params: BodyParams | None = None) -> np.ndarray:
-        job = BodyJob(gpu(), model.rgba8(img))
-        out = job.render_body(s, params).rgba[..., :3]
+class GymFilter(unittest.TestCase):
+    def render(self, img: np.ndarray, s: float, params: GymParams | None = None) -> np.ndarray:
+        job = GymJob(gpu(), model.rgba8(img))
+        out = job.render_gym(s, params).rgba[..., :3]
         job.close()
         return out
 
@@ -231,18 +231,36 @@ class BodyFilter(unittest.TestCase):
     def test_shadows_get_deeper_and_highlights_stay(self):
         y, x = np.mgrid[0:64, 0:256]
         ramp = np.repeat(np.clip(x, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
-        out = self.render(ramp, 100, BodyParams(stages=(2, 3)))
+        out = self.render(ramp, 100, GymParams(stages=(2, 3)))
         self.assertLess(int(out[32, 70, 1]), 70 - 3)           # lower mids lose some codes
         self.assertLessEqual(abs(int(out[32, 250, 1]) - 250), 1)  # near white nothing changes
 
     def test_stage_switch_leaves_the_rest(self):
         img = np.full((32, 32, 3), (120, 90, 70), np.uint8)
-        out = self.render(img, 100, BodyParams(stages=()))
+        out = self.render(img, 100, GymParams(stages=()))
         self.assertLessEqual(int(np.abs(out.astype(int) - img).max()), 1)
 
+    def test_skin_keep_takes_the_detail_back_on_skin(self):
+        yy, xx = np.mgrid[0:64, 0:64]
+        wave = (((xx // 2 + yy // 2) % 2) * 2 - 1) * 10          # a fine texture of +-10 codes on skin colour
+        skin = np.clip(np.array([200, 145, 115]) + wave[..., None], 0, 255).astype(np.uint8)
+        spread = lambda a: float(a[16:48, 16:48, 1].astype(float).std())  # noqa: E731
+        free = self.render(skin, 100, GymParams(stages=(3, 4), skin_keep=0.0, flush_keep=0.0))
+        kept = self.render(skin, 100, GymParams(stages=(3, 4), skin_keep=1.0, flush_keep=0.0))
+        self.assertLess(spread(kept), spread(free) - 0.5)
+        self.assertAlmostEqual(spread(kept), spread(skin), delta=0.6)
+
+    def test_skin_keep_leaves_other_colours_alone(self):
+        yy, xx = np.mgrid[0:64, 0:64]
+        wave = (((xx // 2 + yy // 2) % 2) * 2 - 1) * 10
+        blue = np.clip(np.array([90, 110, 190]) + wave[..., None], 0, 255).astype(np.uint8)
+        a = self.render(blue, 100, GymParams(stages=(3, 4), skin_keep=0.0, flush_keep=0.0))
+        b = self.render(blue, 100, GymParams(stages=(3, 4), skin_keep=1.0, flush_keep=0.0))
+        self.assertLessEqual(int(np.abs(a.astype(int) - b.astype(int)).max()), 1)
+
     def test_scaled_tables_are_neutral_at_zero(self):
-        from filter.body import scaled_tables
-        a, k = scaled_tables(BodyParams(), 0.0)
+        from filter.gym import scaled_tables
+        a, k = scaled_tables(GymParams(), 0.0)
         self.assertTrue(np.all(a == 0) and np.all(k == 1))
 
 
@@ -264,10 +282,37 @@ class Sheets(unittest.TestCase):
             detail = sheet.write_detail_sheet(gpu(), src, Path(tmp), "probe")
             self.assertTrue(detail.is_file())
 
-    def test_timing_covers_every_look_and_the_body_filter(self):
+    def test_gym_sheet_names_and_files(self):
+        from PIL import Image
+        self.assertEqual(sheet.gym_name("gym-3"), "gym-3")
+        self.assertEqual(sheet.gym_name("portrait-dark"), "gym-portrait-dark")
+        self.assertEqual(sheet.gym_name("privat"), "gym-privat")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "probe.jpg"
+            Image.fromarray(sheet.synthetic_photo(400, 300)).save(src)
+            whole = sheet.write_gym_sheet(gpu(), src, Path(tmp), "probe")
+            self.assertEqual(whole.name, "gym-probe.jpg")
+            img = Image.open(whole)
+            self.assertGreater(img.width, 5 * 300)       # original plus four strengths in a row
+            (Path(tmp) / "crops.json").write_text(json.dumps({"probe": [["Mitte", 0.5, 0.5], ["Ecke", 0.1, 0.1]]}))
+            detail = sheet.write_detail_sheet(gpu(), src, Path(tmp), "probe")
+            self.assertEqual(detail.name, "gym-probe-detail.jpg")
+            self.assertGreater(Image.open(detail).height, 2 * 2 * 240)   # two crops, shown at 200 %
+
+    def test_crops_come_from_the_file_or_from_the_picture(self):
+        photo = sheet.synthetic_photo(400, 300)
+        with tempfile.TemporaryDirectory() as tmp:
+            auto = sheet.read_crops(Path(tmp), "probe", photo)
+            self.assertEqual({c[0] for c in auto}, {"Haut", "Kante", "Hintergrund"})
+            self.assertTrue(all(0 < x < 1 and 0 < y < 1 for _, x, y in auto))
+            (Path(tmp) / "crops.json").write_text(json.dumps({"probe": [["Gesicht", 0.4, 0.2]]}))
+            self.assertEqual(sheet.read_crops(Path(tmp), "probe", photo), [("Gesicht", 0.4, 0.2)])
+            self.assertEqual({c[0] for c in sheet.read_crops(Path(tmp), "other", photo)}, {"Haut", "Kante", "Hintergrund"})
+
+    def test_timing_covers_every_look_and_the_gym_filter(self):
         looks = model.load_looks()[:2]
         times = sheet.time_gpu(gpu(), looks, 256, 192, runs=3)
-        self.assertTrue({looks[0].id, looks[1].id, "body"} <= set(times))
+        self.assertTrue({looks[0].id, looks[1].id, "gym"} <= set(times))
         self.assertTrue(all(v > 0 for v in times.values()))
 
 

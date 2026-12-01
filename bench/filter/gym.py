@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The body filter "Definition" (working title): seven stages on linear light behind one slider s from 0 to 100.
+"""The body filter "Gym" (working title): seven stages on linear light behind one slider s from 0 to 100.
 
 The image shows a person more defined, with filter operations only (no warping) and without a person mask.
 Every amount below is the value at s = 100 and scales linearly with s / 100 from neutral:
@@ -8,12 +8,12 @@ Every amount below is the value at s = 100 and scales linearly with s / 100 from
   2 deeper shadows      offset a(m) on the local mean m of the edge-aware guide, none in the highlights, black point
   3 local contrast      gain k(m) on the detail around the guide, luma only (the guide of the local sliders)
   4 fine sharpening     unsharp mask on luma, sigma 1 px at 4032 px, threshold against noise, halo limit
-  5 skin protection     hue of skin stays, skin gets darker and only a little richer (body_finish.frag)
+  5 skin protection     hue of skin stays, skin darker and richer, part of the detail of 3 and 4 taken back on skin (gym_finish.frag)
   6 split toning        cool shadows, warm highlights, offsets of Oklab (a, b), not on skin hue
   7 vignette            light, cosine ramp
 
 Stages 2 and 3 are one pass (mod_apply.frag with a and k tables, the same pass as the local Shadows and
-Definition candidates); stages 5 to 7 are one pass (body_finish.frag).
+Definition candidates); stages 5 to 7 are one pass (gym_finish.frag).
 """
 
 from __future__ import annotations
@@ -35,19 +35,21 @@ NODE_MEANS = (8, 40, 72, 104, 136, 168, 200, 232)  # local means of the mod_appl
 
 
 @dataclass
-class BodyParams:
+class GymParams:
     """Values at s = 100."""
-    denoise: float = 1.4                  # threshold of the luma wavelet shrinkage (strength of the noise slider)
-    shadow_offset: tuple = (-2, -9, -15, -12, -7, -3, -1, 0)   # a(m) in codes at the node means: darker, none at the top
-    local_gain: tuple = (0.10, 0.20, 0.20, 0.18, 0.12, 0.08, 0.04, 0.0)  # k(m) - 1: up to 20 % local contrast
-    sharpen_amount: float = 0.9
+    denoise: float = 0.5                  # threshold of the luma wavelet shrinkage (strength of the noise slider)
+    shadow_offset: tuple = (-1, -4, -8, -8, -5, -2, -1, 0)    # a(m) in codes at the node means: darker, none at the top
+    local_gain: tuple = (0.085, 0.17, 0.17, 0.15, 0.10, 0.07, 0.035, 0.0)  # k(m) - 1: up to 17 % local contrast
+    sharpen_amount: float = 1.0
     sharpen_threshold: float = 2.0        # codes: below this, detail is noise and stays
-    sharpen_limit: float = 12.0           # codes: halo limit of the detail
+    sharpen_limit: float = 8.0            # codes: halo limit of the detail
     skin_hue: float = 52.0                # degrees, Oklab hue of the skin line
     skin_dark: float = 0.05
-    skin_chroma: float = 1.05
+    skin_keep: float = 0.3                # share of local contrast and sharpening taken back on skin
+    flush_keep: float = 0.4               # further share on strongly coloured skin and very bright areas
+    skin_chroma: float = 1.15
     chroma: float = 1.10
-    shadow_tint: tuple = (-0.006, -0.012)      # cool: towards blue-green
+    shadow_tint: tuple = (-0.004, -0.008)      # cool: towards blue-green
     highlight_tint: tuple = (0.004, 0.010)     # warm: towards orange
     vignette: float = 0.18
     vignette_r0: float = 0.55
@@ -55,15 +57,15 @@ class BodyParams:
     stages: tuple = field(default=(1, 2, 3, 4, 5, 6, 7))
 
 
-def scaled_tables(p: BodyParams, t: float) -> tuple[np.ndarray, np.ndarray]:
+def scaled_tables(p: GymParams, t: float) -> tuple[np.ndarray, np.ndarray]:
     """a (0..1 code units) and k of mod_apply at slider fraction t."""
     a = t * np.array(p.shadow_offset, np.float32) / 255.0
     k = 1.0 + t * np.array(p.local_gain, np.float32)
     return a, k
 
 
-class BodyJob(pl.Job):
-    """One image on the GPU; renders the body filter at any s."""
+class GymJob(pl.Job):
+    """One image on the GPU; renders the gym filter at any s."""
 
     def guide_of(self, tex: Tex, sigma_frac: float, edge: float) -> tuple[Tex, float]:
         """The guide of the local sliders on another linear texture than the source."""
@@ -108,9 +110,9 @@ class BodyJob(pl.Job):
         g.free(enc, tmp, blur)
         return out
 
-    def body(self, s: float, p: BodyParams | None = None) -> Tex:
+    def gym(self, s: float, p: GymParams | None = None) -> Tex:
         """The whole filter at slider value s (0 to 100) on linear light, RGBA16F; the caller frees it."""
-        p = p or BodyParams()
+        p = p or GymParams()
         g = self.gpu
         t = s / 100.0
         cur = self.lin
@@ -122,6 +124,7 @@ class BodyJob(pl.Job):
 
         if 1 in p.stages and t > 0:
             cur = keep(self.denoise_luma(p.denoise * t))
+        base = cur
         if (2 in p.stages or 3 in p.stages) and t > 0:
             a, k = scaled_tables(p, t)
             if 2 not in p.stages:
@@ -138,7 +141,8 @@ class BodyJob(pl.Job):
             cur = keep(self.sharpen(cur, p.sharpen_amount * t, sigma, p.sharpen_threshold, p.sharpen_limit))
         out = self._target()
         full = (self.width, self.height)
-        g.draw("filter:body_finish.frag", out, {"u_src": cur},
+        g.draw("filter:gym_finish.frag", out, {"u_src": cur, "u_base": base},
+               u_skinKeep=p.skin_keep, u_flushKeep=p.flush_keep,
                u_skinHue=p.skin_hue, u_skinDark=p.skin_dark * t * (5 in p.stages),
                u_skinChroma=1.0 + (p.skin_chroma - 1.0) * t * (5 in p.stages),
                u_chroma=1.0 + (p.chroma - 1.0) * t * (5 in p.stages),
@@ -149,11 +153,11 @@ class BodyJob(pl.Job):
         g.free(*owned)
         return out
 
-    def render_body(self, s: float, p: BodyParams | None = None) -> Rendered:
+    def render_gym(self, s: float, p: GymParams | None = None) -> Rendered:
         g = self.gpu
         g.finish()
         start = time.perf_counter()
-        lin = self.body(s, p)
+        lin = self.gym(s, p)
         out = g.texture(self.width, self.height, "rgba8")
         g.draw("app:output.frag", out, {"u_src": lin}, u_transfer=0, u_luma=LUMA, u_origin=(0, 0), u_ditherAmount=0.0)
         g.finish()

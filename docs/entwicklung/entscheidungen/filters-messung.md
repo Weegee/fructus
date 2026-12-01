@@ -54,23 +54,73 @@ Error in dE_ok x 100 over the whole cube:
 ## Timing
 
 `python3 bench/filter_ab.py time`: 12 MP (4000 x 3000), median of nine runs, look pass plus output pass,
-without the linearize pass that every render shares.
+without the linearize pass that every render shares. The first run of 2026-12-01 gave 2.2 to 2.6 ms per look
+while the machine was busy with other work; the rerun on the idle machine gave the values below.
 
 | Pass | GPU ms |
 | --- | --- |
-| each of the 13 looks | 2.2 to 2.6 |
-| body filter, all stages | 30.6 |
-| of which denoise (wavelet, 5 levels) | 25.2 |
-| local tone: guide and apply | 4.1 |
-| sharpening (4 passes) | 6.3 |
-| skin, toning, vignette and output pass | 2.1 |
+| each of the 13 looks | 1.0 to 1.3 |
+| Gym, all stages | 30.5 |
+| of which denoise (wavelet, 5 levels) | 26.0 |
+| local tone: guide and apply | 2.8 |
+| sharpening (4 passes) | 3.5 |
+| skin, toning, vignette and output pass | 1.0 |
 
 The stage rows are single-stage runs and do not add up to the total. The sharpening and the local tone use the
 candidate shaders of M3 unchanged (`bench/kandidaten/`).
 
+## Gym: how it was checked and tuned
+
+Photos: `gym-1` to `gym-8` (public: bodybuilders, a stage show, an outdoor workout, a dim noisy gym, a face
+close-up; light to dark skin) and an own photo of the user. Each at Gym 25, 50, 75, 100 next to the original, and
+at 200 % crops of skin, a skin edge and the background (`filter_ab.py sheet`). Measures per photo at 1600 px
+(scratch script, not in the repository), all against the unfiltered photo:
+
+- skin = Oklab hue within 20 degrees of 52, chroma 0.03 to 0.18, lightness 0.25 to 0.92 of the input; hue shift,
+  chroma ratio and lightness change are means over these pixels;
+- skin texture = mean local standard deviation of luma (7 x 7) on skin, output over input;
+- noise gain = standard deviation of luma minus its blur (sigma 1.5) in flat areas (gradient and local deviation
+  low), output over input;
+- halo = mean and 99th percentile of the luma overshoot beyond the local range (7 x 7) of the same picture without
+  stages 3 and 4, on edges with a gradient above 12 codes (shadow deepening is a monotone change, not a halo);
+- crush = share of pixels below code 8 in the output minus in the input.
+
+Stage by stage at Gym 100, first version, mean over the 9 photos (the stage alone):
+
+| Stage | Skin hue | Skin chroma | Skin texture | Noise gain | Note |
+| --- | --- | --- | --- | --- | --- |
+| 1 denoise 1.4 | 0.0 | 1.00 | 0.68 | 0.36 | the cause of waxy skin and soft beards |
+| 2 shadows | 0.0 | 0.90 | 1.03 | 0.99 | takes 10 % of the chroma, L -0.039 |
+| 3 local contrast | 0.0 | 1.00 | 1.06 | 1.08 | |
+| 4 sharpening | 0.0 | 1.00 | 1.07 | 1.07 | |
+| 5 skin | -0.05 | 1.06 | 0.95 | 1.06 | |
+| 6 toning | -0.21 | 0.97 | 0.99 | 1.00 | hue shift on skin |
+| 7 vignette | 0.0 | 1.00 | 1.00 | 0.99 | |
+
+Findings on the sheets of the first version: Gym 100 made skin and hair smooth and soft (denoise), dark brown
+skin went cold and nearly black in the shadows (the skin rule started at L 0.25, the cool tint hit dark skin),
+skin lost chroma, fine beard hair lost crispness. No halos at body edges were visible, noise did not rise.
+
+Changes and why:
+
+| Change | Why |
+| --- | --- |
+| denoise threshold 1.4 to 0.5 | skin texture 0.74 to 0.86, noise gain stays 0.74 at Gym 100 |
+| shadow offsets about halved, black end 1 code | crush at Gym 100 1.8 to 1.0 points, no cold black skin, less chroma loss |
+| local contrast gains 0.20 to 0.17 | 99th percentile halo 1.8 to 1.5 codes with the other changes |
+| sharpening limit 12 to 8 codes | tighter halo limit |
+| skin chroma gain 1.05 to 1.15 | skin chroma ratio 0.92 to 1.06 (the shadow stage took 10 %) |
+| skin window starts at L 0.10 (was 0.25) | dark skin keeps its hue and is not tinted cold |
+| split tint about two thirds | smaller hue shift on skin, -0.78 to -0.10 degrees |
+| new: 30 % of the detail of local contrast and sharpening taken back on skin, 40 % more on strongly coloured skin and in very bright areas | faces and flushed skin stay natural without a mask; one extra texture read in the last pass, no cost visible in the timing |
+
 ## Sheets and photos
 
-`python3 bench/filter_ab.py sheet`: per photo one sheet with the original, the 13 looks at strength 100 and
-the body filter at 50 and 100; for portraits and gym photos also a 1:1 crop of the body filter at 25, 50 and
-100. Eleven public photos (CC0, public domain, CC BY, CC BY-SA) in `~/Bilder/fructus-filter/bilder/` with
-`LICENCES.md`; sheets in `~/Bilder/fructus-filter/blaetter/`. None of it is in the repository.
+`python3 bench/filter_ab.py sheet`: per photo `looks-NAME.jpg` with the original, the 13 looks at strength 100 and
+Gym at 50 and 100; for the photos named `gym-` and `portrait-` also `gym-NAME.jpg` (original and Gym 25, 50,
+75, 100, whole picture) and `gym-NAME-detail.jpg` (three crops at 200 %: original, Gym 50, Gym 100). The crops
+are named in `crops.json` in the photo folder (`{"name": [["Gesicht", 0.4, 0.2], ...]}`, fractions of width and
+height) or picked by the skin colour. Sixteen public photos (CC0, public domain, CC BY, CC BY-SA) are in
+`~/Bilder/fructus-filter/bilder/` with `LICENCES.md`, the sheets in `~/Bilder/fructus-filter/blaetter/`; the
+sheets of an own photo of the user are written to a separate folder and are not shared. None of it is in the
+repository.

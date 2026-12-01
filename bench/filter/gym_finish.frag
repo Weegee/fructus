@@ -1,16 +1,21 @@
 #version 300 es
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Body filter, last pass: skin protection, split toning and a light vignette on linear light.
+// Gym filter, last pass: skin protection, split toning and a light vignette on linear light.
 //   skin weight w: 1 on the skin hue line (Oklab hue u_skinHue +- 12 degrees), falling to 0 at +-28 degrees,
 //     and only for moderate chroma and lightness, so sky, plants and clothes are left alone;
 //   skin: the hue of the input stays (the tint and the chroma gain do not rotate it), lightness drops by
 //     u_skinDark (a tan is darker and richer, not oranger), chroma grows by u_skinChroma only;
 //   everything else: chroma grows by u_chroma;
+//   detail on skin: the luma of the local contrast and the sharpening is taken back by u_skinKeep on skin and by
+//     u_flushKeep more on strongly coloured skin and in very bright areas (u_base is the picture before both);
 //   split toning: offsets of Oklab (a, b), cool in the shadows, warm in the highlights, weights as in look.frag.
 // All amounts arrive already scaled by the slider (0 means no change).
 precision highp float;
 precision highp int;
-uniform highp sampler2D u_src; // linear light
+uniform highp sampler2D u_src; // linear light, after local contrast and sharpening
+uniform highp sampler2D u_base; // linear light, before them (after the denoise)
+uniform float u_skinKeep;      // share of the detail taken back on skin, 0 to 1
+uniform float u_flushKeep;     // further share on strongly coloured skin and very bright areas
 uniform float u_skinHue;       // degrees, Oklab hue of the skin line
 uniform float u_skinDark;      // lightness factor 1 - u_skinDark on skin
 uniform float u_skinChroma;    // chroma gain on skin
@@ -54,9 +59,13 @@ void main() {
     float hue = degrees(atan(lab.z, lab.y));
     float away = abs(mod(hue - u_skinHue + 180.0, 360.0) - 180.0);
     float w = (1.0 - smoothstep(12.0, 28.0, away))
-            * smoothstep(0.02, 0.05, chroma) * (1.0 - smoothstep(0.14, 0.20, chroma))
-            * smoothstep(0.25, 0.40, lab.x) * (1.0 - smoothstep(0.90, 0.97, lab.x));
-    float l = lab.x * (1.0 - u_skinDark * w);
+            * smoothstep(0.015, 0.04, chroma) * (1.0 - smoothstep(0.14, 0.20, chroma))
+            * smoothstep(0.10, 0.22, lab.x) * (1.0 - smoothstep(0.90, 0.97, lab.x));
+    float flush = w * smoothstep(0.09, 0.14, chroma);
+    float bright = smoothstep(0.82, 0.95, lab.x);
+    float keep = clamp(u_skinKeep * w + u_flushKeep * max(flush, bright), 0.0, 1.0);
+    float baseL = toOklab(texelFetch(u_base, p, 0).rgb).x;
+    float l = mix(lab.x, baseL, keep) * (1.0 - u_skinDark * w);
     vec2 ab = lab.yz * mix(u_chroma, u_skinChroma, w);
     ab += (1.0 - l) * (1.0 - l) * u_shadowTint + l * l * u_highlightTint;
     // On skin the hue of the input stays: keep the chroma of the toned colour, turn it back to the input hue.
