@@ -24,9 +24,22 @@ def renderer() -> fr.Renderer:
 
 
 class ChainTest(unittest.TestCase):
-    def test_passes_are_steps_1_4_8_12_15_in_order(self):
+    def test_passes_are_steps_1_4_8_12_13_14_15_in_order(self):
         chain = json.loads((fr.SHADER_DIR / "chain.json").read_text(encoding="utf-8"))
-        self.assertEqual([p["step"] for p in chain["passes"]], [1, 4, 8, 12, 15])
+        steps = [p["step"] for p in chain["passes"]]
+        self.assertEqual(steps, sorted(steps))
+        self.assertEqual(sorted(set(steps)), [1, 4, 8, 12, 13, 14, 15])
+        self.assertEqual([p["name"] for p in chain["passes"] if p["step"] == 13],
+                         ["sharpen_encode", "sharpen_blur_x", "sharpen_blur_y", "sharpen"])
+
+    def test_the_spatial_passes_run_only_for_their_stage(self):
+        chain = json.loads((fr.SHADER_DIR / "chain.json").read_text(encoding="utf-8"))
+        stages = {p["name"]: p.get("when") for p in chain["passes"]}
+        for name in ("sharpen_encode", "sharpen_blur_x", "sharpen_blur_y", "sharpen"):
+            self.assertEqual(stages[name], "sharpness")
+        self.assertEqual(stages["vignette"], "vignette")
+        for name in ("linearize", "exposure", "tone", "geometry", "output"):
+            self.assertIsNone(stages[name])
 
 
 class ReferenceTest(unittest.TestCase):
@@ -247,13 +260,125 @@ class StraightenTest(unittest.TestCase):
 class TileTest(unittest.TestCase):
     def test_tiled_export_equals_single_pass(self):
         source = referenz.test_images()["gradient"]
-        for case in referenz.load_cases()["cases"]:
+        cases = referenz.load_cases()
+        for case in cases["cases"]:
+            if "gradient" not in referenz.case_images(cases, case):
+                continue
             params = fr.Params.from_json(case)
             linear, out = renderer().render(source, params)
             tiled_linear, tiled_out = renderer().render(source, params, tile=16)
             with self.subTest(case=case["name"]):
                 np.testing.assert_array_equal(tiled_out, out)
                 np.testing.assert_array_equal(tiled_linear, linear)
+
+    def test_tiled_export_equals_single_pass_for_the_spatial_sliders(self):
+        """The sharpness passes read a margin around each tile, so tiles give the bytes of one pass."""
+        source = referenz.test_images()["detail"]
+        cases = referenz.load_cases()
+        for case in cases["cases"]:
+            if "detail" not in referenz.case_images(cases, case):
+                continue
+            params = fr.Params.from_json(case)
+            linear, out = renderer().render(source, params)
+            for tile in (37, 100, 333):
+                tiled_linear, tiled_out = renderer().render(source, params, tile=tile)
+                with self.subTest(case=case["name"], tile=tile):
+                    np.testing.assert_array_equal(tiled_out, out)
+                    np.testing.assert_array_equal(tiled_linear, linear)
+
+
+class SpatialTest(unittest.TestCase):
+    """Steps 13 and 14: Sharpness and Vignette."""
+
+    def test_sliders_at_zero_leave_the_image_exact(self):
+        for name, source in referenz.test_images().items():
+            plain_linear, plain = renderer().render(source, fr.Params())
+            for sliders in ({"sharpness": 0}, {"vignette": 0}, {"sharpness": 0, "vignette": 0}):
+                linear, out = renderer().render(source, fr.Params(sliders=sliders))
+                with self.subTest(image=name, sliders=sliders):
+                    np.testing.assert_array_equal(linear, plain_linear)
+                    np.testing.assert_array_equal(out, plain)
+
+    def test_a_flat_image_stays_flat_under_sharpness(self):
+        flat = np.full((48, 2048, 4), (200, 120, 40, 255), np.uint8)
+        _, out = renderer().render(flat, fr.Params(sliders={"sharpness": 100}, dither=0.0))
+        self.assertLessEqual(int(np.abs(out.astype(int) - np.array((200, 120, 40, 255))).max()), 1)
+
+    def test_the_halo_at_a_large_edge_is_cut(self):
+        """Candidate d: the detail is cut to 21 codes, so an edge overshoots by at most amount * 21 codes."""
+        edge = np.full((48, 2048, 4), 255, np.uint8)
+        edge[..., :3] = 60
+        edge[:, 1024:, :3] = 190
+        _, out = renderer().render(edge, fr.Params(sliders={"sharpness": 100}, dither=0.0))
+        row = out[24, :, 1].astype(int)
+        over, under = int(row.max()) - 190, 60 - int(row.min())
+        self.assertGreater(over, 10)  # there is a halo
+        self.assertLessEqual(over, 2.21 * 21 + 1)
+        self.assertLessEqual(under, 2.21 * 21 + 1)
+
+    def test_sharpness_keeps_alpha_and_a_grey_image_grey(self):
+        source = referenz.test_images()["detail"]
+        _, out = renderer().render(source, fr.Params(sliders={"sharpness": 75}, dither=0.0))
+        np.testing.assert_array_equal(out[..., 3], renderer().render(source, fr.Params(dither=0.0))[1][..., 3])
+        grey = renderer().render(source[:, 768:1024].copy(), fr.Params(sliders={"sharpness": 75}, dither=0.0))[1]
+        self.assertLessEqual(int(np.abs(grey[..., 0].astype(int) - grey[..., 1]).max()), 1)
+
+    def test_sharpness_follows_a_numpy_model_of_the_unsharp_mask(self):
+        """Y' + amount * clamp(Y' - blur, +-limit) on a luma step, with the kernel of the shader."""
+        width = 2048
+        sigma = 1.72 * width / 4032
+        radius = int(np.ceil(3 * sigma))
+        kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
+        kernel /= kernel.sum()
+        row = np.where(np.arange(width) < 1000, 70.0, 150.0)
+        source = np.full((48, width, 4), 255, np.uint8)
+        source[..., :3] = row[None, :, None].astype(np.uint8)
+        _, out = renderer().render(source, fr.Params(sliders={"sharpness": 50}, dither=0.0))
+        y = row / 255
+        blur = np.convolve(np.pad(y, radius, mode="edge"), kernel, mode="valid")
+        expected = np.clip(y + 1.79 * np.clip(y - blur, -21 / 255, 21 / 255), 0, 1) * 255
+        self.assertLess(float(np.abs(out[24, :, 1] - expected).max()), 1.5)
+
+    def test_sharpness_radius_follows_the_output_size(self):
+        """A crop is sharpened like an image of its own size: the radius comes from the output, not the source."""
+        source = referenz.test_images()["detail"]
+        by_crop = renderer().render(source, fr.Params(sliders={"sharpness": 100}, geometry=fr.Geometry(crop=(256, 0, 1024, 48))))[0]
+        alone = renderer().render(source[:, 256:1280].copy(), fr.Params(sliders={"sharpness": 100}))[0]
+        np.testing.assert_array_equal(by_crop, alone)
+
+    def test_vignette_matches_the_circle_with_the_cosine_ramp(self):
+        import slidermap
+        for value in (-100, -40, 30, 100):
+            for width, height in ((200, 120), (97, 131)):
+                grey = np.full((height, width, 4), 255, np.uint8)
+                grey[..., :3] = 128
+                linear, _ = renderer().render(grey, fr.Params(sliders={"vignette": value}))
+                u = slidermap.spatial({"vignette": value}, (width, height))
+                y, x = np.mgrid[0:height, 0:width]
+                r = np.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) / (0.5 * np.hypot(width, height))
+                t = np.clip((r - u["u_r0"]) / (u["u_r1"] - u["u_r0"]), 0, 1)
+                w = (1 - np.cos(np.pi * t)) / 2
+                gain = 1 - u["u_strength"] * w if u["u_mode"] == 0 else 2.0 ** (u["u_strength"] * w)
+                base = renderer().render(grey, fr.Params())[0][..., 0]
+                with self.subTest(value=value, size=(width, height)):
+                    np.testing.assert_allclose(linear[..., 0], base * gain, rtol=2e-3, atol=2e-4)
+
+    def test_vignette_darkens_the_corners_and_brightens_for_minus(self):
+        grey = np.full((120, 200, 4), 255, np.uint8)
+        grey[..., :3] = 100
+        base = renderer().render(grey, fr.Params())[0]
+        dark = renderer().render(grey, fr.Params(sliders={"vignette": 80}))[0]
+        bright = renderer().render(grey, fr.Params(sliders={"vignette": -80}))[0]
+        self.assertEqual(float(dark[60, 100, 0]), float(base[60, 100, 0]))  # the centre does not change
+        self.assertLess(float(dark[0, 0, 0]), 0.5 * float(base[0, 0, 0]))
+        self.assertGreater(float(bright[0, 0, 0]), 2 * float(base[0, 0, 0]))
+
+    def test_vignette_centres_on_the_output_after_the_crop(self):
+        grey = np.full((120, 200, 4), 255, np.uint8)
+        grey[..., :3] = 100
+        cropped = renderer().render(grey, fr.Params(sliders={"vignette": 100}, geometry=fr.Geometry(crop=(20, 10, 60, 40))))[0]
+        direct = renderer().render(grey[10:50, 20:80].copy(), fr.Params(sliders={"vignette": 100}))[0]
+        np.testing.assert_array_equal(cropped, direct)
 
 
 if __name__ == "__main__":

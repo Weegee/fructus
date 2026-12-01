@@ -8,14 +8,17 @@ import de.wg.fructus.core.render.Geometry
 import de.wg.fructus.core.render.PixelRect
 import de.wg.fructus.core.render.PointSliders
 import de.wg.fructus.core.render.RenderParams
+import de.wg.fructus.core.render.SpatialSliders
 
 /**
  * Slider values to render parameters. The point sliders (Black Point, Exposure, Brightness,
  * Contrast, Highlights, Shadows -, Saturation, Vibrance, Warmth, Tint) pass their values on; the
  * renderer turns them into shader numbers with the scales measured on the reference phone
  * (`core/render/.../shader/sliders.json`, `SliderMapping.kt`). Saturation +, Warmth and Tint are
- * provisional until M3b. The local sliders (Shadows +, Brilliance, Clarity, Sharpness, Noise,
- * Vignette) have no shader yet and change nothing in the image.
+ * provisional until M3b. The spatial sliders Sharpness (0 to 100) and Vignette (-100 to 100) pass
+ * their values on too; their passes read the size of the output, so the preview at 2048 px and the
+ * export look alike and the vignette follows the crop. The local sliders (Shadows +, Brilliance,
+ * Clarity, Noise) have no shader yet and change nothing in the image.
  *
  * [source] is the decoded source before the turns. The geometry is the edit's turns, mirror,
  * angle and crop in whole pixels of that source ([de.wg.fructus.core.edit.Crop.pixels], T-RES-1).
@@ -34,6 +37,10 @@ fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): R
         vibrance = this[Adjustment.VIBRANCE],
         warmth = this[Adjustment.WARMTH],
         tint = this[Adjustment.TINT],
+    ),
+    spatial = SpatialSliders(
+        sharpness = this[Adjustment.SHARPNESS],
+        vignette = this[Adjustment.VIGNETTE],
     ),
     geometry = if (!angleAndCrop) Geometry(crop.quarterTurns, crop.mirror) else {
         val upright = crop.upright(source)

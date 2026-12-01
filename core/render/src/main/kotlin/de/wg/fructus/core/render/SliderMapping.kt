@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.core.render
 
+import kotlin.math.abs
+import kotlin.math.ceil
+
 /** Values of the point sliders, whole numbers from -100 to 100; 0 changes nothing. */
 data class PointSliders(
     val exposure: Int = 0,
@@ -13,6 +16,33 @@ data class PointSliders(
     val vibrance: Int = 0,
     val warmth: Int = 0,
     val tint: Int = 0,
+)
+
+/** Values of the spatial sliders: Sharpness 0 to 100 (step 13), Vignette -100 to 100 (step 14); 0 changes nothing. */
+data class SpatialSliders(
+    val sharpness: Int = 0,
+    val vignette: Int = 0,
+)
+
+/**
+ * The numbers of the sharpness passes (`sharpen_*.frag`) and the vignette pass (`vignette.frag`) for an
+ * output of one size. A stage that is [sharpness] or [vignette] false is not run at all. [margin] is the
+ * number of texels the sharpness passes read around a tile.
+ */
+class SpatialUniforms(
+    val sharpness: Boolean,
+    val vignette: Boolean,
+    val margin: Int,
+    val amount: Float,
+    /** The cut of the detail, in encoded units (codes / 255). */
+    val limit: Float,
+    /** Radius of the blur in texels. */
+    val sigma: Float,
+    /** 0 darkens, 1 brightens. */
+    val vignetteMode: Int,
+    val strength: Float,
+    val r0: Float,
+    val r1: Float,
 )
 
 /**
@@ -40,7 +70,7 @@ class ToneUniforms(
  * Slider values to shader numbers, from the scales measured on the reference phone. The scales
  * and curve tables are in `shader/sliders.json`; `bench/slidermap.py` is the Python twin and
  * both are checked against `bench/referenz/mapping-check.json`. Shadows above 0 is a local
- * slider and sets nothing here.
+ * slider and sets nothing here; the spatial sliders go through [spatial].
  */
 class SliderTables(json: String) {
     private val root = MiniJson.parse(json) as Map<*, *>
@@ -151,6 +181,38 @@ class SliderTables(json: String) {
             vibrance = vibrance.map { it.toFloat() }.toFloatArray(),
             clipTo = if (primaries == Primaries.SRGB) matrix("srgbToP3") else IDENTITY,
             clipFrom = if (primaries == Primaries.SRGB) matrix("p3ToSrgb") else IDENTITY,
+        )
+    }
+
+    /**
+     * Steps 13 and 14 for an output of [output] pixels. Sharpness: amount linear between the measured points
+     * and down to 0; the radius scales with the long edge of the output, so the preview at 2048 px and the
+     * export look alike. Vignette: strength, r0 and r1 linear between the measured points; below the first
+     * the strength falls linearly to 0 and r0 and r1 stay.
+     */
+    fun spatial(s: SpatialSliders, output: PixelSize): SpatialUniforms {
+        val sh = map("sharpness")
+        val vg = map("vignette")
+        val amount = interp(s.sharpness.toDouble(), list(sh, "values"), list(sh, "amount"))
+        val sigma = num(sh, "sigma") * maxOf(output.width, output.height) / num(sh, "refEdge")
+        val v = s.vignette.toDouble()
+        val side = map("vignette", if (v > 0) "dark" else "bright")
+        val a = abs(v)
+        val xs = list(side, "values")
+        val r0 = list(side, "r0")
+        val r1 = list(side, "r1")
+        val strength = interp(a, xs, list(side, "strength"))
+        return SpatialUniforms(
+            sharpness = amount > 0.0,
+            vignette = strength != 0.0,
+            margin = if (amount > 0.0) ceil(3.0 * sigma).toInt() + 1 else 0,
+            amount = amount.toFloat(),
+            limit = (num(sh, "limit") / 255.0).toFloat(),
+            sigma = sigma.toFloat(),
+            vignetteMode = if (v >= 0) 0 else 1,
+            strength = strength.toFloat(),
+            r0 = interp(a, xs, r0, r0[0]).toFloat(),
+            r1 = interp(a, xs, r1, r1[0]).toFloat(),
         )
     }
 

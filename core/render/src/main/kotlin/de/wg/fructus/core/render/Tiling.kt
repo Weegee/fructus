@@ -22,6 +22,17 @@ fun tiles(size: PixelSize, tile: Int = EXPORT_TILE): List<PixelRect> {
     return result
 }
 
+/**
+ * The area a tile is drawn on when the sharpness passes need [margin] texels around it: the tile grown by
+ * the margin on every side and cut at the edge of the image of [full] size. Where it is cut, the blur
+ * repeats the edge texel, which is what it does at the edge of the whole image.
+ */
+fun withMargin(tile: PixelRect, full: PixelSize, margin: Int): PixelRect {
+    val left = max(0, tile.left - margin)
+    val top = max(0, tile.top - margin)
+    return PixelRect(left, top, minOf(full.width, tile.right + margin) - left, minOf(full.height, tile.bottom + margin) - top)
+}
+
 /** Size of the preview: the source scaled down to [longEdge] on its long side, never up. */
 fun previewSize(source: PixelSize, longEdge: Int = PREVIEW_LONG_EDGE): PixelSize {
     val long = max(source.width, source.height)

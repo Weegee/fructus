@@ -1,10 +1,16 @@
 {
-  "comment": "Test cases for the render pipeline; bench/ on Linux and the device test in core/render read this file. A case may carry its own tolerance: with an angle every pixel is resampled, GPUs round sin and cos differently, and where alpha is small (gradient image, bottom rows) the division by alpha amplifies that. \"sliders\" holds slider values of the app (bench/slidermap.py); \"primaries\" is srgb unless a case says p3. The curve tables and pow in the tone pass are rounded differently by GPU drivers; where alpha is small (gradient image) the division by alpha shows it, so two cases carry a wider linear tolerance.",
+  "comment": "Test cases for the render pipeline; bench/ on Linux and the device test in core/render read this file. A case may carry its own tolerance: with an angle every pixel is resampled, GPUs round sin and cos differently, and where alpha is small (gradient image, bottom rows) the division by alpha amplifies that. \"sliders\" holds slider values of the app (bench/slidermap.py); \"primaries\" is srgb unless a case says p3. The curve tables and pow in the tone pass are rounded differently by GPU drivers; where alpha is small (gradient image) the division by alpha shows it, so two cases carry a wider linear tolerance. A case may name its own images (default: defaultImages) and a tile size: it is then drawn in tiles of that edge and must give the same result as one pass. Sharpness reads its radius from the long edge of the output, so its cases run on the long image detail. \"linearAbs\" in a tolerance lets a linear value pass when it is that close in absolute terms: half-float steps overstate the difference of dark values, and the sharpness passes add up many taps; the 8-bit output stays within its own tolerance.",
   "tolerance": {
     "output8": 1,
     "linearF16Ulp": 2
   },
   "images": [
+    "levels",
+    "gradient",
+    "patches",
+    "detail"
+  ],
+  "defaultImages": [
     "levels",
     "gradient",
     "patches"
@@ -192,6 +198,140 @@
       "tolerance": {
         "output8": 1,
         "linearF16Ulp": 8
+      }
+    },
+    {
+      "name": "sharpness-plus-25",
+      "images": [
+        "detail"
+      ],
+      "sliders": {
+        "sharpness": 25
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 2
+      }
+    },
+    {
+      "name": "sharpness-plus-100",
+      "images": [
+        "detail"
+      ],
+      "sliders": {
+        "sharpness": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 2
+      }
+    },
+    {
+      "name": "sharpness-plus-75-tiled",
+      "images": [
+        "detail"
+      ],
+      "sliders": {
+        "sharpness": 75,
+        "exposure": 10
+      },
+      "tile": 40,
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 2
+      }
+    },
+    {
+      "name": "sharpness-turn-mirror-crop",
+      "images": [
+        "detail"
+      ],
+      "sliders": {
+        "sharpness": 50
+      },
+      "geometry": {
+        "quarterTurns": 1,
+        "mirror": true,
+        "crop": [
+          2,
+          100,
+          40,
+          1800
+        ]
+      },
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 2
+      }
+    },
+    {
+      "name": "sharpness-straighten-crop",
+      "images": [
+        "detail"
+      ],
+      "sliders": {
+        "sharpness": 100
+      },
+      "geometry": {
+        "angle": 4.0,
+        "crop": [
+          6,
+          3,
+          1900,
+          40
+        ]
+      },
+      "tolerance": {
+        "output8": 2,
+        "linearF16Ulp": 16,
+        "linearAbs": 0.005
+      }
+    },
+    {
+      "name": "vignette-plus-100",
+      "sliders": {
+        "vignette": 100
+      }
+    },
+    {
+      "name": "vignette-minus-50",
+      "sliders": {
+        "vignette": -50
+      }
+    },
+    {
+      "name": "vignette-minus-100-crop-tiled",
+      "sliders": {
+        "vignette": -100
+      },
+      "geometry": {
+        "crop": [
+          5,
+          4,
+          50,
+          40
+        ]
+      },
+      "tile": 16
+    },
+    {
+      "name": "sharpness-vignette-tiled",
+      "images": [
+        "detail"
+      ],
+      "sliders": {
+        "sharpness": 50,
+        "vignette": 50
+      },
+      "tile": 300,
+      "tolerance": {
+        "linearAbs": 0.005,
+        "output8": 1,
+        "linearF16Ulp": 2
       }
     }
   ]

@@ -21,9 +21,11 @@ class SliderMappingTest {
             v("saturation"), v("vibrance"), v("warmth"), v("tint"))
     }
 
+    private fun spatialSliders(m: Map<*, *>) = SpatialSliders((m["sharpness"] as Number?)?.toInt() ?: 0, (m["vignette"] as Number?)?.toInt() ?: 0)
+
     private fun floats(value: Any?): List<Double> = (value as? List<*>)?.flatMap { floats(it) } ?: listOf((value as Number).toDouble())
 
-    private fun summary(u: ToneUniforms): Map<String, List<Double>> {
+    private fun summary(u: ToneUniforms, sp: SpatialUniforms): Map<String, List<Double>> {
         fun column(table: FloatArray, slot: Int) = table.indices.filter { it % 4 == slot }.sumOf { table[it].toDouble() }
         fun rowsAt(table: FloatArray, rows: List<Int>, slots: Int) = rows.flatMap { r -> (0 until slots).map { table[r * 4 + it].toDouble() } }
         return mapOf(
@@ -35,6 +37,8 @@ class SliderMappingTest {
             "curveAt" to rowsAt(u.curve, listOf(3, 40, 64, 100, 126), 3),
             "chromaAt" to rowsAt(u.chroma, listOf(2, 10, 16, 24, 30), 2),
             "clipTo" to u.clipTo.map { it.toDouble() },
+            "sharpness" to listOf(sp.amount.toDouble(), sp.limit.toDouble(), sp.sigma.toDouble()),
+            "vignette" to listOf(sp.vignetteMode.toDouble(), sp.strength.toDouble(), sp.r0.toDouble(), sp.r1.toDouble()),
         )
     }
 
@@ -44,7 +48,8 @@ class SliderMappingTest {
         assertTrue(cases.size > 60)
         for (case in cases) {
             val primaries = if (case["primaries"] == "p3") Primaries.DISPLAY_P3 else Primaries.SRGB
-            val got = summary(tables.uniforms(sliders(case["sliders"] as Map<*, *>), primaries))
+            val set = case["sliders"] as Map<*, *>
+            val got = summary(tables.uniforms(sliders(set), primaries), tables.spatial(spatialSliders(set), PixelSize(4032, 3024)))
             val want = case["uniforms"] as Map<*, *>
             for ((key, values) in got) {
                 val expected = floats(want[key])
@@ -84,6 +89,51 @@ class SliderMappingTest {
     fun aDisplayP3SourceClipsInItsOwnPrimaries() {
         val identity = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         assertArrayEquals(identity, tables.uniforms(PointSliders(exposure = 100), Primaries.DISPLAY_P3).clipTo, 0f)
+    }
+
+    @Test
+    fun untouchedSpatialSlidersRunNoPass() {
+        val u = tables.spatial(SpatialSliders(), PixelSize(4032, 3024))
+        assertEquals(false, u.sharpness)
+        assertEquals(false, u.vignette)
+        assertEquals(0, u.margin)
+    }
+
+    @Test
+    fun sharpnessHitsTheMeasuredPointsAndScalesWithTheLongEdge() {
+        val size = PixelSize(4032, 3024)
+        for ((v, amount) in listOf(25 to 0.81f, 50 to 1.79f, 75 to 2.05f, 100 to 2.21f)) {
+            assertEquals(amount, tables.spatial(SpatialSliders(sharpness = v), size).amount, 1e-6f)
+        }
+        assertEquals(0.81f * 12 / 25, tables.spatial(SpatialSliders(sharpness = 12), size).amount, 1e-6f) // linear down to 0
+        assertEquals(1.72f, tables.spatial(SpatialSliders(sharpness = 50), size).sigma, 1e-5f)
+        assertEquals(1.72f, tables.spatial(SpatialSliders(sharpness = 50), PixelSize(3024, 4032)).sigma, 1e-5f)
+        val preview = tables.spatial(SpatialSliders(sharpness = 50), PixelSize(2048, 1536))
+        assertEquals(1.72f * 2048 / 4032, preview.sigma, 1e-5f)
+        assertEquals(21f / 255f, preview.limit, 1e-7f)
+    }
+
+    @Test
+    fun theSharpnessMarginHoldsTheTapsOfTheBlur() {
+        for (edge in listOf(512, 2048, 4032, 8160)) {
+            val u = tables.spatial(SpatialSliders(sharpness = 100), PixelSize(edge, edge * 3 / 4))
+            assertTrue(u.margin >= Math.ceil(3.0 * u.sigma).toInt())
+        }
+    }
+
+    @Test
+    fun vignetteHitsTheMeasuredPointsAndFallsToZero() {
+        val size = PixelSize(4000, 3000)
+        val dark = tables.spatial(SpatialSliders(vignette = 100), size)
+        assertEquals(0, dark.vignetteMode)
+        assertEquals(listOf(0.955f, 0.46f, 1.0f), listOf(dark.strength, dark.r0, dark.r1))
+        val bright = tables.spatial(SpatialSliders(vignette = -50), size)
+        assertEquals(1, bright.vignetteMode)
+        assertEquals(listOf(2.2f, 0.63f, 1.16f), listOf(bright.strength, bright.r0, bright.r1))
+        val weak = tables.spatial(SpatialSliders(vignette = 25), size)
+        assertEquals(0.83f / 2, weak.strength, 1e-6f)
+        assertEquals(0.47f, weak.r0, 1e-6f) // r0 and r1 stay below the first measured point
+        assertEquals(false, tables.spatial(SpatialSliders(vignette = 0), size).vignette)
     }
 
     @Test

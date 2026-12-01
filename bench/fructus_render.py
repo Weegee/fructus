@@ -165,8 +165,12 @@ class Renderer:
         self._init_egl()
         chain = json.loads((shader_dir / "chain.json").read_text(encoding="utf-8"))
         vertex = (shader_dir / chain["vertex"]).read_text(encoding="utf-8")
-        self.passes = [(p["name"], self._program(vertex, (shader_dir / p["fragment"]).read_text(encoding="utf-8"), p["fragment"]))
-                       for p in chain["passes"]]
+        self.defs = chain["passes"]
+        compiled: dict[str, int] = {}
+        for p in self.defs:  # the two blur passes share one program
+            if p["fragment"] not in compiled:
+                compiled[p["fragment"]] = self._program(vertex, (shader_dir / p["fragment"]).read_text(encoding="utf-8"), p["fragment"])
+        self.passes = [(p["name"], compiled[p["fragment"]]) for p in self.defs]
         self.vao = gl.glGenVertexArrays(1)
         self.fbo = gl.glGenFramebuffers(1)
 
@@ -216,16 +220,17 @@ class Renderer:
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, internal, width, height, 0, fmt, kind, data)
         return tex
 
-    def _draw(self, program: int, src: int, width: int, height: int, target: int, uniforms: dict) -> None:
+    def _draw(self, program: int, inputs: list[tuple[str, int]], width: int, height: int, target: int, uniforms: dict) -> None:
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo)
         gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, target, 0)
         if gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER) != gl.GL_FRAMEBUFFER_COMPLETE:
             raise RenderError("the render target is incomplete; RGBA16F targets need EXT_color_buffer_half_float")
         gl.glViewport(0, 0, width, height)
         gl.glUseProgram(program)
-        gl.glActiveTexture(gl.GL_TEXTURE0)
-        gl.glBindTexture(gl.GL_TEXTURE_2D, src)
-        gl.glUniform1i(gl.glGetUniformLocation(program, "u_src"), 0)
+        for unit, (name, tex) in enumerate(inputs):
+            gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
+            gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
         for key, value in uniforms.items():
             loc = gl.glGetUniformLocation(program, key)
             if loc < 0:
@@ -253,18 +258,26 @@ class Renderer:
         """Returns the linear result before step 15 (float32) and the 8-bit output (uint8)."""
         height, width = source.shape[:2]
         ow, oh = params.geometry.output_size(width, height)
+        spatial = slidermap.spatial(params.sliders, (ow, oh))
         linear = np.zeros((oh, ow, 4), np.float32)
         out = np.zeros((oh, ow, 4), np.uint8)
         for tx, ty, tw, th in tiles(ow, oh, tile or max(ow, oh)):
-            lin_tile, out_tile = self._render_tile(source, params, tx, ty, tw, th)
+            lin_tile, out_tile = self._render_tile(source, params, spatial, tx, ty, tw, th)
             linear[ty:ty + th, tx:tx + tw] = lin_tile
             out[ty:ty + th, tx:tx + tw] = out_tile
         return linear, out
 
-    def _render_tile(self, source: np.ndarray, params: Params, tx: int, ty: int, tw: int, th: int):
+    def _render_tile(self, source: np.ndarray, params: Params, spatial: dict, tx: int, ty: int, tw: int, th: int):
+        """Renders the tile (tx, ty, tw, th) of the output; the sharpness passes see a margin around it."""
         height, width = source.shape[:2]
+        ow, oh = params.geometry.output_size(width, height)
+        m = spatial["margin"]
+        # The area drawn: the tile and its margin, cut at the image edge. Everything after the geometry
+        # pass works on this area, and the result is cut back to the tile.
+        ex, ey = max(0, tx - m), max(0, ty - m)
+        ew, eh = min(ow, tx + tw + m) - ex, min(oh, ty + th + m) - ey
         geo = params.geometry
-        sx0, sy0, sw, sh = geo.source_region(width, height, tx, ty, tw, th)
+        sx0, sy0, sw, sh = geo.source_region(width, height, ex, ey, ew, eh)
         region = np.ascontiguousarray(source[sy0:sy0 + sh, sx0:sx0 + sw])
         if region.dtype == np.uint8:
             src = self._texture(sw, sh, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, region)
@@ -272,7 +285,7 @@ class Renderer:
             src = self._texture(sw, sh, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT, region.astype(np.float32))
         # With an angle the offset and axes are those of the upright image (see geometry.frag).
         first, axis_x, axis_y = geo.upright_affine(width, height) if geo.is_straight else geo.affine(width, height)
-        mapped = first if geo.is_straight else geo.source_texel(width, height, tx, ty)
+        mapped = first if geo.is_straight else geo.source_texel(width, height, ex, ey)
         uw, uh = geo.upright_size(width, height)
         left, top = (geo.crop[0], geo.crop[1]) if geo.crop is not None else (0, 0)
         rel = (0, 0) if geo.is_straight else (sx0, sy0)
@@ -283,32 +296,51 @@ class Renderer:
             "u_region": (sx0, sy0) if geo.is_straight else (0, 0),  # see geometry.frag
             "u_transfer": params.transfer, **slidermap.uniforms(params.sliders, params.primaries),
             "u_luma": LUMA[params.primaries], "u_offset": (mapped[0] - rel[0], mapped[1] - rel[1]), "u_axisX": axis_x, "u_axisY": axis_y,
-            "u_origin": (tx, ty), "u_ditherAmount": float(params.dither),
+            "u_origin": (ex, ey), "u_ditherAmount": float(params.dither),
+            **{k: v for k, v in spatial.items() if k.startswith("u_")},
         }
-        made = [src]
-        current, cw, ch = src, sw, sh
+        active = {name for name in slidermap.SPATIAL_KEYS if spatial[name]}
+        run = [p for p in self.defs if p.get("when") is None or p["when"] in active]
+        reads = [{"u_src": None, **p.get("inputs", {})} for p in run]  # None: the pass before
+        wanted: dict[str, int] = {}  # texture name -> index of the last pass that reads it
+        previous = "source"
+        for i, (p, r) in enumerate(zip(run, reads)):
+            for name in {previous if v is None else v for v in r.values()}:
+                wanted[name] = i
+            previous = p["name"]
+        programs = dict(self.passes)
+        textures = {"source": src}
+        previous = "source"
+        cw, ch = sw, sh
         linear = None
-        for name, program in self.passes:
+        for i, (p, r) in enumerate(zip(run, reads)):
+            name = p["name"]
             if name == "geometry":
-                cw, ch = tw, th
+                cw, ch = ew, eh
             if name == "output":
-                gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo)
-                linear = _read(cw, ch, gl.GL_FLOAT, np.float32)
+                gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo)  # still holds the result before step 15
+                linear = _read(cw, ch, gl.GL_FLOAT, np.float32, (tx - ex, ty - ey, tw, th))
                 target = self._texture(cw, ch, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
             else:
                 target = self._texture(cw, ch, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_HALF_FLOAT, None)
-            made.append(target)
-            self._draw(program, current, cw, ch, target, uniforms)
-            current = target
-        out = _read(cw, ch, gl.GL_UNSIGNED_BYTE, np.uint8)
-        gl.glDeleteTextures(len(made), np.array(made, np.uint32))
+            inputs = [(sampler, textures[previous if v is None else v]) for sampler, v in r.items()]
+            extra = {"u_dir": tuple(p["dir"])} if "dir" in p else {}
+            self._draw(programs[name], inputs, cw, ch, target, {**uniforms, **extra})
+            textures[name] = target
+            previous = name
+            for done in [n for n, last in wanted.items() if last == i and n in textures]:
+                gl.glDeleteTextures(1, np.array([textures.pop(done)], np.uint32))
+        out = _read(cw, ch, gl.GL_UNSIGNED_BYTE, np.uint8, (tx - ex, ty - ey, tw, th))
+        gl.glDeleteTextures(len(textures), np.array(list(textures.values()), np.uint32))
         return linear, out
 
 
-def _read(width: int, height: int, kind: int, dtype) -> np.ndarray:
+def _read(width: int, height: int, kind: int, dtype, rect: tuple[int, int, int, int] | None = None) -> np.ndarray:
+    """Reads the attached target, or the part (x, y, w, h) of it; row 0 of the array is row 0 of the texture."""
+    x, y, w, h = rect or (0, 0, width, height)
     gl.glPixelStorei(gl.GL_PACK_ALIGNMENT, 1)
-    data = np.zeros((height, width, 4), dtype)
-    gl.glReadPixels(0, 0, width, height, gl.GL_RGBA, kind, data)
+    data = np.zeros((h, w, 4), dtype)
+    gl.glReadPixels(x, y, w, h, gl.GL_RGBA, kind, data)
     return data
 
 

@@ -61,11 +61,67 @@ def test_images() -> dict[str, np.ndarray]:
     for i, colour in enumerate(colours):
         row, col = divmod(i, 4)
         patches[row * 16:row * 16 + 16, col * 16:col * 16 + 16, :3] = colour
-    return {"levels": levels, "gradient": gradient, "patches": patches}
+    return {"levels": levels, "gradient": gradient, "patches": patches, "detail": detail_image()}
+
+
+def _noise(shape: tuple[int, ...], seed: int) -> np.ndarray:
+    """Integer hash noise in -1..1, the same on every machine and NumPy version (no random generator)."""
+    idx = np.indices(shape, dtype=np.uint64)
+    h = np.full(shape, seed, np.uint64)
+    for axis, mult in zip(idx, (0x9E3779B1, 0x85EBCA6B, 0xC2B2AE35, 0x27D4EB2F)):
+        h = (h ^ (axis * np.uint64(mult))) & np.uint64(0xFFFFFFFF)
+        h = ((h ^ (h >> np.uint64(15))) * np.uint64(0x2C1B3C6D)) & np.uint64(0xFFFFFFFF)
+    h ^= h >> np.uint64(12)
+    return (h & np.uint64(0xFFFF)).astype(np.float64) / 32767.5 - 1.0
+
+
+def detail_image() -> np.ndarray:
+    """2048 x 48 RGBA test image for the spatial sliders: sharpness reads its radius from the long edge, so
+    the image is long enough for a radius of a pixel or more. Eight sections of 256 px: slanted edges, thin
+    lines, coloured noise (sigma about 7 codes), grey noise (about 4), a smooth ramp, colour edges, a checker and a
+    disc with alpha."""
+    h, w = 48, 2048
+    y, x = np.mgrid[0:h, 0:w].astype(np.float64)
+    img = np.zeros((h, w, 4), np.float64)
+    img[..., 3] = 255
+    img[..., :3] = 128
+    sx, sy = x % 256, y
+    sec = (x // 256).astype(int)
+    # 0: a slanted edge of contrast 130 next to a vertical one of contrast 40
+    edge = np.where(sx < 100 + (sy - 24) / 3, 60.0, 190.0)
+    small = np.where(sx < 190, 100.0, 140.0)
+    img[..., :3] = np.where(sec[..., None] == 0, np.where(sx < 150, edge, small)[..., None], img[..., :3])
+    # 1: lines one pixel wide, dark on light and light on dark
+    lines = np.where(((sx.astype(int) % 24) == 5) | (sy.astype(int) % 16 == 3), 20.0, 215.0)
+    lines[:, 128:] = 255 - lines[:, 128:] * 0.9
+    img[..., :3] = np.where(sec[..., None] == 1, lines[..., None], img[..., :3])
+    # 2: colour noise on a mid colour, 3: grey noise
+    rgb = np.stack([_noise((h, w), 1 + c) + _noise((h, w), 11 + c) for c in range(3)], axis=-1) * 8.5
+    img[..., :3] = np.where(sec[..., None] == 2, np.array([150, 110, 90]) + rgb, img[..., :3])
+    grey = (_noise((h, w), 21) + _noise((h, w), 22)) * 5
+    img[..., :3] = np.where(sec[..., None] == 3, 110 + grey[..., None], img[..., :3])
+    # 4: a smooth ramp with a tint that changes down the image
+    ramp = 20 + 215 * sx / 255
+    img[..., :3] = np.where(sec[..., None] == 4, np.stack([ramp, ramp * (0.7 + 0.3 * sy / 47), ramp * (1.0 - 0.3 * sy / 47)], -1), img[..., :3])
+    # 5: blocks of saturated colours with hard edges
+    blocks = np.array([(230, 30, 30), (30, 200, 60), (40, 60, 220), (240, 220, 40), (30, 200, 210), (220, 40, 200)])
+    img[..., :3] = np.where(sec[..., None] == 5, blocks[((sx // 43).astype(int) + (sy // 24).astype(int)) % 6], img[..., :3])
+    # 6: a checker of 3 px cells
+    img[..., :3] = np.where(sec[..., None] == 6, np.where(((sx // 3).astype(int) + (sy // 3).astype(int)) % 2 == 0, 45.0, 205.0)[..., None], img[..., :3])
+    # 7: a disc, light on dark, and alpha that falls to 0 over the last rows
+    disc = np.hypot(sx - 128, sy - 24) < 18
+    img[..., :3] = np.where(sec[..., None] == 7, np.where(disc, 235.0, 25.0)[..., None], img[..., :3])
+    img[..., 3] = np.where(y >= 40, np.round(255 * (47 - y) / 7 * 0.8 + 255 * 0.2 * x / 2047), 255)
+    return np.clip(np.rint(img), 0, 255).astype(np.uint8)
 
 
 def load_cases() -> dict:
     return json.loads((REF_DIR / "cases.json").read_text(encoding="utf-8"))
+
+
+def case_images(cases: dict, case: dict) -> list[str]:
+    """The images a case runs on: its own list, else `defaultImages` of the file."""
+    return case.get("images", cases["defaultImages"])
 
 
 def read_png(path: Path) -> np.ndarray:
@@ -92,15 +148,20 @@ def compare(renderer: fr.Renderer) -> list[dict]:
     results = []
     for image in cases["images"]:
         source = read_png(REF_DIR / "input" / f"{image}.png")
-        for case in cases["cases"]:
+        for case in (c for c in cases["cases"] if image in case_images(cases, c)):
             params = fr.Params.from_json(case)
-            linear, out = renderer.render(source, params)
+            linear, out = renderer.render(source, params, tile=case.get("tile"))
             tolerance = {**cases["tolerance"], **case.get("tolerance", {})}
             stem = REF_DIR / "expected" / f"{image}--{case['name']}"
             expected = read_png(stem.with_suffix(".png"))
             expected_linear = read_f16(stem.with_suffix(".lin.f16.gz"), (expected.shape[1], expected.shape[0]))
             output_diff = int(np.abs(out.astype(int) - expected.astype(int)).max()) if out.shape == expected.shape else 999
-            linear_ulp = int(fr.f16_ulp_distance(linear, expected_linear).max()) if linear.shape == expected_linear.shape else 999
+            linear_ulp = 999
+            if linear.shape == expected_linear.shape:
+                # A value also passes when it is within the absolute tolerance of the case: half-float steps
+                # overstate the difference of dark values, and the blur of the sharpness passes adds up many.
+                near = np.abs(linear - expected_linear) <= tolerance.get("linearAbs", 0.0)
+                linear_ulp = int(np.where(near, 0, fr.f16_ulp_distance(linear, expected_linear)).max())
             results.append({
                 "image": image, "case": case["name"], "output8": output_diff, "linearF16Ulp": linear_ulp,
                 "ok": output_diff <= tolerance["output8"] and linear_ulp <= tolerance["linearF16Ulp"],
@@ -117,8 +178,8 @@ def generate(renderer: fr.Renderer) -> int:
     for name in cases["images"]:
         write_png(REF_DIR / "input" / f"{name}.png", images[name])
         written += 1
-        for case in cases["cases"]:
-            linear, out = renderer.render(images[name], fr.Params.from_json(case))
+        for case in (c for c in cases["cases"] if name in case_images(cases, c)):
+            linear, out = renderer.render(images[name], fr.Params.from_json(case), tile=case.get("tile"))
             stem = REF_DIR / "expected" / f"{name}--{case['name']}"
             write_png(stem.with_suffix(".png"), out)
             write_f16(stem.with_suffix(".lin.f16.gz"), linear)

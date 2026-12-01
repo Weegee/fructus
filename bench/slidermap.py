@@ -5,11 +5,14 @@ Both read core/render/src/main/assets/shader/sliders.json. `bench/tests/test_sli
 SliderMappingTest.kt check them against the same values in bench/referenz/mapping-check.json.
 Slider keys are those of the app (`Adjustment.key`): exposure, black_point, brightness, contrast,
 highlights, shadows, saturation, vibrance, warmth, tint; values are whole numbers, -100 to 100.
+The spatial sliders sharpness (0 to 100) and vignette (-100 to 100) are mapped by `spatial()`; they
+need the size of the output as well.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +20,7 @@ import numpy as np
 SLIDERS_PATH = Path(__file__).resolve().parent.parent / "core" / "render" / "src" / "main" / "assets" / "shader" / "sliders.json"
 KEYS = ("exposure", "black_point", "brightness", "contrast", "highlights", "shadows",
         "saturation", "vibrance", "warmth", "tint")
+SPATIAL_KEYS = ("sharpness", "vignette")  # steps 13 and 14
 PRIMARIES = ("srgb", "p3")  # primaries of the working space; sRGB sources clip in the P3 container
 
 
@@ -47,10 +51,11 @@ def _table(cfg: dict, name: str, v: float, key: str, neutral: np.ndarray, scale:
 def uniforms(sliders: dict[str, int], primaries: str = "srgb", cfg: dict | None = None) -> dict:
     """The numbers the exposure and tone passes take, as numpy arrays and Python numbers.
 
-    Missing sliders count as 0. Shadows above 0 is local and sets nothing here.
+    Missing sliders count as 0. Shadows above 0 is local and sets nothing here; the spatial sliders
+    are mapped by `spatial()`.
     """
     cfg = cfg or load()
-    unknown = set(sliders) - set(KEYS)
+    unknown = set(sliders) - set(KEYS) - set(SPATIAL_KEYS)
     if unknown:
         raise KeyError(f"unknown sliders: {sorted(unknown)}")
     v = {k: float(sliders.get(k, 0)) for k in KEYS}
@@ -117,9 +122,40 @@ def uniforms(sliders: dict[str, int], primaries: str = "srgb", cfg: dict | None 
     }
 
 
-def summary(u: dict) -> dict:
+def spatial(sliders: dict[str, int], output_size: tuple[int, int], cfg: dict | None = None) -> dict:
+    """Steps 13 and 14: the numbers of the sharpness and vignette passes for an output of the given size.
+
+    `sharpness` and `vignette` say whether the passes run at all (a slider at 0 costs nothing and leaves
+    the image exact). `margin` is how many texels around a tile the sharpness passes need (3 sigma, rounded
+    up, plus one). The sigma scales with the long edge of the output, so the preview at 2048 px and the
+    export look alike.
+    """
+    cfg = cfg or load()
+    width, height = output_size
+    sharp, vig = cfg["sharpness"], cfg["vignette"]
+    s = float(sliders.get("sharpness", 0))
+    v = float(sliders.get("vignette", 0))
+    amount = float(np.interp(s, [0.0] + sharp["values"], [0.0] + sharp["amount"]))
+    sigma = sharp["sigma"] * max(width, height) / sharp["refEdge"]
+    side = vig["dark"] if v > 0 else vig["bright"]
+    a = abs(v)
+    xs = [0.0] + side["values"]
+    strength = float(np.interp(a, xs, [0.0] + side["strength"]))
+    r0 = float(np.interp(a, xs, [side["r0"][0]] + side["r0"]))
+    r1 = float(np.interp(a, xs, [side["r1"][0]] + side["r1"]))
+    return {
+        "sharpness": amount > 0.0, "vignette": strength != 0.0,
+        "margin": int(math.ceil(3.0 * sigma)) + 1 if amount > 0.0 else 0,
+        "u_amount": amount, "u_limit": float(sharp["limit"]) / 255.0, "u_sigma": float(sigma),
+        "u_mode": 0 if v >= 0 else 1, "u_strength": strength, "u_r0": r0, "u_r1": r1,
+        "u_full": (int(width), int(height)),
+    }
+
+
+def summary(u: dict, sp: dict | None = None) -> dict:
     """A short list of numbers that identifies a set of uniforms; the check file stores it."""
     curve, chroma = u["u_curve"], u["u_chroma"]
+    sp = sp or spatial({}, (4032, 3024))
     return {
         "stages": int(u["u_stages"]), "blackPoint": float(u["u_blackPoint"]), "ev": float(u["u_ev"]),
         "brightness": float(u["u_brightness"]), "contrast": float(u["u_contrast"]),
@@ -129,6 +165,8 @@ def summary(u: dict) -> dict:
         "curveAt": [[float(x) for x in curve[i, :3]] for i in (3, 40, 64, 100, 126)],
         "chromaAt": [[float(x) for x in chroma[i, :2]] for i in (2, 10, 16, 24, 30)],
         "clipTo": [float(x) for x in np.asarray(u["u_clipTo"]).ravel()],
+        "sharpness": [float(sp["u_amount"]), float(sp["u_limit"]), float(sp["u_sigma"])],
+        "vignette": [float(sp["u_mode"]), float(sp["u_strength"]), float(sp["u_r0"]), float(sp["u_r1"])],
     }
 
 
@@ -138,8 +176,11 @@ def check_cases() -> list[dict]:
     for key in KEYS:
         for value in (-100, -75, -25, 25, 50, 75, 100):
             cases.append({"sliders": {key: value}, "primaries": "srgb"})
+    for key, values in (("sharpness", (10, 25, 50, 75, 100)), ("vignette", (-100, -75, -50, -25, -10, 10, 25, 50, 75, 100))):
+        cases += [{"sliders": {key: value}, "primaries": "srgb"} for value in values]
     cases.append({"sliders": {"black_point": 20, "exposure": -20, "highlights": -60, "shadows": -40, "brightness": 30,
-                              "contrast": 25, "warmth": 20, "tint": -10, "saturation": 15, "vibrance": 40},
+                              "contrast": 25, "warmth": 20, "tint": -10, "saturation": 15, "vibrance": 40,
+                              "sharpness": 60, "vignette": -30},
                   "primaries": "srgb"})
     return cases
 
@@ -148,4 +189,5 @@ def check_file() -> dict:
     """The content of bench/referenz/mapping-check.json; SliderMappingTest.kt reads the same file."""
     return {"comment": "Uniform summaries of slidermap.py, written by `referenz.py generate`; SliderMappingTest.kt "
                        "and bench/tests/test_slidermap.py compare their own mapping with them.",
-            "cases": [{**c, "uniforms": summary(uniforms(c["sliders"], c["primaries"]))} for c in check_cases()]}
+            "cases": [{**c, "uniforms": summary(uniforms(c["sliders"], c["primaries"]), spatial(c["sliders"], (4032, 3024)))}
+                      for c in check_cases()]}

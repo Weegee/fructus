@@ -39,17 +39,22 @@ class ReferenceDeviceTest {
             rendererName = renderer.rendererName
             val images = cases.getJSONArray("images")
             val list = cases.getJSONArray("cases")
+            val defaultImages = names(cases.getJSONArray("defaultImages"))
             for (i in 0 until images.length()) {
                 val image = images.getString(i)
                 val source = decode("input/$image.png")
                 for (j in 0 until list.length()) {
                     val case = list.getJSONObject(j)
                     val name = case.getString("name")
-                    val result = renderer.render(BitmapTileSource(source), params(case), keepLinear = true)
+                    // A case names its images (default: defaultImages) and may ask for a tile size.
+                    if (image !in (case.optJSONArray("images")?.let { names(it) } ?: defaultImages)) continue
+                    val result = renderer.render(BitmapTileSource(source), params(case), tile = case.optInt("tile", EXPORT_TILE), keepLinear = true)
                     val expected = decode("expected/$image--$name.png")
                     val output8 = maxDifference(result.output, expected)
                     val expectedLinear = readHalf("expected/$image--$name.lin.f16")
-                    val ulp = maxUlp(result.linear!!, expectedLinear)
+                    // A case may also accept a linear value that is close in absolute terms (see cases.json).
+                    val absoluteTolerance = case.optJSONObject("tolerance")?.optDouble("linearAbs", 0.0)?.toFloat() ?: 0f
+                    val ulp = maxUlp(result.linear!!, expectedLinear, absoluteTolerance)
                     val absolute = maxAbsolute(result.linear, expectedLinear)
                     // A case may loosen the tolerance: with an angle every pixel is resampled.
                     val own = case.optJSONObject("tolerance")
@@ -90,6 +95,8 @@ class ReferenceDeviceTest {
         return ShortArray(bytes.size / 2) { i -> ((bytes[2 * i].toInt() and 0xff) or (bytes[2 * i + 1].toInt() shl 8)).toShort() }
     }
 
+    private fun names(array: org.json.JSONArray): List<String> = (0 until array.length()).map { array.getString(it) }
+
     private fun params(case: JSONObject): RenderParams {
         val g = case.optJSONObject("geometry")
         val crop = g?.optJSONArray("crop")?.let { PixelRect(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) }
@@ -102,6 +109,10 @@ class ReferenceDeviceTest {
                     tint = s.optInt("tint"),
                 )
             } ?: PointSliders(),
+            spatial = SpatialSliders(
+                sharpness = case.optJSONObject("sliders")?.optInt("sharpness") ?: 0,
+                vignette = case.optJSONObject("sliders")?.optInt("vignette") ?: 0,
+            ),
             primaries = if (case.optString("primaries", "srgb") == "p3") Primaries.DISPLAY_P3 else Primaries.SRGB,
             geometry = Geometry(g?.optInt("quarterTurns", 0) ?: 0, g?.optBoolean("mirror", false) ?: false, crop,
                 g?.optDouble("angle", 0.0) ?: 0.0),
@@ -127,11 +138,12 @@ class ReferenceDeviceTest {
         return max
     }
 
-    private fun maxUlp(linear: FloatArray, expected: ShortArray): Int {
+    private fun maxUlp(linear: FloatArray, expected: ShortArray, absoluteTolerance: Float): Int {
         if (linear.size != expected.size) return 999
         fun ordered(bits: Int): Int = if (bits and 0x8000 != 0) 0x8000 - bits else bits
         var max = 0
         for (i in linear.indices) {
+            if (abs(linear[i] - Half.toFloat(expected[i])) <= absoluteTolerance) continue
             val got = Half.toHalf(linear[i]).toInt() and 0xffff
             max = maxOf(max, abs(ordered(got) - ordered(expected[i].toInt() and 0xffff)))
         }

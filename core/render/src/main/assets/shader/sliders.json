@@ -33,6 +33,19 @@
   "values": [50, 100],
   "s": [0.1388, 0.2573]
  },
+ "sharpness": {
+  "comment": "Step 13, unsharp mask on the luma of the encoded colours (entscheidungen/sharpness.md). sigma is in pixels at refEdge pixels on the long edge of the output and scales with it; amount is linear between the measured points and down to 0 at 0; limit is the cut of the detail in codes.",
+  "sigma": 1.72,
+  "refEdge": 4032,
+  "values": [25, 50, 75, 100],
+  "amount": [0.81, 1.79, 2.05, 2.21],
+  "limit": 21
+ },
+ "vignette": {
+  "comment": "Step 14, circle with a cosine ramp (entscheidungen/vignette.md). Slider above 0 darkens: g = 1 - strength * w; below 0 brightens: g = 2^(strength * w). Linear between the measured points; from 0 to the first the strength falls linearly to 0 and r0, r1 stay.",
+  "dark": {"values": [50, 100], "strength": [0.83, 0.955], "r0": [0.47, 0.46], "r1": [1.06, 1.0]},
+  "bright": {"values": [50, 100], "strength": [2.2, 2.5], "r0": [0.63, 0.62], "r1": [1.16, 1.12]}
+ },
  "contrastAmplitude": 1.7,
  "saturationGainUp": 1.5,
  "vibrance": {
