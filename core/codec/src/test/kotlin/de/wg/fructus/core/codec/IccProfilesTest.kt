@@ -94,6 +94,48 @@ class IccProfilesTest {
         assertArrayEquals(profile, IccProfiles.extract(heif))
     }
 
+    private val pngSignature = byteArrayOf(0x89.toByte()) + "PNG\r\n\u001A\n".toByteArray()
+
+    private fun le(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte())
+
+    private fun box(type: String, body: ByteArray) =
+        ByteBuffer.allocate(8 + body.size).putInt(8 + body.size).put(type.toByteArray()).put(body).array()
+
+    @Test(timeout = 5000)
+    fun aPngChunkLengthThatStepsBackEndsTheSearch() {
+        // Length 0xFFFFFFF4 is -12 as an Int: "i += 12 + len" would never move on.
+        val png = pngSignature + ByteBuffer.allocate(4).putInt(0xFFFFFFF4.toInt()).array() + "tEXt".toByteArray() + ByteArray(16)
+        assertNull(IccProfiles.extract(png))
+    }
+
+    @Test(timeout = 5000)
+    fun aWebpChunkLengthThatStepsBackEndsTheSearch() {
+        // Length F8 FF FF FF is -8 as an Int: "i += 8 + len" would never move on.
+        val junk = "JUNK".toByteArray() + le(-8) + ByteArray(16)
+        val webp = "RIFF".toByteArray() + le(4 + junk.size) + "WEBP".toByteArray() + junk
+        assertNull(IccProfiles.extract(webp))
+    }
+
+    @Test(timeout = 5000)
+    fun aHeifBoxSizeOfFourGigabytesEndsTheSearch() {
+        // A 64-bit size of 2^32 is 0 as an Int: "i += size.toInt()" would never move on.
+        val ftyp = box("ftyp", "heic".toByteArray() + ByteArray(4) + "mif1heic".toByteArray())
+        val free = ByteBuffer.allocate(16).putInt(1).put("free".toByteArray()).putLong(1L shl 32).array()
+        assertNull(IccProfiles.extract(ftyp + free))
+    }
+
+    @Test(timeout = 5000)
+    fun anOversizedPngProfileIsRefused() {
+        val deflater = Deflater().apply { setInput(ByteArray(8 shl 20)); finish() }
+        val z = ByteArrayOutputStream().apply {
+            val buf = ByteArray(65536)
+            while (!deflater.finished()) write(buf, 0, deflater.deflate(buf))
+        }.toByteArray()
+        val png = pngSignature + pngChunk("IHDR", ByteArray(13)) +
+            pngChunk("iCCP", "name".toByteArray() + byteArrayOf(0, 0) + z) + pngChunk("IEND", ByteArray(0))
+        assertNull(IccProfiles.extract(png))
+    }
+
     @Test
     fun returnsNullWithoutProfile() {
         assertNull(IccProfiles.extract(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xDA.toByte(), 0, 2)))

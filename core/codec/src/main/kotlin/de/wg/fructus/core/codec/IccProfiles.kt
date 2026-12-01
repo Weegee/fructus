@@ -50,6 +50,7 @@ object IccProfiles {
         var i = 8
         while (i + 8 <= b.size) {
             val len = u32(b, i).toInt()
+            if (len < 0) return null
             val type = ascii(b, i + 4, 4)
             if (type == "iCCP") {
                 var p = i + 8
@@ -62,6 +63,9 @@ object IccProfiles {
         return null
     }
 
+    /** No real profile comes near this; a larger one is a decompression bomb. */
+    private const val MAX_PROFILE_BYTES = 4 shl 20
+
     private fun inflate(data: ByteArray): ByteArray {
         val inflater = Inflater()
         inflater.setInput(data)
@@ -71,6 +75,10 @@ object IccProfiles {
             val n = inflater.inflate(buf)
             if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
             out.write(buf, 0, n)
+            if (out.size() > MAX_PROFILE_BYTES) {
+                inflater.end()
+                throw IllegalArgumentException("the ICC profile inflates to more than $MAX_PROFILE_BYTES bytes")
+            }
         }
         inflater.end()
         return out.toByteArray()
@@ -81,6 +89,7 @@ object IccProfiles {
         var i = 12
         while (i + 8 <= b.size) {
             val len = u32le(b, i + 4).toInt()
+            if (len < 0) return null
             if (ascii(b, i, 4) == "ICCP") return b.copyOfRange(i + 8, i + 8 + len)
             i += 8 + len + (len and 1)
         }
@@ -96,7 +105,7 @@ object IccProfiles {
                 var header = 8
                 if (size == 1L) { size = (u32(b, i + 8) shl 32) or u32(b, i + 12); header = 16 }
                 if (size == 0L) size = (to - i).toLong()
-                if (size < header) break
+                if (size < header || size > to - i) break
                 yield(Triple(ascii(b, i + 4, 4), i + header, (i + size).toInt()))
                 i += size.toInt()
             }
