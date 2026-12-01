@@ -64,6 +64,21 @@ class ArtTest(unittest.TestCase):
                 self.assertLess(m["hue"]["max_deg"], 2.0)
                 self.assertLess(m["colour_lost"], 0.5)  # % of the pixels with colour that turned grey, white or black
 
+    def test_the_preview_looks_like_the_export(self):
+        """The source scaled to 2048 px goes through the chain; it matches the export scaled the same way."""
+        from PIL import Image
+        small = np.asarray(Image.fromarray(self.master).resize((2048, 1536), Image.LANCZOS))
+        small_rgba = np.dstack([small, np.full(small.shape[:2], 255, np.uint8)])
+        for (key, value) in CASES:
+            params = fr.Params(sliders={key: value}, dither=0.0)
+            _, export = renderer().render(self.rgba, params)
+            _, preview = renderer().render(small_rgba, params)
+            scaled = np.asarray(Image.fromarray(np.ascontiguousarray(export[..., :3])).resize((2048, 1536), Image.LANCZOS))
+            diff = np.abs(mt.luma(preview[..., :3]) - mt.luma(scaled))
+            with self.subTest(slider=key, value=value):
+                # noise reduction sees less noise after the downscale, so it may differ more
+                self.assertLess(float(diff.mean()), 1.5 if key == "noise" else 0.6)
+
     def test_sliders_at_zero_change_nothing(self):
         _, out = renderer().render(self.rgba, fr.Params(dither=0.0))
         for key in ("shadows", "brilliance", "definition", "noise"):
