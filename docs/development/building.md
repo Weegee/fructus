@@ -36,7 +36,7 @@ newest `/usr/lib/jvm/java-NN-openjdk` from 21 up as `FRUCTUS_TEST_JDK`.
 | `make lint` | Android lint, shellcheck |
 | `make lint-workflows` | GitHub Actions workflow (actionlint) |
 | `make release-smoke` | the shrunk (R8) release APK, signed with the debug key; `tools/check-release.sh` checks permissions, version, native codec and signature |
-| `make release` | the release APK signed with your key, see [release.md](release.md) |
+| `make release` | the release APK signed with the release key (CI only) and checked against its fingerprint, see [release.md](release.md) |
 | `make check` | build, test, lint, workflow lint and `release-smoke` |
 
 ## Screenshots of the views
@@ -49,7 +49,8 @@ view; the tests in `app/src/test/.../ScreenshotTest.kt` list the states.
 
 `.github/workflows/build.yml` runs `make build`, `make test`, `make lint` and `make release-smoke` on every push to
 `master` and every pull request, and `make lint-workflows` in a second job. It installs the SDK packages with the same
-setup script. Every action is pinned to a commit SHA with its tag as a comment; look a new one up with
+setup script. `.github/workflows/release.yml` signs and attaches the APK when a release is published (see
+[release.md](release.md)). Every action is pinned to a commit SHA with its tag as a comment; look a new one up with
 `gh api repos/OWNER/REPO/git/ref/tags/TAG`, and resolve annotated tags to their commit.
 
 ## Device probe

@@ -1,78 +1,82 @@
 # Make a release
 
-A release is a signed APK on a GitHub release. The tag is `vYYYYMMDD.NN`, the same digits as
-`fructus.versionName` in `gradle.properties`; the version code is those digits without the dot.
+A release is an APK on a GitHub release, signed by CI. Nobody signs on a laptop. The tag is
+`vYYYYMMDD.NN`, the same digits as `fructus.versionName` in `gradle.properties`; the build derives the
+version code from them (digits without the dot).
 
-The signing key is not in this repository and not created yet. Until the decisions below are
-made, nothing here can be run to the end.
+## How it works
 
-## Decisions before the first release
+Publishing a GitHub release, pre-release or full, starts `.github/workflows/release.yml`. It:
 
-1. **Where the keystore lives.** It must stay off the repository and off GitHub. Suggestion: a
-   file in an encrypted folder on one machine, for example `~/.config/fructus/release.jks`.
-2. **Where its backup lives.** Losing the key means users cannot update; they must uninstall
-   first and lose their drafts. Suggestion: two encrypted copies on different media.
-3. **How the passwords are handled.** The build reads them from environment variables, never
-   from a file in the repository. Suggestion: the password manager, pasted into the shell for
-   the one build.
-4. **Where the release is signed.** Locally is simplest and keeps the key off GitHub. A CI job
-   would need the keystore as a repository secret; it makes releases reproducible but puts the
-   key with GitHub.
-5. **Whether the certificate fingerprint is published.** Suggestion: yes, in the release
-   notes, so people can compare it with `apksigner verify --print-certs`.
+1. fails unless the tag equals `v` plus `fructus.versionName`;
+2. decodes the keystore from the repository secrets into the runner's temp folder and builds with
+   `make release`, which runs `tools/check-release.sh` against the certificate fingerprint in
+   `tools/release-cert-sha256.txt`: a wrong or debug key fails the build;
+3. removes the keystore, then a second job, the only one that may write, attaches
+   `fructus-VERSION.apk` and `fructus-VERSION.apk.sha256` to the release.
 
-## Create the key (once, by hand)
+To run it again for an existing release (for example after a failed run), start the workflow
+**release** by hand and enter the tag; it replaces the assets.
 
-```sh
-keytool -genkeypair -v -keystore ~/.config/fructus/release.jks -alias fructus \
-  -keyalg EC -groupname secp256r1 -validity 10000
-```
+## Key and secrets
 
-Write down the alias and both passwords where decision 3 says. Then do decision 2.
+- Repository secrets: `FRUCTUS_KEYSTORE_BASE64` (PKCS12 keystore, base64), `FRUCTUS_KEYSTORE_PASSWORD`,
+  `FRUCTUS_KEY_PASSWORD`, `FRUCTUS_KEY_ALIAS` (`fructus`).
+- The backup of the keystore is held by the owner offline. Losing the key means users must
+  uninstall before they can update, and lose their drafts.
+- The certificate SHA-256 is published. Compare it with `apksigner verify --print-certs`:
 
-## Release steps
+  ```text
+  CE:25:F2:19:27:0F:D3:DC:3A:E9:B3:3C:20:8A:B6:3D:C4:AF:A9:11:25:3F:F7:84:2E:C6:BA:FD:80:40:95:2E
+  ```
 
-1. On `master`, run `make check`: build, tests and lint must be green.
-2. Set `fructus.versionName` in `gradle.properties`, give the top block of `CHANGELOG.md` that
-   version and date, and commit.
-3. Build the release APK; R8 shrinks it:
+- Changing the key changes this value and breaks updates for everyone: do not.
 
-   ```sh
-   FRUCTUS_KEYSTORE=~/.config/fructus/release.jks FRUCTUS_KEY_ALIAS=fructus \
-   FRUCTUS_KEYSTORE_PASSWORD=... FRUCTUS_KEY_PASSWORD=... make release
-   ```
+## Test release
 
-   `make release` ends with the checks of step 4. Without `FRUCTUS_KEYSTORE` the APK is unsigned;
-   `-Pfructus.debugSignRelease=true` signs it with the debug key for a smoke test only.
-4. Check the APK (`make release` does the first two):
-   - `tools/check-manifest.sh app/build/outputs/apk/release/app-release.apk`: no network or
-     storage permission.
-   - `apksigner verify --print-certs` shows your certificate, not the debug one.
-   - `aapt2 dump badging` shows the new `versionName` and `versionCode`.
-5. Install the APK on the phone and walk through the device steps in
-   [device-checks.md](device-checks.md). R8 can break what the JVM tests cannot see.
-6. Copy the APK to `fructus-VERSION.apk`, tag, and publish:
+Use it for every new version first, so you see the asset and the update path before anyone else does.
+
+1. On `master`, run `make check` and walk through [device-checks.md](device-checks.md) with a debug or
+   smoke build.
+2. Set `fructus.versionName` to `YYYYMMDD.NN` in `gradle.properties` and give the top block of
+   `CHANGELOG.md` that version and date. Commit and push to `master`.
+3. Create the pre-release; this creates the tag on the pushed commit and starts the workflow:
 
    ```sh
-   git tag -s vVERSION -m "Fructus VERSION"
-   git push origin master vVERSION
-   gh release create vVERSION fructus-VERSION.apk --title VERSION --notes-file notes.md
+   gh release create vYYYYMMDD.NN --target master --prerelease --title YYYYMMDD.NN --notes-file notes.md
+   gh run list -R Weegee/fructus -w release.yml -L 1
    ```
 
-   The notes are the CHANGELOG block of this version and, when decision 5 is yes, the SHA-256
-   fingerprint of the certificate.
-7. Open the release page, download the APK again and install it over the previous version.
+   `notes.md` holds the CHANGELOG block of this version. Repeat the second command until the run
+   shows `completed` and `success` (about 10 minutes).
+4. Check the assets and the fingerprint:
+
+   ```sh
+   gh release download vYYYYMMDD.NN -R Weegee/fructus -p 'fructus-*' -D check
+   (cd check && sha256sum -c fructus-*.apk.sha256)
+   "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs check/fructus-*.apk | grep 'SHA-256'
+   ```
+
+   The digest must equal the published fingerprint, without colons and in lower case.
+5. Install the APK over the previous version (through Obtainium, see below) and try it on the phone.
+
+## Full release
+
+Same as the test release, without `--prerelease`, after the field test went well. Use a new
+version number: a tag is not reused. If the test release is the one to ship, edit it instead:
+`gh release edit vYYYYMMDD.NN --prerelease=false`. The workflow does not run again, and the APK
+stays the tested one.
 
 ## Obtainium
 
-Obtainium reads GitHub releases, so nothing is configured in the repository. What it needs:
+Add the app with the source `https://github.com/Weegee/fructus`. Then, in the app's settings:
 
-- one APK per release, named `fructus-VERSION.apk`, as an asset of a release (not a pre-release);
-- a tag that sorts by date, which `vYYYYMMDD.NN` does;
-- the same signing key for every release, or Android refuses the update.
+- **Include pre-releases**: on for test builds, off for the full release.
+- **Filter APKs by regular expression**: `fructus-.*\.apk$`, so the checksum file is ignored.
+- The version comes from the tag; no extra pattern is set.
 
-UNVERIFIED: that Obtainium accepts the tag format without a regex; check once with a real
-release and add the app as `https://github.com/Weegee/fructus`.
+UNVERIFIED: the exact names of these Obtainium settings and that it accepts the tag format as
+is; check on the first test release and correct this section.
 
 ## When the release build breaks
 

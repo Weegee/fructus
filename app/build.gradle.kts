@@ -22,7 +22,7 @@ android {
     buildFeatures {
         compose = true
     }
-    // The release key is never in the repository: it comes from the environment (docs/development/release.md).
+    // The release key is never in the repository: CI passes it through the environment (docs/development/release.md).
     // Without it the release APK stays unsigned; -Pfructus.debugSignRelease=true signs it with the debug key
     // for a local smoke test of the shrunk build.
     val releaseKeystore = providers.environmentVariable("FRUCTUS_KEYSTORE").orNull

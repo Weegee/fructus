@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Signs and attaches the APK when a GitHub release is published. Only this workflow sees the keystore.
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing release, for example v20261201.01
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  build:
+    # Secrets do not reach forks, and a fork has nothing to release.
+    if: github.repository == 'Weegee/fructus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Check the tag name
+        run: |
+          case $TAG in
+            v[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9][0-9]) ;;
+            *) echo "release: error: tag '$TAG' is not vYYYYMMDD.NN" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Check that the tag matches gradle.properties
+        run: |
+          version=$(sed -n 's/^fructus\.versionName=//p' gradle.properties)
+          if [ "$TAG" != "v$version" ]; then
+            echo "release: error: tag $TAG but fructus.versionName is $version" >&2
+            echo "Delete the release and the tag, bump the version, and tag again." >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        with:
+          cache-disabled: true
+      - name: Install Android SDK packages
+        run: tools/setup-android-sdk.sh --accept-licenses
+      - name: Decode the keystore
+        env:
+          FRUCTUS_KEYSTORE_BASE64: ${{ secrets.FRUCTUS_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          keystore="$RUNNER_TEMP/fructus-release.p12"
+          printf '%s' "$FRUCTUS_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          echo "FRUCTUS_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+      - name: Build, sign and check the release APK
+        env:
+          FRUCTUS_KEYSTORE_PASSWORD: ${{ secrets.FRUCTUS_KEYSTORE_PASSWORD }}
+          FRUCTUS_KEY_PASSWORD: ${{ secrets.FRUCTUS_KEY_PASSWORD }}
+          FRUCTUS_KEY_ALIAS: ${{ secrets.FRUCTUS_KEY_ALIAS }}
+        run: make release
+      - name: Name the files and write the checksum
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/fructus-$VERSION.apk"
+          (cd dist && sha256sum "fructus-$VERSION.apk" > "fructus-$VERSION.apk.sha256")
+          cat "dist/fructus-$VERSION.apk.sha256"
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fructus-release.p12"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+      - name: Attach the files to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/fructus-*.apk dist/fructus-*.apk.sha256 --clobber

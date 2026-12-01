@@ -18,7 +18,7 @@ help:
 	@echo "make lint    run Android lint and shellcheck"
 	@echo "make lint-workflows  check the GitHub Actions workflow"
 	@echo "make check   build, test, lint and the shrunk release build"
-	@echo "make release build the release APK (sign it with FRUCTUS_KEYSTORE, see docs/development/release.md) and check it"
+	@echo "make release build the release APK (signed by CI; FRUCTUS_KEYSTORE selects the key, see docs/development/release.md) and check its certificate"
 	@echo "make release-smoke  build the shrunk release APK with the debug key and check it"
 	@echo "make probe   run the device probe on the connected phone"
 	@echo "make test-device  run the codec and export device tests on the connected phone"
@@ -47,7 +47,7 @@ check: build test lint lint-workflows release-smoke
 release:
 	@test -n "$(FRUCTUS_KEYSTORE)" || { echo "make: error: FRUCTUS_KEYSTORE is not set, so the APK would be unsigned. See docs/development/release.md." >&2; exit 1; }
 	$(GRADLE) :app:assembleRelease
-	tools/check-release.sh $(RELEASE_APK)
+	tools/check-release.sh --cert-sha256 tools/release-cert-sha256.txt $(RELEASE_APK)
 
 # R8 can break what the JVM tests cannot see: build the shrunk APK and check it, signed with the debug key.
 release-smoke:

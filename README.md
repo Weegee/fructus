@@ -17,6 +17,10 @@ To get updates, add this address to [Obtainium](https://obtainium.imranr.dev/) a
 https://github.com/Weegee/fructus
 ```
 
+The releases are signed with a key whose SHA-256 fingerprint is
+`CE:25:F2:19:27:0F:D3:DC:3A:E9:B3:3C:20:8A:B6:3D:C4:AF:A9:11:25:3F:F7:84:2E:C6:BA:FD:80:40:95:2E`;
+compare it with `apksigner verify --print-certs`.
+
 ## Use
 
 1. Tap **Choose photo**, or use **Edit** or **Share** on a photo in another app.

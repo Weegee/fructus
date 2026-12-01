@@ -1,33 +1,53 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Check a release APK: no network or storage permission, the version of gradle.properties, the native
-# codec packaged, and a signature that is not the debug key (unless --debug-key is given).
+# codec packaged, and a signature that is not the debug key (unless --debug-key is given). With
+# --cert-sha256 FILE the signing certificate must also match the fingerprint in FILE.
 set -euo pipefail
 
 prog=${0##*/}
 usage() {
   cat <<EOF
-Usage: $prog [--debug-key] APK
+Usage: $prog [--debug-key | --cert-sha256 FILE] APK
 Check a release APK before it is published.
 
-  --debug-key   accept the debug signature (local smoke test of the shrunk build)
-  -h, --help    show this help
+  --debug-key         accept the debug signature (local smoke test of the shrunk build)
+  --cert-sha256 FILE  the certificate SHA-256 must equal the fingerprint in FILE
+                      (tools/release-cert-sha256.txt; colons and case do not matter)
+  -h, --help          show this help
 
 Example: $prog app/build/outputs/apk/release/app-release.apk
 EOF
 }
 
 debug_key=false
+cert_file=
 apk=
-for arg in "$@"; do
-  case $arg in
+while [ $# -gt 0 ]; do
+  case $1 in
     -h | --help) usage; exit 0 ;;
     --debug-key) debug_key=true ;;
-    -*) printf '%s: error: unknown option %s\n' "$prog" "$arg" >&2; usage >&2; exit 2 ;;
-    *) [ -z "$apk" ] || { usage >&2; exit 2; }; apk=$arg ;;
+    --cert-sha256)
+      [ $# -ge 2 ] || { printf '%s: error: --cert-sha256 needs a file\n' "$prog" >&2; usage >&2; exit 2; }
+      cert_file=$2; shift ;;
+    -*) printf '%s: error: unknown option %s\n' "$prog" "$1" >&2; usage >&2; exit 2 ;;
+    *) [ -z "$apk" ] || { usage >&2; exit 2; }; apk=$1 ;;
   esac
+  shift
 done
 [ -n "$apk" ] || { usage >&2; exit 2; }
+if $debug_key && [ -n "$cert_file" ]; then
+  printf '%s: error: --debug-key and --cert-sha256 exclude each other\n' "$prog" >&2; usage >&2; exit 2
+fi
+expected=
+if [ -n "$cert_file" ]; then
+  [ -f "$cert_file" ] || { printf '%s: error: %s not found\n' "$prog" "$cert_file" >&2; exit 1; }
+  expected=$(head -n 1 "$cert_file" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+  case $expected in
+    *[!0-9a-f]* | "") expected= ;;
+  esac
+  [ "${#expected}" -eq 64 ] || { printf '%s: error: %s does not hold a SHA-256 fingerprint (64 hex digits)\n' "$prog" "$cert_file" >&2; exit 1; }
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
@@ -66,10 +86,17 @@ fi
 
 if certs=$("$tools/apksigner" verify --print-certs "$apk" 2>/dev/null); then
   if printf '%s' "$certs" | grep -qi 'Android Debug'; then
-    if $debug_key; then ok "signed with the debug key (accepted by --debug-key)"; else bad "signed with the debug key: build with FRUCTUS_KEYSTORE set"; fi
+    if [ -n "$expected" ]; then bad "signed with the debug key, not the release certificate: build with FRUCTUS_KEYSTORE set"
+    elif $debug_key; then ok "signed with the debug key (accepted by --debug-key)"; else bad "signed with the debug key: build with FRUCTUS_KEYSTORE set"; fi
   else
     fingerprint=$(printf '%s\n' "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-    ok "signed; certificate SHA-256 $fingerprint"
+    if [ -z "$expected" ]; then
+      ok "signed; certificate SHA-256 $fingerprint"
+    elif [ "$fingerprint" = "$expected" ]; then
+      ok "signed with the release certificate, SHA-256 $fingerprint"
+    else
+      bad "certificate SHA-256 is ${fingerprint:-unknown}, expected $expected from ${cert_file##*/}: wrong keystore"
+    fi
   fi
 else
   bad "the APK is not signed or its signature is broken (set FRUCTUS_KEYSTORE for a release)"
