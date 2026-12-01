@@ -197,7 +197,9 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   spin or flip, 220 ms), and swaps in the new render when it arrives. `Orientation.kt` holds the maths.
 - Frame rate: `HighFrameRate` asks for `REQUESTED_FRAME_RATE_CATEGORY_HIGH`. Nothing else sets a rate.
 - Measure on the phone: `adb logcat -s FructusPerf` prints per update `render`, `copy`, passes drawn and cached and the
-  latency to the new preview, and once a second the frame count, median, p90 and janky frames. UNVERIFIED until run.
+  latency to the new preview, and once a second the frame count, median, p90 and janky frames. In a release build
+  the lines appear only after `adb shell setprop log.tag.FructusPerf DEBUG` and a restart of the app; debug builds
+  always print them. UNVERIFIED until run.
   Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, the surface equals the bitmap,
   export unchanged, median at most 33 ms on 12 MP, both paths timed) and `FrameTimeDeviceTest` (app: slider drag and
   turns at 120 Hz on each path, p90 at most 8.3 ms, at most 1 % janky).

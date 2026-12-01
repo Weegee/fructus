@@ -48,7 +48,9 @@ import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
 import androidx.compose.ui.unit.IntSize
 import de.wg.fructus.ui.Orientation
 import de.wg.fructus.ui.PreviewPath
+import de.wg.fructus.ui.PERF_TAG
 import de.wg.fructus.ui.PreviewSurfaceHost
+import de.wg.fructus.ui.perfLogEnabled
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.io.ExportOptions
@@ -97,6 +99,7 @@ enum class Screen { START, EDITOR }
 class EditorViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app), PreviewSurfaceHost {
     private val store = DraftStore(File(app.filesDir, "session"))
     private val io = Dispatchers.IO.limitedParallelism(1)
+    private val perfLog = perfLogEnabled(app)
     private val glThread = Executors.newSingleThreadExecutor { Thread(it, "FructusPreview") }
     private val gl = glThread.asCoroutineDispatcher()
     private var renderer: GlesRenderer? = null
@@ -138,7 +141,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      */
     var previewPath by mutableStateOf(PreviewPath.AUTO)
 
-    /** Set when the surface path failed (the reason is in the log under [PERF]): the editor then shows bitmaps only. */
+    /** Set when the surface path failed (the reason is in the log under [PERF_TAG]): the editor then shows bitmaps only. */
     private var surfaceFailed by mutableStateOf(false)
 
     /** Counts surfaces coming and going, so that the preview renders again for the new place. */
@@ -154,7 +157,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             try {
                 val r = glRenderer()
                 r.attachDisplay(surface)
-                Log.i(PERF, "surface path on (${r.rendererName})")
+                Log.i(PERF_TAG, "surface path on (${r.rendererName})")
             } catch (e: Throwable) {
                 failSurface("attach: ${e.message}")
             }
@@ -170,7 +173,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     }
 
     private fun failSurface(reason: String) {
-        Log.w(PERF, "surface path off, using bitmaps: $reason")
+        Log.w(PERF_TAG, "surface path off, using bitmaps: $reason")
         viewModelScope.launch { surfaceFailed = true }
     }
 
@@ -251,7 +254,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                                 preview = shown.image
                             }
                         }
-                        Log.d(PERF, "update latency=%.1f ms".format((System.nanoTime() - changedAt) / 1e6))
+                        if (perfLog) {
+                            Log.d(PERF_TAG, "update latency=%.1f ms".format((System.nanoTime() - changedAt) / 1e6))
+                        }
                     }
                 }
         }
@@ -530,7 +535,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun glRenderer(): GlesRenderer =
         renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
 
-    /** When the edit last changed, for the latency in the log under [PERF]. */
+    /** When the edit last changed, for the latency in the log under [PERF_TAG]. */
     private var changedAt = 0L
 
     /** How a render reached the screen. */
@@ -547,7 +552,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     val drawn = r.renderLiveSurface(source, params)
                     if (drawn != null) {
                         val s = drawn.stats
-                        Log.d(PERF, "surface render=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.drawn, s.reused))
+                        if (perfLog) {
+                            Log.d(PERF_TAG, "surface render=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.drawn, s.reused))
+                        }
                         return@withContext Shown.OnSurface(IntSize(drawn.width, drawn.height))
                     }
                     // Not drawn: a source the surface cannot show, or a failure; the bitmap path takes over.
@@ -555,7 +562,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 }
                 val frame = r.renderLive(source, params)
                 val s = frame.stats
-                Log.d(PERF, "preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.copyMs, s.drawn, s.reused))
+                if (perfLog) {
+                    Log.d(PERF_TAG, "preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.copyMs, s.drawn, s.reused))
+                }
                 Shown.AsBitmap(frame.bitmap.asImageBitmap())
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
@@ -880,10 +889,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private companion object {
         const val TAG = "Fructus"
-
-        /** Log tag of the timings of the preview; read with `adb logcat -s FructusPerf`. */
-        const val PERF = "FructusPerf"
-
         fun versionName(app: Application): String =
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
 

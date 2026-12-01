@@ -2,7 +2,9 @@
 package de.wg.fructus.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -11,10 +13,18 @@ import android.view.View
 import android.view.Window
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 
 /** Log tag of the timings of the preview and of the screen; read with `adb logcat -s FructusPerf`. */
 const val PERF_TAG = "FructusPerf"
+
+/**
+ * Whether the timings go to the log: always in a debuggable build, in a release build only after
+ * `adb shell setprop log.tag.FructusPerf DEBUG` (read when the editor opens).
+ */
+fun perfLogEnabled(context: Context): Boolean =
+    context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 || Log.isLoggable(PERF_TAG, Log.DEBUG)
 
 /**
  * While it is in the composition, logs the frame times of the window once a second under [PERF_TAG]: the number
@@ -24,6 +34,8 @@ const val PERF_TAG = "FructusPerf"
 @Composable
 fun FramePerfLog() {
     val view = LocalView.current
+    val enabled = remember(view) { perfLogEnabled(view.context) }
+    if (!enabled) return
     DisposableEffect(view) {
         val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>().firstOrNull()?.window
