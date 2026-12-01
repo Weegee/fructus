@@ -178,6 +178,9 @@ class Renderer:
         self.accumulate = compiled[self.analysis["accumulate"]]
         self.vao = gl.glGenVertexArrays(1)
         self.fbo = gl.glGenFramebuffers(1)
+        # Debug hook: called with (name, float32 RGBA array) after every pass of the analysis ("an:") and of
+        # the tile chain ("t:"), to find where two drivers first differ.
+        self.trace = None
 
     def _init_egl(self) -> None:
         from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
@@ -216,11 +219,11 @@ class Renderer:
         return program
 
     @staticmethod
-    def _texture(width: int, height: int, internal: int, fmt: int, kind: int, data, linear: bool = False) -> int:
+    def _texture(width: int, height: int, internal: int, fmt: int, kind: int, data) -> int:
         tex = gl.glGenTextures(1)
         gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
-        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR if linear else gl.GL_NEAREST)
-        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR if linear else gl.GL_NEAREST)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_NEAREST)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_NEAREST)
         gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE)
         gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
         gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)
@@ -328,8 +331,10 @@ class Renderer:
         for i, (p, r) in enumerate(zip(run, reads)):
             f32 = p.get("format") == "f32"
             target = self._texture(*size, gl.GL_RGBA32F if f32 else gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT if f32 else gl.GL_HALF_FLOAT,
-                                   None, linear=bool(p.get("linear")))
+                                   None)
             self._draw(programs[p["name"]], [(s, textures[n]) for s, n in r.items()], *size, target, uniforms_for(p))
+            if self.trace:
+                self.trace("an:" + p["name"], _read(*size, gl.GL_FLOAT, np.float32))
             textures[p["name"]] = target
             for name in [n for n, at in last.items() if at == i and n in textures and n not in keep and n != p["name"]]:
                 gl.glDeleteTextures(1, np.array([textures.pop(name)], np.uint32))
@@ -356,6 +361,8 @@ class Renderer:
                 nxt = self._texture(aw, ah, gl.GL_RGBA32F, gl.GL_RGBA, gl.GL_FLOAT, None)
                 self._draw(self.accumulate, [("u_src", result), ("u_acc", acc)], aw, ah, nxt,
                            {"u_chunk": (x0, y0), "u_srcSize": (width, height)})
+                if self.trace:
+                    self.trace(f"an:acc_{x0}_{y0}", _read(aw, ah, gl.GL_FLOAT, np.float32))
                 gl.glDeleteTextures(2, np.array([result, acc], np.uint32))
                 gl.glDeleteTextures(len(textures), np.array(list(textures.values()), np.uint32))
                 acc = nxt
@@ -431,6 +438,8 @@ class Renderer:
                 target = self._texture(cw, ch, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_HALF_FLOAT, None)
             inputs = [(sampler, textures[n]) for sampler, n in r.items()]
             self._draw(programs[name], inputs, cw, ch, target, self._uniforms_of(p, uniforms, local))
+            if self.trace and name != "output":
+                self.trace("t:" + name, _read(cw, ch, gl.GL_FLOAT, np.float32))
             textures[name] = target
             for done in [n for n, last in wanted.items() if last == i and n in textures and n not in guides]:
                 gl.glDeleteTextures(1, np.array([textures.pop(done)], np.uint32))

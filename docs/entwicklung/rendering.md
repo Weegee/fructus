@@ -33,7 +33,8 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
 - The guide m (edge-aware mean, guided filter) is computed once per render from an analysis image: the
   source averaged to 512 px on the long edge, summed from chunks of 1024 px so the result does not depend on
   tiles or on the size of the preview. The passes under `analysis` in `chain.json` turn it into `guide_local`
-  and `guide_definition` (RGBA16F, linear filtering); the passes of step 6 and 11 read the guide bilinearly.
+  and `guide_definition` (RGBA32F); the passes of step 6 and 11 read the guide bilinearly from four `texelFetch`
+  reads (`guide()` in `local.frag`).
   The analysis image and the guide passes need `EXT_color_buffer_float`.
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
@@ -56,6 +57,18 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   [entscheidungen/point-colour.md](entscheidungen/point-colour.md), [entscheidungen/sharpness.md](entscheidungen/sharpness.md),
   [entscheidungen/vignette.md](entscheidungen/vignette.md), [entscheidungen/shadows-brilliance.md](entscheidungen/shadows-brilliance.md),
   [entscheidungen/definition.md](entscheidungen/definition.md) and [entscheidungen/noise-reduction.md](entscheidungen/noise-reduction.md).
+
+- Rule for shaders: every texture is read with `texelFetch` and nearest filtering, and a value that is
+  amplified later is not rounded to a half float. Hardware filtering and 16-bit storage of such a value make
+  two drivers disagree by more than the precision of 16-bit floats. The guide shows why: its coefficients
+  `a = var / (var + eps)` divide the float32 rounding noise of the variance (a few 1e-7, which every GPU rounds
+  a little differently) by `eps` (0.0025), so `a` differs by about 2e-4 between the phone (Mali-G715) and
+  Mesa. Stored as RGBA16F, that turned into whole steps of 4.9e-4 where the two roundings fall on different
+  sides of a tie, and Definition
+  at +100 multiplies the error of the local mean by its detail gain: the test phone was off by 3 to 4 codes
+  (linear 0.004) on the cases with Shadows, Brilliance and Definition together. With an RGBA32F guide the
+  same cases are off by 0 to 1 code (linear 0.0005 to 0.002), one step of a half float. Hardware bilinear
+  filtering was not the cause here (replacing it changed nothing measurable), but a 32-bit float texture cannot rely on it.
 
 ## Check the shaders on Linux
 
@@ -97,6 +110,10 @@ make probe-render
 
 The row 10.4-11 in `docs/entwicklung/device-probe.md` shows the result. Each render is logged
 with the tag `FructusRender` (`adb logcat -s FructusRender`).
+
+If a case differs, `bench/trace_passes.py` finds the first pass that does: `TraceDeviceTest` (run with
+`-e trace true`, see its comment) writes every pass of three local-slider cases on the phone, and
+`trace_passes.py mesa` and `compare` do the same on Mesa and print the difference per pass.
 
 ## Compare candidates for the local sliders
 
