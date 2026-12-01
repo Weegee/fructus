@@ -62,6 +62,9 @@ object SizedExport {
         unchanged: Boolean = false,
     ): SizedResult {
         val encoder = BitmapEncoder(source, image, software, removeLocation, keepHdr)
+        // An unedited copy stays byte-identical to the source on purpose, even when Android handed the source over
+        // with the location zeroed to 0° 0° (owner's decision, 2026-12-01). Re-encoding to drop that tag would cost
+        // quality and size for no visible gain; "Remove location" re-encodes and drops it.
         val keepOriginal = unchanged && !removeLocation && (keepHdr || image.gainmap == null)
         val losslessWebpSource = image.format == ImageFormat.WEBP && Repack.isLosslessWebp(source)
         return export(encoder, source, image.format, quality, target, keepOriginal, losslessWebpSource)
