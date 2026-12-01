@@ -21,17 +21,26 @@ class MappingTest(unittest.TestCase):
         self.assertEqual((u["u_saturation"], u["u_contrast"], u["u_brightness"]), (1.0, 0.0, 0.0))
 
     def test_the_scales_of_the_closed_formulas(self):
-        u = slidermap.uniforms({"exposure": 50, "black_point": -100, "contrast": 100, "saturation": -50})
+        u = slidermap.uniforms({"exposure": 50, "black_point": -100, "contrast": 100, "saturation": -50, "brightness": -50,
+                                "vibrance": 50})
         self.assertAlmostEqual(u["u_ev"], 1.0)  # gain 2^(v/50)
         self.assertAlmostEqual(u["u_blackPoint"], -0.05)  # b = v/2000
-        self.assertAlmostEqual(u["u_contrast"], 1.7)
+        self.assertAlmostEqual(u["u_contrast"], 3.4)
         self.assertAlmostEqual(u["u_saturation"], 0.5)  # 1 + v/100
+        self.assertAlmostEqual(u["u_brightness"], -0.5)
+        self.assertAlmostEqual(u["u_vibrance"][0], 0.5)
+        self.assertAlmostEqual(slidermap.uniforms({"saturation": 50})["u_saturation"], 2.5)  # 1 + 3 v/100
+        self.assertEqual(slidermap.uniforms({"exposure": 1})["u_stages"], slidermap.load()["stages"]["clip"])
+
+    def test_warmth_and_tint_shift_the_chroma_plane(self):
+        warm = slidermap.uniforms({"warmth": 100})["u_wbGain"]
+        tint = slidermap.uniforms({"tint": 100})["u_wbGain"]
+        both = slidermap.uniforms({"warmth": 100, "tint": 100})["u_wbGain"]
+        np.testing.assert_allclose(warm[:2], [0.25 * 0.9615 * 0.5, -0.25 * 0.1923 * 0.5])
+        np.testing.assert_allclose(tint[:2], [0.25 * 0.0385, 0.25 * 0.1923])
+        np.testing.assert_allclose(both, warm + tint)
 
     def test_values_between_measured_ones_interpolate(self):
-        s50 = slidermap.uniforms({"brightness": 50})["u_brightness"]
-        s100 = slidermap.uniforms({"brightness": 100})["u_brightness"]
-        self.assertAlmostEqual(slidermap.uniforms({"brightness": 75})["u_brightness"], (s50 + s100) / 2)
-        self.assertAlmostEqual(slidermap.uniforms({"brightness": 25})["u_brightness"], s50 / 2)
         h50 = slidermap.uniforms({"highlights": 50})["u_curve"][:, 0]
         h100 = slidermap.uniforms({"highlights": 100})["u_curve"][:, 0]
         np.testing.assert_allclose(slidermap.uniforms({"highlights": 75})["u_curve"][:, 0], (h50 + h100) / 2)
@@ -62,7 +71,7 @@ class MappingTest(unittest.TestCase):
         shader = (slidermap.SLIDERS_PATH.parent / "tone.frag").read_text(encoding="utf-8")
         names = {"highlights": "HIGHLIGHTS", "shadows": "SHADOWS", "brightnessUp": "BRIGHTNESS_UP",
                  "brightnessDown": "BRIGHTNESS_DOWN", "contrast": "CONTRAST", "warmthTint": "WARMTH_TINT",
-                 "saturation": "SATURATION", "vibrance": "VIBRANCE"}
+                 "saturation": "SATURATION", "vibrance": "VIBRANCE", "clip": "CLIP"}
         for key, bit in slidermap.load()["stages"].items():
             self.assertIn(f"const int {names[key]} = {bit};", shader)
 

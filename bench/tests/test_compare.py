@@ -54,10 +54,11 @@ class CompareEditTest(unittest.TestCase):
         self.assertGreater(errors["grey_max"], 20)
 
     def test_every_judged_slider_has_a_target_with_a_known_metric(self):
-        for (code, sign), (metric, limit) in compare.TARGETS.items():
+        for (code, sign), targets in compare.TARGETS.items():
             self.assertIn(code, compare.KEYS)
-            self.assertIn(metric, ("grey_max", "colour_max", "colour_median"))
-            self.assertGreater(limit, 0)
+            for metric, limit in targets:
+                self.assertIn(metric, ("grey_max", "colour_max", "colour_median", "colour_mean"))
+                self.assertGreater(limit, 0)
 
 
 class CommandLineTest(unittest.TestCase):

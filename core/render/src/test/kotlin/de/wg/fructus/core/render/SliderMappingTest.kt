@@ -103,11 +103,17 @@ class SliderMappingTest {
 
     @Test
     fun theClosedFormsHaveTheMeasuredScales() {
-        val u = tables.uniforms(PointSliders(exposure = 50, blackPoint = -100, contrast = 100, saturation = -50))
+        val u = tables.uniforms(PointSliders(exposure = 50, blackPoint = -100, contrast = 100, saturation = -50, brightness = -50, vibrance = 50))
         assertEquals(1f, u.ev, 1e-6f) // gain 2^(v/50)
         assertEquals(-0.05f, u.blackPoint, 1e-6f) // b = v/2000
-        assertEquals(1.7f, u.contrast, 1e-6f)
+        assertEquals(3.4f, u.contrast, 1e-6f)
         assertEquals(0.5f, u.saturation, 1e-6f)
+        assertEquals(-0.5f, u.brightness, 1e-6f)
+        assertEquals(0.5f, u.vibrance[0], 1e-6f)
+        assertEquals(2.5f, tables.uniforms(PointSliders(saturation = 50)).saturation, 1e-6f) // 1 + 3 v/100
+        val warm = tables.uniforms(PointSliders(warmth = 100)).wbGain
+        assertEquals(0.25f * 0.9615f * 0.5f, warm[0], 1e-6f)
+        assertEquals(-0.25f * 0.1923f * 0.5f, warm[1], 1e-6f)
     }
 
     @Test

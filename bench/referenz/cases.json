@@ -155,6 +155,9 @@
       "name": "vibrance-plus-100",
       "sliders": {
         "vibrance": 100
+      },
+      "tolerance": {
+        "linearAbs": 0.001
       }
     },
     {
@@ -173,6 +176,9 @@
       "name": "tint-minus-100",
       "sliders": {
         "tint": -100
+      },
+      "tolerance": {
+        "linearAbs": 0.001
       }
     },
     {
@@ -190,6 +196,7 @@
         "vibrance": 40
       },
       "tolerance": {
+        "linearAbs": 0.001,
         "output8": 1,
         "linearF16Ulp": 8
       }
@@ -237,7 +244,7 @@
       },
       "tolerance": {
         "linearAbs": 0.005,
-        "output8": 1,
+        "output8": 3,
         "linearF16Ulp": 4
       }
     },

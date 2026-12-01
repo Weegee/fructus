@@ -68,7 +68,7 @@ def uniforms(sliders: dict[str, int], primaries: str = "srgb", cfg: dict | None 
     curve = np.zeros((curve_knots, 4))
     chroma = np.ones((chroma_knots, 4))
     curve[:, 0] = curve[:, 1] = curve[:, 2] = ident_curve
-    stages = 0
+    stages = bits["clip"] if v["exposure"] != 0 or v["black_point"] != 0 else 0
 
     if v["highlights"] != 0:
         stages |= bits["highlights"]
@@ -81,34 +81,29 @@ def uniforms(sliders: dict[str, int], primaries: str = "srgb", cfg: dict | None 
     brightness = 0.0
     if v["brightness"] > 0:
         stages |= bits["brightnessUp"]
-        b = cfg["brightnessUp"]
-        brightness = float(np.interp(v["brightness"], [0.0] + b["values"], [0.0] + b["s"]))
+        brightness = cfg["brightnessPerUnit"] * v["brightness"]
     elif v["brightness"] < 0:
         stages |= bits["brightnessDown"]
-        curve[:, 2] = _table(cfg, "brightnessDown", v["brightness"], "curve", ident_curve, 255.0)
+        brightness = cfg["brightnessPerUnit"] * v["brightness"]
     contrast = 0.0
     if v["contrast"] != 0:
         stages |= bits["contrast"]
-        contrast = cfg["contrastAmplitude"] * v["contrast"] / 100.0
-    wb = np.ones(3)
-    for key in ("warmth", "tint"):
-        if v[key] != 0:
-            stages |= bits["warmthTint"]
-            g = cfg[key]
-            wb = wb * _blend(v[key], g["values"], [np.array(r) for r in g["gains"]], np.ones(3))
+        contrast = cfg["contrastPerUnit"] * v["contrast"]
+    wb = np.zeros(3)
+    if v["warmth"] != 0 or v["tint"] != 0:
+        stages |= bits["warmthTint"]
+        cs = cfg["colourShift"]
+        temp = cs["warmthTemp"] * v["warmth"] / 100.0
+        tint = v["tint"] / 100.0
+        wb[:2] = cs["scale"] * (temp * np.array(cs["temp"]) + tint * np.array(cs["tint"]))
     saturation = 1.0
     if v["saturation"] != 0:
         stages |= bits["saturation"]
         saturation = 1.0 + (v["saturation"] if v["saturation"] < 0 else cfg["saturationGainUp"] * v["saturation"]) / 100.0
     vibrance = np.zeros(3)
-    if v["vibrance"] < 0:
+    if v["vibrance"] != 0:
         stages |= bits["vibrance"]
-        vibrance = np.array([v["vibrance"] / 100.0, 0.0, 1.0])
-    elif v["vibrance"] > 0:
-        stages |= bits["vibrance"]
-        vb = cfg["vibrance"]
-        vibrance = np.array([0.0, float(np.interp(v["vibrance"], [0.0] + vb["values"], [0.0] + vb["a"])),
-                             float(np.interp(v["vibrance"], [0.0] + vb["values"], [1.0] + vb["p"]))])
+        vibrance[0] = cfg["vibranceAmountPerUnit"] * v["vibrance"]
     if primaries not in PRIMARIES:
         raise ValueError(f"primaries must be one of {PRIMARIES}")
     eye = np.eye(3)

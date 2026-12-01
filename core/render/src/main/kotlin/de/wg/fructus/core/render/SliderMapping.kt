@@ -144,7 +144,8 @@ class SliderTables(json: String) {
         val ident = List(curveKnots) { it.toDouble() / (curveKnots - 1) }
         val ones = List(chromaKnots) { 1.0 }
         for (i in 0 until curveKnots) for (s in 0 until 3) curve[i * 4 + s] = ident[i].toFloat()
-        var stages = 0
+        // Exposure and Black Point leave values outside the range; the tone pass clips them.
+        var stages = if (p.exposure != 0 || p.blackPoint != 0) bit("clip") else 0
         fun setCurve(slot: Int, values: List<Double>) = values.forEachIndexed { i, x -> curve[i * 4 + slot] = x.toFloat() }
         fun setChroma(slot: Int, values: List<Double>) = values.forEachIndexed { i, x -> chroma[i * 4 + slot] = x.toFloat() }
 
@@ -159,26 +160,24 @@ class SliderTables(json: String) {
             setChroma(1, table("shadows", p.shadows.toDouble(), "chroma", ones, 1.0))
         }
         var brightness = 0.0
-        if (p.brightness > 0) {
-            stages = stages or bit("brightnessUp")
-            val b = map("brightnessUp")
-            brightness = interp(p.brightness.toDouble(), list(b, "values"), list(b, "s"))
-        } else if (p.brightness < 0) {
-            stages = stages or bit("brightnessDown")
-            setCurve(2, table("brightnessDown", p.brightness.toDouble(), "curve", ident, 255.0))
+        if (p.brightness != 0) {
+            stages = stages or bit(if (p.brightness > 0) "brightnessUp" else "brightnessDown")
+            brightness = num(root, "brightnessPerUnit") * p.brightness
         }
         var contrast = 0.0
         if (p.contrast != 0) {
             stages = stages or bit("contrast")
-            contrast = num(root, "contrastAmplitude") * p.contrast / 100.0
+            contrast = num(root, "contrastPerUnit") * p.contrast
         }
-        var wb = listOf(1.0, 1.0, 1.0)
-        for ((key, value) in listOf("warmth" to p.warmth, "tint" to p.tint)) {
-            if (value == 0) continue
+        var wb = listOf(0.0, 0.0, 0.0)
+        if (p.warmth != 0 || p.tint != 0) {
             stages = stages or bit("warmthTint")
-            val g = map(key)
-            val gain = blend(value.toDouble(), list(g, "values"), rows(g, "gains"), listOf(1.0, 1.0, 1.0))
-            wb = wb.indices.map { wb[it] * gain[it] }
+            val cs = map("colourShift")
+            val temp = num(cs, "warmthTemp") * p.warmth / 100.0
+            val tint = p.tint / 100.0
+            val t = list(cs, "temp")
+            val n = list(cs, "tint")
+            wb = listOf(num(cs, "scale") * (temp * t[0] + tint * n[0]), num(cs, "scale") * (temp * t[1] + tint * n[1]), 0.0)
         }
         var saturation = 1.0
         if (p.saturation != 0) {
@@ -187,14 +186,9 @@ class SliderTables(json: String) {
             saturation = 1.0 + (if (v < 0) v else num(root, "saturationGainUp") * v) / 100.0
         }
         var vibrance = listOf(0.0, 0.0, 0.0)
-        if (p.vibrance < 0) {
+        if (p.vibrance != 0) {
             stages = stages or bit("vibrance")
-            vibrance = listOf(p.vibrance / 100.0, 0.0, 1.0)
-        } else if (p.vibrance > 0) {
-            stages = stages or bit("vibrance")
-            val vb = map("vibrance")
-            val v = p.vibrance.toDouble()
-            vibrance = listOf(0.0, interp(v, list(vb, "values"), list(vb, "a")), interp(v, list(vb, "values"), list(vb, "p"), 1.0))
+            vibrance = listOf(num(root, "vibranceAmountPerUnit") * p.vibrance, 0.0, 0.0)
         }
         val clip = map("clip")
         fun matrix(key: String) = rows(clip, key).flatten().map { it.toFloat() }.toFloatArray()
