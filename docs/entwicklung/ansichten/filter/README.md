@@ -1,6 +1,6 @@
 # Filter area: design variants
 
-Status: waiting for the owner's pick. Mock-ups: `../entwurf/filter-a.html`, `filter-b.html`, `filter-c.html` (styles `filter.css`, `filter.js`).
+Status: **variant A picked by the user on 2026-12-01 (claude-post wh7-j3d), built.** The built view is in `gebaut-*.png`, the cold read in `kaltlesen.md`. Mock-ups: `../entwurf/filter-a.html`, `filter-b.html`, `filter-c.html` (styles `filter.css`, `filter.js`).
 
 ## Brief
 
@@ -18,7 +18,7 @@ Rendered 360 x 800 dp, light: `variante-a.png`, `variante-b.png`, `variante-c.pn
 - **B, two rows and a slider line above.** Bets on overview: about 7.5 of 15 looks visible at once, so comparing looks needs less scrolling; the slider is one compact line, the tiles sit lowest at the thumb.
 - **C, vertical list with the slider in the chosen row.** Bets on reading and large text: one name per row, TalkBack and 200 % text behave like a normal list; "Original" is pinned on top. Costs photo height (38 %) and shows only about 3 looks.
 
-Expected pick: **A**. It matches the chosen editor variant (row of items, one slider below), keeps the photo size, and needs no new pattern; B is the likely second choice if you want to see more looks at once.
+Pick: **A** (as expected). It matches the chosen editor variant (row of items, one slider below), keeps the photo size, and needs no new pattern; B is the likely second choice if you want to see more looks at once.
 
 ## Facts for the choice
 

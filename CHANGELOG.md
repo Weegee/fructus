@@ -3,12 +3,10 @@
 ## Unreleased
 
 - New start view: choose a photo or open a file, or continue the last draft.
-- New editor: 15 sliders and Auto with − and + for single steps, undo, redo, compare and reset. Exposure and contrast already change the image; the other sliders follow.
+- New editor: 15 sliders and Auto with − and + for single steps, undo, redo, compare and reset.
 - New Filter tab: a row of 14 looks with a strength slider below the photo; "None" takes the filter off, undo and compare work as for the sliders.
-- Sharpness and Vignette change the image. Sharpness scales with the size of the photo, so the preview looks like the saved photo; Vignette follows the crop.
-- Shadows, Brilliance, Definition and Noise Reduction change the image and keep colours: saturated colours no longer turn white or grey.
-- The draft keeps the whole history and survives closing the app.
-- In landscape the editor shows the image on the left and the controls on the right.
+- All sliders change the image. Sharpness scales with the size of the photo and Vignette follows the crop, so the preview looks like the saved photo; the local sliders keep colours, so saturated colours no longer turn white or grey.
+- The draft keeps the whole history and survives closing the app; in landscape the controls sit right of the image.
 - Open images from galleries, file managers and the screenshot preview ("Edit", "Open with", "Share").
 - "Done" opens a sheet: save as a copy in Pictures/Fructus, replace the original, share, or copy to the clipboard. Screenshots can be copied and moved to the trash in one step.
 - "Format and size" offers a smaller file, keeps or drops HDR and can remove the location.

@@ -22,6 +22,7 @@ import de.wg.fructus.core.edit.Crop
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.History
+import de.wg.fructus.core.render.FilterKeys
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,6 +102,43 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
     fun editorLandscapeFont200() = shoot("editor-quer-schrift200-800", dark = false, fontScale = 2f) { editor() }
+
+    /** The filter area as variant A shows it: Matte at 70 %, tiles from the sheet of the pick (the real shader on a synthetic image). */
+    @Composable
+    private fun filterEditor(chosen: String? = "matte") {
+        val photo = remember { samplePhoto().asImageBitmap() }
+        val tiles = remember {
+            val dir = java.io.File("../docs/entwicklung/ansichten/filter/thumbs")
+            FilterKeys.ALL.associate<String, String?, android.graphics.Bitmap> { key ->
+                key to (dir.resolve("$key.png").takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } ?: samplePhoto(160, 120))
+            }.mapKeys { it.key as String? } + (null as String? to samplePhoto(160, 120))
+        }
+        val c = remember {
+            EditorController(History().commit(EditState.DEFAULT.withFilter(chosen, 70))).also { it.selectArea(Area.FILTER) }
+        }
+        EditorScreen(c, photo, photo, onClose = {}, onDone = {}, filterThumbnails = tiles)
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun filterLight448() = shoot("filter-hell-448", dark = false) { filterEditor() }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun filterDark448() = shoot("filter-dunkel-448", dark = true) { filterEditor() }
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun filterFont200at360() = shoot("filter-schrift200-360", dark = false, fontScale = 2f) { filterEditor() }
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun filterEnglishDark360() = shoot("filter-en-dunkel-360", dark = true) { filterEditor() }
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun filterNoneLight360() = shoot("filter-ohne-hell-360", dark = false) { filterEditor(chosen = null) }
+
+    @Test @Config(qualifiers = "de-w997dp-h448dp-land-xhdpi")
+    fun filterLandscapeLight() = shoot("filter-quer-hell-997", dark = false) { filterEditor() }
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-night-xhdpi")
+    fun filterLandscapeFont200() = shoot("filter-quer-schrift200-800", dark = true, fontScale = 2f) { filterEditor() }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun cropLight448() = shoot("zuschneiden-hell-448", dark = false) { cropEditor() }
