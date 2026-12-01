@@ -22,6 +22,32 @@ android {
     buildFeatures {
         compose = true
     }
+    // The release key is never in the repository: it comes from the environment (docs/entwicklung/release.md).
+    // Without it the release APK stays unsigned; -Pfructus.debugSignRelease=true signs it with the debug key
+    // for a local smoke test of the shrunk build.
+    val releaseKeystore = providers.environmentVariable("FRUCTUS_KEYSTORE").orNull
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("FRUCTUS_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("FRUCTUS_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("FRUCTUS_KEY_PASSWORD").orNull
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = when {
+                releaseKeystore != null -> signingConfigs.getByName("release")
+                providers.gradleProperty("fructus.debugSignRelease").orNull == "true" -> signingConfigs.getByName("debug")
+                else -> null
+            }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

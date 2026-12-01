@@ -15,6 +15,8 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.wg.fructus.core.codec.ImageFormat
+import de.wg.fructus.core.codec.SizeNote
+import de.wg.fructus.io.FailureKind
 import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.AspectRatio
@@ -211,13 +213,17 @@ class ScreenshotTest {
 
     /** The export sheet over the editor; a sheet is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun shootSheet(name: String, dark: Boolean, fontScale: Float = 1f, screenshot: Boolean = false, formatPage: Boolean = false) {
+    private fun shootSheet(name: String, dark: Boolean, fontScale: Float = 1f, screenshot: Boolean = false, formatPage: Boolean = false,
+        failure: FailureKind? = null, note: SizeNote = SizeNote.NONE,
+    ) {
         RuntimeEnvironment.setFontScale(fontScale)
         val state = ExportSheetState(
             format = if (screenshot) ImageFormat.PNG else ImageFormat.JPEG,
             options = ExportOptions(),
-            sizeText = if (screenshot) "1,4\u00A0MB" else "4,2\u00A0MB",
-            failed = false,
+            sizeText = if (failure != null) null else if (screenshot) "1,4\u00A0MB" else "4,2\u00A0MB",
+            failed = failure != null,
+            failure = failure,
+            note = note,
             replace = if (screenshot) ReplaceState.Direct else ReplaceState.AfterPrompt,
             copyAndDelete = screenshot,
             busy = false,
@@ -266,4 +272,13 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
     fun startEmptyEnglish360() = shoot("start-en-leer-360", dark = false) { start(withDraft = false) }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun exportFailedSpaceLight448() = shootSheet("export-fehler-speicher-hell-448", dark = false, failure = FailureKind.SPACE)
+
+    @Test @Config(qualifiers = "de-w360dp-h740dp-xhdpi")
+    fun exportFailedLargeFont200at360() = shootSheet("export-fehler-gross-schrift200-360", dark = false, fontScale = 2f, failure = FailureKind.TOO_LARGE)
+
+    @Test @Config(qualifiers = "en-w360dp-h740dp-xhdpi")
+    fun exportNoteLoweredEnglishDark360() = shootSheet("export-hinweis-en-dunkel-360", dark = true, note = SizeNote.LOWERED)
 }

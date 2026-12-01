@@ -69,6 +69,8 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import de.wg.fructus.R
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
+import de.wg.fructus.core.codec.SizeNote
+import de.wg.fructus.io.FailureKind
 import de.wg.fructus.core.io.Blocked
 import de.wg.fructus.io.ExportOptions
 import kotlin.math.roundToInt
@@ -103,6 +105,10 @@ data class ExportSheetState(
     val hasLocation: Boolean = false,
     /** Size of the quality choice that is not picked, once known ("Format and size"). */
     val otherSizeText: String? = null,
+    /** Why the export failed, when it did; picks the line the sheet shows. */
+    val failure: FailureKind? = null,
+    /** What the rule "Optimal is never larger than the original" did to the finished file. */
+    val note: SizeNote = SizeNote.NONE,
 )
 
 /** Actions of the export sheet. */
@@ -196,7 +202,7 @@ private enum class Kind { FILLED, TONAL, OUTLINED }
 @Composable
 private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
     val line = when {
-        state.failed -> stringResource(R.string.export_failed_line)
+        state.failed -> stringResource(failedLine(state.failure))
         else -> stringResource(
             R.string.export_format_line,
             (state.format?.exportFormat ?: ImageFormat.JPEG).label(),
@@ -223,10 +229,31 @@ private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.export_format_row), style = MaterialTheme.typography.bodyLarge)
             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            noteLine(state.note)?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         // Full contrast: the chevron is what says "tap here".
         Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
     }
+}
+
+/** The line for a failed export: what failed, why, what helps. */
+@StringRes
+private fun failedLine(kind: FailureKind?): Int = when (kind) {
+    FailureKind.MEMORY -> R.string.export_failed_memory
+    FailureKind.SPACE -> R.string.export_failed_space
+    FailureKind.TOO_LARGE -> R.string.export_failed_large
+    FailureKind.CORRUPT, FailureKind.UNSUPPORTED, FailureKind.UNREADABLE -> R.string.export_failed_source
+    FailureKind.OTHER, null -> R.string.export_failed_line
+}
+
+/** A second line under the size, only when the size rule changed the quality visibly or could not be kept. */
+@StringRes
+private fun noteLine(note: SizeNote): Int? = when (note) {
+    SizeNote.LOWERED_VISIBLY -> R.string.export_note_lowered
+    SizeNote.STILL_LARGER -> R.string.export_note_larger
+    else -> null
 }
 
 @Composable

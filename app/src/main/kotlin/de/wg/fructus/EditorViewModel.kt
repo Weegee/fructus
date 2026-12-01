@@ -23,15 +23,22 @@ import androidx.lifecycle.viewModelScope
 import de.wg.fructus.core.codec.Codec
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
+import de.wg.fructus.core.codec.ImageLimits
+import de.wg.fructus.core.codec.ImageTooLargeException
 import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.edit.History
+import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SourceRef
+import de.wg.fructus.core.io.CacheCleaner
+import de.wg.fructus.core.io.ReplaceJournal
 import de.wg.fructus.core.io.ReplaceResult
 import de.wg.fructus.core.io.SafeReplace
 import de.wg.fructus.core.io.SourceAction
 import de.wg.fructus.core.io.TargetPolicy
+import de.wg.fructus.core.io.TrimAction
+import de.wg.fructus.core.io.TrimPlan
 import de.wg.fructus.core.io.Via
 import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
@@ -39,6 +46,10 @@ import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.io.ExportOptions
+import de.wg.fructus.io.FailureKind
+import de.wg.fructus.io.Failures
+import de.wg.fructus.io.ImageFailure
+import de.wg.fructus.io.MemoryInfo
 import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
 import de.wg.fructus.io.SourceAccess
@@ -82,6 +93,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private val gl = glThread.asCoroutineDispatcher()
     private var renderer: GlesRenderer? = null
     private var draft: Draft? = null
+    private val journal = ReplaceJournal(File(app.cacheDir, "replace"))
+
+    /** Why the last export failed, for the sheet's line; null while none did. */
+    private var exportFailure: FailureKind? = null
+
+    /** The edit at the moment something was saved, replaced, shared or copied; closing the editor on it ends the session. */
+    private var exportedState: EditState? = null
+
+    /** Memory pressure released the photo and the preview; [restoreAfterTrim] brings them back. */
+    private var trimmed = false
 
     val controller = EditorController(onCommit = ::persist)
 
@@ -134,16 +155,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** Session, edit and options of [exportJob]; another image or edit needs a new export. */
     private var exportKey: Triple<String, Any, ExportOptions>? = null
     private var options = ExportOptions()
-    private val exporter = Exporter(app.cacheDir, "Fructus " + versionName(app))
+    private val exporter = Exporter(app.cacheDir, "Fructus " + versionName(app)) { MemoryInfo.availableBytes(app) }
 
-    private var originalBitmap: Bitmap? = null
+    private var originalBitmap by mutableStateOf<Bitmap?>(null)
 
     /** Counts calls to [open]; a draft loaded before the latest one is stale. */
     private var opens = 0
 
     init {
         viewModelScope.launch {
-            val found = withContext(io) { store.load() }
+            val (found, notice) = withContext(io) { startup(first = startedFor.getAndSet(getApplication<Application>()) !== getApplication<Application>()) }
+            notice?.let { message = it }
             // An image arrived (cold start from a share or edit intent) while the old draft was
             // loading: that load is stale, and its draft is gone or about to be replaced.
             if (opens > 0) return@launch
@@ -185,6 +207,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         replaced?.second?.delete()
         replaced = null
         canUndoReplace = false
+        exportedState = null
+        trimmed = false
         controller.replace(History())
         show(Screen.EDITOR)
         original = null
@@ -200,16 +224,15 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     val info = SourceAccess.describe(app, uri, persisted)
                     val d = Draft(info.displayName, info.mimeType, System.currentTimeMillis(), source = info.ref,
                         session = UUID.randomUUID().toString())
-                    val input = app.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+                    val input = app.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("no input stream for the image")
                     // The test decode runs on the staged copy: an unsupported file keeps the old draft.
-                    d to input.use { store.importSource(it, d) { file -> decode(file, PREVIEW_LONG_EDGE) } }
-                } catch (e: IOException) {
-                    Log.w(TAG, "cannot open $uri", e)
-                    if (e is FileNotFoundException) R.string.error_read
-                    else if (app.filesDir.usableSpace < 64L shl 20) R.string.error_space else R.string.error_format
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "no read permission for $uri", e)
-                    R.string.error_read
+                    d to input.use { store.importSource(it, d) { file -> decodeChecked(file, PREVIEW_LONG_EDGE) } }
+                } catch (e: Exception) {
+                    Log.w(TAG, "cannot open the image", e)
+                    openError(app, e)
+                } catch (e: OutOfMemoryError) {
+                    Log.w(TAG, "out of memory while opening the image", e)
+                    R.string.error_memory
                 }
             }
             if (result is Pair<*, *>) {
@@ -234,22 +257,123 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         viewModelScope.launch {
             val bitmap = withContext(io) {
                 try {
-                    decode(store.sourceFile, PREVIEW_LONG_EDGE)
-                } catch (e: IOException) {
+                    decodeChecked(store.sourceFile, PREVIEW_LONG_EDGE)
+                } catch (e: Exception) {
                     Log.w(TAG, "cannot decode the session copy", e)
-                    null
+                    e
+                } catch (e: OutOfMemoryError) {
+                    Log.w(TAG, "out of memory while decoding the session copy", e)
+                    e
                 }
             }
-            if (bitmap == null) fail(R.string.error_format) else showSource(bitmap)
+            if (bitmap is Bitmap) showSource(bitmap) else fail(openError(getApplication(), bitmap as Throwable))
         }
     }
 
-    /** Back to the start view; the draft stays. */
+    /**
+     * Back to the start view; the draft stays. Exception (T-PRIV-1): when the photo was saved, replaced, shared
+     * or copied and nothing was edited since, the work is finished and the private copy goes.
+     */
     fun close() {
         closeExport()
         controller.commitPending()
+        val finished = exportedState != null && exportedState == controller.live
         show(Screen.START)
-        refreshCard()
+        if (finished) discardDraft() else refreshCard()
+    }
+
+    /** Deletes the session: the source copy, the draft and the persistable grant of its source. */
+    fun discardDraft() {
+        val old = draft
+        opens++
+        draft = null
+        draftCard = null
+        forgetExport()
+        exportedState = null
+        controller.replace(History())
+        originalBitmap = null
+        original = null
+        preview = null
+        thumbnails.clear()
+        viewModelScope.launch {
+            withContext(io) { store.clear() }
+            SourceAccess.release(getApplication(), old?.source)
+        }
+    }
+
+    private fun markExported() {
+        exportedState = controller.live
+    }
+
+    /** Housekeeping at the start, off the main thread: finish an interrupted replace, expire an old draft, empty the cache. */
+    private fun startup(first: Boolean): Pair<Draft?, Int?> {
+        val app = getApplication<Application>()
+        var notice: Int? = null
+        // A second window of the same process must not undo or delete what the first one is doing.
+        if (!first) return store.load() to null
+        journal.pending()?.let { pending ->
+            val result = try {
+                SafeReplace(Exporter::decodes).replace(pending.backup, pending.backup, SourceAccess.Target(app.contentResolver, Uri.parse(pending.uri)))
+            } catch (e: Exception) {
+                ReplaceResult.NotWritten(e)
+            }
+            Log.w(TAG, "an earlier replace was interrupted: $result")
+            notice = if (result == ReplaceResult.Replaced) R.string.error_replace_interrupted_restored else R.string.error_replace_interrupted
+        }
+        journal.clear()
+        CacheCleaner.clean(app.cacheDir)
+        Targets.deleteStalePending(app)
+        store.expire(System.currentTimeMillis())?.let { expired ->
+            SourceAccess.release(app, expired.source)
+            if (notice == null) notice = R.string.error_draft_expired
+        }
+        return store.load() to notice
+    }
+
+    /** Android asks for memory back (T-MEM-2): let go of what can be made again, keep the draft. */
+    fun onTrimMemory(level: Int) {
+        val actions = TrimPlan.actionsFor(level)
+        if (actions.isEmpty()) return
+        if (TrimAction.SAVE_DRAFT in actions) controller.commitPending()
+        if (TrimAction.DROP_CACHES in actions) {
+            thumbnails.clear()
+            otherJob?.cancel()
+            otherJob = null
+            exportSheet = exportSheet?.copy(otherSizeText = null)
+            viewModelScope.launch(io) { File(getApplication<Application>().cacheDir, "export").listFiles()?.filter { it.name.startsWith("other") }?.forEach { it.delete() } }
+        }
+        if (TrimAction.SHRINK_PREVIEW in actions && originalBitmap != null && !trimmed) shrinkPreview()
+        if (TrimAction.RELEASE_GL in actions) {
+            // The export in flight keeps its own renderer use; closing waits behind it on the same thread.
+            glThread.execute { renderer?.close(); renderer = null }
+        }
+        if (TrimAction.RELEASE_IMAGES in actions && screen == Screen.EDITOR && exportJob?.isActive != true) {
+            trimmed = true
+            originalBitmap = null
+            original = null
+            preview = null
+        }
+    }
+
+    /** The app is shown again after [onTrimMemory] released the photo: decode it from the session copy once more. */
+    fun restoreAfterTrim() {
+        if (!trimmed || screen != Screen.EDITOR || draft == null) return
+        trimmed = false
+        viewModelScope.launch {
+            val bitmap = withContext(io) { runCatching { decode(store.sourceFile, PREVIEW_LONG_EDGE) }.getOrNull() }
+            if (bitmap != null) showSource(bitmap) else fail(R.string.error_corrupt)
+        }
+    }
+
+    /** Memory is short while editing: show the preview from half the size. */
+    private fun shrinkPreview() {
+        val current = originalBitmap ?: return
+        val edge = maxOf(current.width, current.height) / 2
+        if (edge < MIN_PREVIEW_EDGE) return
+        viewModelScope.launch {
+            val smaller = withContext(io) { runCatching { decode(store.sourceFile, edge) }.getOrNull() } ?: return@launch
+            if (originalBitmap === current) showSource(smaller)
+        }
     }
 
     /** Commits a drag cut short (rotation, app sent to the background). */
@@ -390,7 +514,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val live = controller.live
         val params = { size: ImageSize -> live.toRenderParams(size) }
         otherJob?.cancel()
-        val job = viewModelScope.async(io) { runExport(d, params, opts, "other") }
+        val job = viewModelScope.async(io) { runExport(d, params, opts, "other", live.isDefault) }
         otherJob = job
         viewModelScope.launch {
             val file = job.await() ?: return@launch
@@ -428,6 +552,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun saveCopy() = action { file ->
         val uri = withContext(io) { Targets.saveCopy(getApplication(), file.file, file.name, file.mimeType) }
         lastSaved = uri
+        markExported()
         done(R.string.export_saved)
     }
 
@@ -445,6 +570,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun share() = action { file ->
         val app = getApplication<Application>()
         shareRequest = withContext(io) { Targets.shareIntent(app, file.file, file.name, file.mimeType, app.getString(R.string.export_share)) }
+        markExported()
         exportSheet = null
     }
 
@@ -455,6 +581,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** "Copy to clipboard". Android shows its own confirmation with a preview. */
     fun copyToClipboard() = action { file ->
         withContext(io) { Targets.copyToClipboard(getApplication(), file.file, file.name) }
+        markExported()
         exportSheet = null
     }
 
@@ -462,6 +589,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun copyAndDeleteScreenshot() = action { file ->
         val app = getApplication<Application>()
         withContext(io) { Targets.copyToClipboard(app, file.file, file.name) }
+        markExported()
         val uri = Uri.parse(draft?.source?.uri ?: return@action)
         val trashed = withContext(io) { SourceAccess.hasGrant(app, uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) && Targets.trashDirect(app, uri) }
         if (trashed) done(R.string.export_screenshot_trashed)
@@ -484,7 +612,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private suspend fun replace(uri: Uri, file: ExportedFile) {
         val app = getApplication<Application>()
         val result = withContext(io) {
-            val backup = File(file.file.parentFile, "backup")
+            val backup = journal.backup.also { it.parentFile?.mkdirs() }
             // The source as it is now; after an earlier replace it differs from the session copy.
             val copied = try {
                 app.contentResolver.openInputStream(uri)?.use { input -> backup.outputStream().use { input.copyTo(it) } } != null
@@ -492,7 +620,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 false
             }
             if (!copied) store.sourceFile.copyTo(backup, overwrite = true)
-            val r = SafeReplace(Exporter::decodes).replace(file.file, backup, SourceAccess.Target(app.contentResolver, uri))
+            // From here the source can be half written if the process dies; the next start puts the backup back.
+            journal.begin(uri.toString())
+            val r = try {
+                SafeReplace(Exporter::decodes).replace(file.file, backup, SourceAccess.Target(app.contentResolver, uri))
+            } finally {
+                journal.end()
+            }
             if (r == ReplaceResult.Replaced) {
                 // Kept for Undo until the next replace or a new image.
                 val keep = File(file.file.parentFile, "before-replace")
@@ -506,6 +640,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         when (result) {
             ReplaceResult.Replaced -> {
                 lastSaved = uri
+                markExported()
                 done(R.string.export_replaced)
                 canUndoReplace = true
             }
@@ -569,7 +704,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 block(file)
             } catch (e: Exception) {
                 Log.w(TAG, "export action failed", e)
-                done(if (getApplication<Application>().cacheDir.usableSpace < 64L shl 20) R.string.error_space else R.string.export_action_failed)
+                val noSpace = Failures.kindOf(e) == FailureKind.SPACE || getApplication<Application>().cacheDir.usableSpace < 64L shl 20
+                done(if (noSpace) R.string.export_save_space else R.string.export_action_failed)
             }
         }
     }
@@ -598,6 +734,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val d = draft ?: return
         val live = controller.live
         val params = { size: ImageSize -> live.toRenderParams(size) }
+        val unchanged = live.isDefault
         val key = Triple(d.session, controller.live, options)
         if (exportKey == key && exportJob?.isCancelled == false) {
             exportJob?.let { job -> if (job.isCompleted) viewModelScope.launch { showExport(job.await()) } }
@@ -606,33 +743,31 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportJob?.cancel()
         exportKey = key
         val opts = options
-        val job = viewModelScope.async(io) { runExport(d, params, opts, "export") }
+        val job = viewModelScope.async(io) { runExport(d, params, opts, "export", unchanged) }
         exportJob = job
         viewModelScope.launch { showExport(job.await()) }
     }
 
-    private suspend fun runExport(d: Draft, params: (ImageSize) -> RenderParams, opts: ExportOptions, name: String): ExportedFile? = try {
-        exporter.export(store.sourceFile, d.sourceName, params, opts, name) { bitmap, p ->
+    private suspend fun runExport(d: Draft, params: (ImageSize) -> RenderParams, opts: ExportOptions, name: String, unchanged: Boolean): ExportedFile? = try {
+        exporter.export(store.sourceFile, d.sourceName, params, opts, name, unchanged) { bitmap, p ->
             withContext(gl) {
                 val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
                 r.render(BitmapTileSource(bitmap), p).output
             }
         }
-    } catch (e: IOException) {
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        // OutOfMemoryError included: the person gets a reason instead of a crash (T-MEM-1, T-SEC-1).
         Log.w(TAG, "export failed", e)
-        null
-    } catch (e: RenderException) {
-        Log.e(TAG, "export render failed", e)
-        null
-    } catch (e: OutOfMemoryError) {
-        Log.e(TAG, "export ran out of memory", e)
+        if (name == "export") exportFailure = Failures.kindOf(e)
         null
     }
 
     private fun showExport(file: ExportedFile?) {
         val sheet = exportSheet ?: return
-        exportSheet = if (file == null) sheet.copy(failed = true, sizeText = null)
-        else sheet.copy(failed = false, sizeText = sizeText(file.bytes), canKeepHdr = file.canKeepHdr)
+        exportSheet = if (file == null) sheet.copy(failed = true, failure = exportFailure, sizeText = null)
+        else sheet.copy(failed = false, failure = null, sizeText = sizeText(file.bytes), canKeepHdr = file.canKeepHdr, note = file.note)
     }
 
     override fun onCleared() {
@@ -647,7 +782,39 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
 
         const val KEY_EDITOR = "editor_open"
+
+        /** The application the housekeeping ran for; it runs once per process. */
+        val startedFor = java.util.concurrent.atomic.AtomicReference<Application?>(null)
         const val THUMB_EDGE = 192
+
+        /** Preview long edge never shrinks below this under memory pressure. */
+        const val MIN_PREVIEW_EDGE = 512
+
+        /**
+         * [decode] for a file that just arrived: says why it failed. Empty or unknown content is "not supported",
+         * a known format that does not decode is "damaged", too many pixels is "too large".
+         */
+        fun decodeChecked(file: File, edge: Int): Bitmap {
+            if (file.length() == 0L) throw ImageFailure(FailureKind.CORRUPT, null)
+            if (file.inputStream().use { ImageFormat.detect(it) } == null) throw ImageFailure(FailureKind.UNSUPPORTED, null)
+            try {
+                return decode(file, edge)
+            } catch (e: IOException) {
+                throw if (Failures.kindOf(e) == FailureKind.OTHER) ImageFailure(FailureKind.CORRUPT, e) else e
+            }
+        }
+
+        /** The snackbar text for a failed open. */
+        @StringRes
+        fun openError(app: Application, e: Throwable): Int = when (Failures.kindOf(e)) {
+            FailureKind.TOO_LARGE -> R.string.error_too_large
+            FailureKind.MEMORY -> R.string.error_memory
+            FailureKind.SPACE -> R.string.error_space
+            FailureKind.UNREADABLE -> R.string.error_read
+            FailureKind.UNSUPPORTED -> R.string.error_format
+            FailureKind.CORRUPT -> R.string.error_corrupt
+            FailureKind.OTHER -> if (app.filesDir.usableSpace < 64L shl 20) R.string.error_space else R.string.error_corrupt
+        }
 
         /**
          * Decodes [file] upright (EXIF applied by ImageDecoder) with the long edge at most [edge].
@@ -655,6 +822,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
          */
         fun decode(file: File, edge: Int): Bitmap = try {
             decodeUnchecked(file, edge)
+        } catch (e: ImageTooLargeException) {
+            throw e
         } catch (e: RuntimeException) {
             throw IOException("cannot decode $file", e)
         }
@@ -664,6 +833,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val w = info.size.width
                 val h = info.size.height
+                // A decompression bomb stops here, before anything is allocated (T-SEC-1).
+                if (ImageLimits.tooManyPixels(w, h)) throw ImageTooLargeException(w, h)
                 val f = edge.toFloat() / maxOf(w, h)
                 if (f < 1f) decoder.setTargetSize(maxOf(1, (w * f).toInt()), maxOf(1, (h * f).toInt()))
             }.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }

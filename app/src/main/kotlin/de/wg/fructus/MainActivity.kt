@@ -56,6 +56,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.checkSession()
+        model.restoreAfterTrim()
+    }
+
+    /** Android wants memory back (T-MEM-2): the view model lets go of what it can make again and saves the draft. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        model.onTrimMemory(level)
     }
 
     /** Opens the image of a VIEW, EDIT or SEND intent from another app (PLAN 8.1). */
@@ -144,6 +151,7 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
             onPickPhoto = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onOpenFile = { openFile.launch(arrayOf("image/*")) },
             onContinue = model::openDraft,
+            onDiscard = model::discardDraft,
             snackbar = snackbar,
         )
         Screen.EDITOR -> {

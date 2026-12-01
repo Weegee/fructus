@@ -27,7 +27,14 @@
     <string name="format_smaller_detail">Kann feine Details kosten</string>
     <string name="format_smaller_size">%1$s bei Qualität %2$d</string>
     <string name="export_size_calculating">Größe wird berechnet …</string>
-    <string name="export_failed_line">Bild ließ sich nicht erzeugen. Schließen und erneut versuchen.</string>
+    <string name="export_failed_line">Bild ließ sich nicht erzeugen. Schließe diese Ansicht und versuche es noch einmal.</string>
+    <string name="export_failed_memory">Zu wenig Arbeitsspeicher, um dieses Foto zu sichern. Schließe andere Apps und versuche es noch einmal.</string>
+    <string name="export_failed_space">Zu wenig freier Platz, um dieses Foto zu sichern. Schaffe Platz und versuche es noch einmal.</string>
+    <string name="export_failed_large">Dieses Foto ist zu groß, um es auf diesem Handy zu sichern. Schneide es zu oder öffne eine kleinere Fassung.</string>
+    <string name="export_failed_source">Das Foto im Entwurf lässt sich nicht mehr lesen. Öffne es noch einmal aus seiner App.</string>
+    <string name="export_note_lowered">Qualität merklich gesenkt, damit die Datei unter der Größe des Originals bleibt.</string>
+    <string name="export_note_larger">Größer als das Original: Ein PNG wird nicht kleiner, ohne Details zu verlieren.</string>
+    <string name="export_save_space">Bild nicht gespeichert: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
     <string name="export_quality_optimal">Optimal</string>
     <string name="export_quality_lossless">verlustfrei</string>
     <string name="export_quality_smaller">Kleiner %1$d</string>
@@ -53,7 +60,7 @@
     <string name="export_saved">Als Kopie in Pictures/Fructus gespeichert.</string>
     <string name="export_replaced">Original ersetzt.</string>
     <string name="export_replace_failed">Original nicht ersetzt, es ist unverändert. Speichere stattdessen eine Kopie.</string>
-    <string name="export_replace_damaged">Ersetzen gescheitert, das Original ließ sich nicht zurückschreiben. Fructus behält das unbearbeitete Bild im Entwurf.</string>
+    <string name="export_replace_damaged">Ersetzen gescheitert, das Original ließ sich nicht zurückschreiben. Das unbearbeitete Bild liegt im Entwurf: Tippe auf Entwurf fortsetzen, dann auf Fertig und Als Kopie speichern.</string>
     <string name="export_screenshot_trashed">Kopiert. Screenshot ist im Papierkorb.</string>
     <string name="export_screenshot_kept">Kopiert. Screenshot nicht gelöscht.</string>
     <string name="export_action_failed">Bild nicht gespeichert. Versuche es noch einmal.</string>
@@ -121,8 +128,19 @@
 
     <string name="error_format">Bild lässt sich nicht öffnen: Das Format wird nicht unterstützt. Öffne ein JPEG, PNG, WebP oder HEIC.</string>
     <string name="error_read">Bild lässt sich nicht öffnen: Die Quell-App erlaubt das Lesen nicht mehr. Öffne es dort noch einmal.</string>
-    <string name="error_space">Bild lässt sich nicht kopieren: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
-    <string name="error_replaced_elsewhere">In Fructus wurde ein anderes Bild geöffnet, diese Bearbeitung ist geschlossen.</string>
+    <string name="error_space">Bild lässt sich nicht öffnen: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
+    <string name="error_corrupt">Bild lässt sich nicht öffnen: Die Datei ist beschädigt oder unvollständig. Versuche das Original aus der Galerie.</string>
+    <string name="error_too_large">Bild lässt sich nicht öffnen: Es hat mehr als 120 Megapixel. Öffne eine kleinere Fassung.</string>
+    <string name="error_memory">Bild lässt sich nicht öffnen: Auf dem Handy ist zu wenig Arbeitsspeicher frei. Schließe andere Apps und versuche es noch einmal.</string>
+    <string name="error_replace_interrupted_restored">Das Ersetzen wurde unterbrochen. Das Original ist wieder so, wie es war.</string>
+    <string name="error_replace_interrupted">Das Ersetzen wurde unterbrochen, das Original ist vielleicht unvollständig. Tippe auf Entwurf fortsetzen, dann auf Fertig und Als Kopie speichern.</string>
+    <string name="error_draft_expired">Der Entwurf war älter als 7 Tage und wurde gelöscht.</string>
+    <string name="start_discard_draft">Entwurf verwerfen</string>
+    <string name="start_discard_title">Entwurf verwerfen?</string>
+    <string name="start_discard_body">Die Änderungen und die Arbeitskopie des Fotos in Fructus werden gelöscht. Das Originalfoto und gespeicherte Kopien bleiben unberührt.</string>
+    <string name="start_discard_confirm">Verwerfen</string>
+    <string name="start_discard_cancel">Behalten</string>
+    <string name="error_replaced_elsewhere">In Fructus wurde ein anderes Bild geöffnet, deshalb wurde diese Bearbeitung geschlossen und ihr Entwurf ersetzt.</string>
 
     <!-- Die Filternamen (filter_name_*) bleiben englisch und stehen nur in values/strings.xml. -->
     <string name="filter_none">Ohne</string>

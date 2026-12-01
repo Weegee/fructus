@@ -199,4 +199,42 @@ class DraftTest {
         assertEquals(2L, size)
         assertEquals(d, store.load())
     }
+
+    private val day = 24L * 60 * 60 * 1000
+
+    private fun storeWith(savedAt: Long): DraftStore {
+        val store = DraftStore(tmp.newFolder())
+        store.importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("a.jpg", "image/jpeg", savedAt))
+        return store
+    }
+
+    @Test
+    fun aDraftOlderThanSevenDaysExpiresWithItsSourceCopy() {
+        val store = storeWith(savedAt = 1_000)
+        val gone = store.expire(now = 1_000 + 7 * day + 1)
+        assertEquals("a.jpg", gone?.sourceName)
+        assertNull(store.load())
+        assertFalse(store.sourceFile.exists())
+    }
+
+    @Test
+    fun aYoungerDraftStays() {
+        val store = storeWith(savedAt = 1_000)
+        assertNull(store.expire(now = 1_000 + 7 * day))
+        assertTrue(store.sourceFile.isFile)
+        assertEquals("a.jpg", store.load()?.sourceName)
+    }
+
+    @Test
+    fun anUnreadableDraftExpiresToo() {
+        val store = storeWith(savedAt = System.currentTimeMillis())
+        store.sourceFile.parentFile!!.resolve("draft.json").writeText("not json")
+        store.expire(now = System.currentTimeMillis())
+        assertFalse(store.sourceFile.exists())
+    }
+
+    @Test
+    fun noSessionMeansNothingToExpire() {
+        assertNull(DraftStore(tmp.newFolder()).expire(now = Long.MAX_VALUE))
+    }
 }

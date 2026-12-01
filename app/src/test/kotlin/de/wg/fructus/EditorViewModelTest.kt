@@ -39,7 +39,7 @@ class EditorViewModelTest {
     fun unreadableSourceKeepsTheOldDraft() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val store = DraftStore(File(app.filesDir, "session"))
-        val old = Draft("old.jpg", "image/jpeg", 1L)
+        val old = Draft("old.jpg", "image/jpeg", System.currentTimeMillis())
         store.importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), old)
 
         val model = EditorViewModel(app, SavedStateHandle())
@@ -61,7 +61,7 @@ class EditorViewModelTest {
     fun brokenCopyKeepsTheOldDraft() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val dir = File(app.filesDir, "session")
-        DraftStore(dir).importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("old.jpg", "image/jpeg", 1L))
+        DraftStore(dir).importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("old.jpg", "image/jpeg", System.currentTimeMillis()))
 
         val model = EditorViewModel(app, SavedStateHandle())
         waitFor("draft card") { model.draftCard != null }
@@ -92,7 +92,7 @@ class EditorViewModelTest {
         val png = ByteArrayOutputStream().also {
             Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
         }.toByteArray()
-        store.importSource(ByteArrayInputStream(png), Draft("old.png", "image/png", 1L))
+        store.importSource(ByteArrayInputStream(png), Draft("old.png", "image/png", System.currentTimeMillis()))
         val uri = Uri.parse("content://de.wg.fructus.test/new.jpg")
         shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { throw SecurityException("grant revoked") }
 
@@ -114,13 +114,13 @@ class EditorViewModelTest {
     fun secondWindowEndsTheFirstSession() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val store = DraftStore(File(app.filesDir, "session"))
-        store.importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("first.jpg", "image/jpeg", 1L, session = "one"))
+        store.importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), Draft("first.jpg", "image/jpeg", System.currentTimeMillis(), session = "one"))
         val model = EditorViewModel(app, SavedStateHandle())
         waitFor("draft card") { model.draftCard != null }
         model.openDraft()
         assertEquals(Screen.EDITOR, model.screen)
 
-        store.importSource(ByteArrayInputStream(byteArrayOf(4, 5, 6)), Draft("second.jpg", "image/jpeg", 2L, session = "two"))
+        store.importSource(ByteArrayInputStream(byteArrayOf(4, 5, 6)), Draft("second.jpg", "image/jpeg", System.currentTimeMillis(), session = "two"))
         model.checkSession()
         waitFor("message") { model.message != null }
         waitFor("start view with the new draft") { model.screen == Screen.START && model.draftCard?.name == "second.jpg" }

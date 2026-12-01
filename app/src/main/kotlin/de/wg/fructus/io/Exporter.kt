@@ -9,6 +9,8 @@ import de.wg.fructus.core.codec.Codec
 import de.wg.fructus.core.codec.DecodedImage
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
+import de.wg.fructus.core.codec.SizeNote
+import de.wg.fructus.core.codec.SizedExport
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.io.ExportNames
 import de.wg.fructus.core.render.GainmapCarry
@@ -40,6 +42,8 @@ data class ExportedFile(
     val hasGainmap: Boolean,
     /** The source has a gainmap this format can keep ("Keep HDR" makes sense). */
     val canKeepHdr: Boolean,
+    /** What the rule "Optimal is never larger than the original" did to this file. */
+    val note: SizeNote = SizeNote.NONE,
 ) {
     val mimeType: String get() = format.mimeType
 }
@@ -48,11 +52,17 @@ data class ExportedFile(
  * Export pipeline (PLAN 6.2, 6.7): decode the session copy at full resolution, render the edit
  * with the GPU, carry the HDR gainmap along, encode into the cache with EXIF from the source.
  */
-class Exporter(private val cacheDir: File, private val software: String) {
+class Exporter(
+    private val cacheDir: File,
+    private val software: String,
+    /** Native memory the phone can give right now, or null when unknown; a full-size decode checks it first. */
+    private val availableBytes: () -> Long? = { null },
+) {
     /**
      * [paramsFor] gives the render parameters for the decoded source size: the crop is whole pixels of it.
-     * [render] runs them on the GL thread and returns the full-size output. Throws
-     * [IOException] for anything that is not the person's fault to fix in the editor.
+     * [render] runs them on the GL thread and returns the full-size output. [unchanged] says the edit is the
+     * identity, so "Optimal" may hand back the original file. Throws [ImageFailure] with the reason for
+     * anything that is not the person's fault to fix in the editor.
      */
     suspend fun export(
         sourceFile: File,
@@ -61,14 +71,33 @@ class Exporter(private val cacheDir: File, private val software: String) {
         options: ExportOptions,
         /** Base name of the file in the cache; a second export (size of the other choice) uses its own. */
         fileName: String = "export",
+        unchanged: Boolean = false,
+        render: suspend (Bitmap, RenderParams) -> Bitmap,
+    ): ExportedFile = try {
+        run(sourceFile, sourceName, paramsFor, options, fileName, unchanged, render)
+    } catch (e: ImageFailure) {
+        throw e
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        throw ImageFailure(Failures.kindOf(e), e)
+    }
+
+    private suspend fun run(
+        sourceFile: File,
+        sourceName: String,
+        paramsFor: (ImageSize) -> RenderParams,
+        options: ExportOptions,
+        fileName: String,
+        unchanged: Boolean,
         render: suspend (Bitmap, RenderParams) -> Bitmap,
     ): ExportedFile {
+        val dir = File(cacheDir, "export").apply { mkdirs() }
+        // The encoded file and its candidates need about the size of the source twice; refuse early with a clear reason.
+        if (dir.usableSpace < sourceFile.length() * 2 + MIN_FREE) throw ImageFailure(FailureKind.SPACE, null)
         val bytes = sourceFile.readBytes()
-        val decoded = try {
-            Codec.decode(bytes)
-        } catch (e: Exception) {
-            throw IOException("cannot decode the session copy", e)
-        }
+        keepOriginal(bytes, sourceName, options, fileName, dir, unchanged)?.let { return it }
+        val decoded = Codec.decode(bytes, availableBytes = availableBytes())
         val space = decoded.bitmap.colorSpace
         val params = paramsFor(ImageSize(decoded.width, decoded.height)).copy(primaries = Primaries.of(space))
         val output = try {
@@ -82,22 +111,33 @@ class Exporter(private val cacheDir: File, private val software: String) {
         val image = DecodedImage(output, decoded.format, output.width, output.height, decoded.icc, decoded.xmp, gainmap)
         val format = decoded.format.exportFormat
         val name = ExportNames.forExport(sourceName, format.extension)
-        val dir = File(cacheDir, "export").apply { mkdirs() }
         val target = File(dir, "$fileName.${format.extension}")
         try {
-            val size = Codec.export(bytes, image, options.quality, target, software, options.removeLocation, options.keepHdr)
+            val result = SizedExport.export(bytes, image, options.quality, target, software, options.removeLocation, options.keepHdr, unchanged)
             return ExportedFile(
-                target, format, name, size,
-                hasGainmap = Codec.writesGainmap(format, gainmap != null, options.keepHdr),
+                target, format, name, result.bytes,
+                hasGainmap = if (result.note == SizeNote.KEPT_ORIGINAL) gainmap != null
+                else Codec.writesGainmap(format, gainmap != null, options.keepHdr),
                 canKeepHdr = Codec.writesGainmap(format, gainmap != null, keepHdr = true),
+                note = result.note,
             )
-        } catch (e: IOException) {
-            throw e
-        } catch (e: Exception) {
-            throw IOException("encoding failed", e)
         } finally {
             output.recycle()
         }
+    }
+
+    /**
+     * Nothing was edited and "Optimal" is asked for: the export is the original file, so there is nothing to
+     * decode or render, which also spares a 50 MP photo its memory. Null when this does not apply.
+     */
+    private fun keepOriginal(bytes: ByteArray, sourceName: String, options: ExportOptions, fileName: String, dir: File, unchanged: Boolean): ExportedFile? {
+        if (!unchanged || options.quality != ExportQuality.Optimal || options.removeLocation || !options.keepHdr) return null
+        val format = ImageFormat.detect(bytes)?.takeIf { it == it.exportFormat } ?: return null
+        val target = File(dir, "$fileName.${format.extension}")
+        target.writeBytes(bytes)
+        val hdr = format == ImageFormat.JPEG && SizedExport.hasGainmapMarker(bytes)
+        return ExportedFile(target, format, ExportNames.forExport(sourceName, format.extension), bytes.size.toLong(),
+            hasGainmap = hdr, canKeepHdr = hdr, note = SizeNote.KEPT_ORIGINAL)
     }
 
     /** [export] for parameters that do not depend on the source size. */
@@ -108,9 +148,12 @@ class Exporter(private val cacheDir: File, private val software: String) {
         options: ExportOptions,
         fileName: String = "export",
         render: suspend (Bitmap, RenderParams) -> Bitmap,
-    ): ExportedFile = export(sourceFile, sourceName, { params }, options, fileName, render)
+    ): ExportedFile = export(sourceFile, sourceName, { params }, options, fileName, render = render)
 
     companion object {
+        /** Free space kept beyond the files of one export, in bytes. */
+        private const val MIN_FREE = 32L shl 20
+
         /** The check of safe replace: the export decodes. */
         @WorkerThread
         fun decodes(file: File): Boolean = try {

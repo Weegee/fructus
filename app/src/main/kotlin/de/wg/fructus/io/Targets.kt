@@ -5,10 +5,13 @@ import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.MediaStore
 import androidx.annotation.WorkerThread
 import androidx.core.content.FileProvider
@@ -47,6 +50,31 @@ object Targets {
             throw e
         }
         return uri
+    }
+
+    /**
+     * Deletes images of this app that a dead process left pending (hidden from galleries) in [saveCopy], older
+     * than a minute. Android would remove them after a week; this does it at the next start. Returns how many.
+     *
+     * Moving to the trash sets no expiry date: MediaProvider chooses it and ignores one from apps, so
+     * `date_expires` is never written ([trashDirect]).
+     */
+    @WorkerThread
+    fun deleteStalePending(context: Context): Int = try {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val extras = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.DATE_ADDED} < ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf((System.currentTimeMillis() / 1000 - 60).toString()))
+        }
+        var deleted = 0
+        resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), extras, null)?.use { c ->
+            while (c.moveToNext()) deleted += resolver.delete(ContentUris.withAppendedId(collection, c.getLong(0)), null, null)
+        }
+        deleted
+    } catch (e: RuntimeException) {
+        0
     }
 
     /** Moves [uri] to the trash without a prompt; works with the screenshot preview's write grant (10.4-6). */

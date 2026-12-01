@@ -75,13 +75,29 @@ class DraftStore(private val dir: File) {
         }
     }
 
+    /**
+     * Deletes the session when its draft was last saved more than [maxAgeMillis] before [now]
+     * (T-PRIV-1: private copies expire). A session whose draft cannot be read is deleted as well.
+     * Returns the draft that was deleted, or null when nothing was deleted.
+     */
+    fun expire(now: Long, maxAgeMillis: Long = MAX_AGE_MILLIS): Draft? = synchronized(LOCK) {
+        if (!sourceFile.isFile && !draftFile.isFile) return null
+        val draft = load()
+        if (draft != null && now - draft.savedAt <= maxAgeMillis) return null
+        clear()
+        draft
+    }
+
     /** Removes the source copy and the draft. */
     fun clear() {
         synchronized(LOCK) { dir.listFiles()?.forEach { it.delete() } }
     }
 
-    private companion object {
+    companion object {
+        /** A draft nobody touched for seven days is deleted at the next start. */
+        const val MAX_AGE_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
+
         /** All windows of the app share one process and one session folder. */
-        val LOCK = Any()
+        private val LOCK = Any()
     }
 }

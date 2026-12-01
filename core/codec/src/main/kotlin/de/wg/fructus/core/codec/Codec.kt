@@ -30,7 +30,7 @@ class DecodedImage(
     val gainmap: Gainmap? = null,
 )
 
-/** Thrown for files that are not one of the four formats or exceed [Codec.MAX_PIXELS]. */
+/** Thrown for files that are not one of the four formats. Too large images throw [ImageTooLargeException]. */
 class UnsupportedImageException(message: String) : Exception(message)
 
 /** Decoding, encoding and metadata transfer for exports. */
@@ -40,9 +40,11 @@ object Codec {
 
     /**
      * Decodes [bytes] upright with ImageDecoder (EXIF orientation applied) into a software
-     * ARGB_8888 bitmap. [maxLongEdge] scales the result down for previews.
+     * ARGB_8888 bitmap. [maxLongEdge] scales the result down for previews. A full-size decode
+     * ([maxLongEdge] null) also checks the memory the phone can give ([availableBytes], null skips
+     * the check); an image that does not fit throws [ImageTooLargeException] before it allocates.
      */
-    fun decode(bytes: ByteArray, maxLongEdge: Int? = null): DecodedImage {
+    fun decode(bytes: ByteArray, maxLongEdge: Int? = null, availableBytes: Long? = null): DecodedImage {
         val format = ImageFormat.detect(bytes)
             ?: throw UnsupportedImageException("not a JPEG, PNG, WebP or HEIF file")
         var fullWidth = 0
@@ -50,9 +52,8 @@ object Codec {
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             fullWidth = info.size.width
             fullHeight = info.size.height
-            if (fullWidth.toLong() * fullHeight > MAX_PIXELS) {
-                throw UnsupportedImageException("image has ${fullWidth}×$fullHeight pixels, more than allowed")
-            }
+            if (maxLongEdge == null) ImageLimits.requireExportFits(fullWidth, fullHeight, availableBytes)
+            else if (ImageLimits.tooManyPixels(fullWidth, fullHeight)) throw ImageTooLargeException(fullWidth, fullHeight)
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
             if (maxLongEdge != null && max(fullWidth, fullHeight) > maxLongEdge) {
