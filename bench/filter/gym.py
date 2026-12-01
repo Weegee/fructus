@@ -174,7 +174,7 @@ class GymJob(pl.Job):
                u_skinDark=p.skin_dark * t * (5 in p.stages),
                u_skinChroma=1.0 + (p.skin_chroma - 1.0) * t * (5 in p.stages),
                u_darkChroma=1.0 + (p.dark_chroma - 1.0) * t * (5 in p.stages),
-               u_chroma=1.0 + (p.chroma - 1.0) * t * (5 in p.stages),
+               u_chromaGain=1.0 + (p.chroma - 1.0) * t * (5 in p.stages),
                u_shadowTint=tuple(float(v) * t * (6 in p.stages) for v in p.shadow_tint),
                u_highlightTint=tuple(float(v) * t * (6 in p.stages) for v in p.highlight_tint),
                u_vigA=float(p.vignette * t * (7 in p.stages)), u_vigR0=p.vignette_r0, u_vigR1=p.vignette_r1,

@@ -104,7 +104,7 @@ class FilterCatalog(private val read: (String) -> String?, private val noiseMarg
                     "u_skinDark" to (num(p, "skin_dark") * t).toFloat(),
                     "u_skinChroma" to (1.0 + (num(p, "skin_chroma") - 1.0) * t).toFloat(),
                     "u_darkChroma" to (1.0 + (num(p, "dark_chroma") - 1.0) * t).toFloat(),
-                    "u_chroma" to (1.0 + (num(p, "chroma") - 1.0) * t).toFloat(),
+                    "u_chromaGain" to (1.0 + (num(p, "chroma") - 1.0) * t).toFloat(),
                     "u_shadowTint" to scaled("shadow_tint", t), "u_highlightTint" to scaled("highlight_tint", t),
                     "u_vigA" to (num(p, "vignette") * t).toFloat(), "u_vigR0" to num(p, "vignette_r0").toFloat(),
                     "u_vigR1" to num(p, "vignette_r1").toFloat(),

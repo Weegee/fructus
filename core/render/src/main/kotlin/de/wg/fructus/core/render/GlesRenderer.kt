@@ -487,6 +487,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         uniforms()
         GLES30.glBindVertexArray(vao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        checkError("draw of program $program with ${inputs.size} inputs ${inputs.joinToString { it.first }}")
     }
 
     /** A texture read with nearest filtering only: the shaders make their own interpolation from texelFetch. */
@@ -548,6 +549,15 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 else -> GLES30.glUniform1fv(at, value.size, value, 0)
             }
             else -> throw RenderException("$name: unsupported uniform ${value::class.simpleName}")
+        }
+        // A value of the wrong type is an invalid operation here, not at the read that follows.
+        if (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+            val count = IntArray(1).also { GLES30.glGetProgramiv(program, GLES30.GL_ACTIVE_UNIFORMS, it, 0) }[0]
+            val declared = (0 until count).joinToString { i ->
+                val size = IntArray(1); val type = IntArray(1)
+                "${GLES30.glGetActiveUniform(program, i, size, 0, type, 0)}:0x${type[0].toString(16)}[${size[0]}]"
+            }
+            throw RenderException("uniform $name (${value::class.simpleName}${(value as? FloatArray)?.size ?: ""}) at $at of program $program: $declared")
         }
     }
 

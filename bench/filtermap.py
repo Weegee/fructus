@@ -78,7 +78,7 @@ def _gym(p: dict, t: float, source: tuple[int, int], analysis: tuple[int, int]) 
                 "u_skinHue": float(p["skin_hue"]), "u_skinWarm": float(p["skin_warm"] * t), "u_warmTarget": float(p["skin_target"]),
                 "u_warmRamp": f(p["skin_ramp"]), "u_hueMax": float(p["skin_hue_max"]),
                 "u_skinDark": float(p["skin_dark"] * t), "u_skinChroma": float(1.0 + (p["skin_chroma"] - 1.0) * t),
-                "u_darkChroma": float(1.0 + (p["dark_chroma"] - 1.0) * t), "u_chroma": float(1.0 + (p["chroma"] - 1.0) * t),
+                "u_darkChroma": float(1.0 + (p["dark_chroma"] - 1.0) * t), "u_chromaGain": float(1.0 + (p["chroma"] - 1.0) * t),
                 "u_shadowTint": tuple(float(v) * t for v in p["shadow_tint"]),
                 "u_highlightTint": tuple(float(v) * t for v in p["highlight_tint"]),
                 "u_vigA": float(p["vignette"] * t), "u_vigR0": float(p["vignette_r0"]), "u_vigR1": float(p["vignette_r1"]),
