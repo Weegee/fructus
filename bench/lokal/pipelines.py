@@ -21,6 +21,7 @@ SIGMA_SHADOWS = 120 / 4032     # measured scale of Shadows and Brilliance, as a 
 SIGMA_DEFINITION = 170 / 4032  # measured scale of Definition
 GUIDE_EDGE_CODE = 0.05         # edges above this (codes / 255) stay edges in the code-domain guide
 GUIDE_EDGE_DEFINITION = 0.10   # Definition lets moderate edges count as detail, so the guide is looser
+DEFINITION_CAP = 0.12          # largest extra detail gain of Definition, in codes / 255 (soft limit)
 GUIDE_EDGE_LOG = 0.6           # edges above this (EV) stay edges in the log-domain guide
 LLF_NODES = 12
 LLF_RANGE = {"SHA": 0.10, "BRL": 0.10, "DEF": 0.10}  # sigma_r of the remapping, in codes / 255
@@ -52,6 +53,11 @@ NAMES = {
     "wav": "a trous wavelet shrinkage, local noise level",
     "nlm": "non-local means, 3x3 patch, 11x11 window",
 }
+# Strengths of `mod` that the first blind check judged (calibrated on the mean luminance change of all
+# flat targets by the shader before the colour fix). The colour-safe shader keeps them: its neutral
+# result is the same, only saturated colours stay saturated instead of running to white or black.
+LOCKED_STRENGTH = {("SHA", 50): 0.22, ("SHA", 100): 0.80, ("BRL", -100): 2.76, ("BRL", -50): 1.26,
+                   ("BRL", 50): 0.49, ("BRL", 100): 0.97}
 # Search range of the strength per candidate (upper limit for the calibration).
 STRENGTH_MAX = {"te": 4.0, "llf": 3.0, "mod": 3.0, "det": 2.5, "wav": 6.0, "nlm": 12.0}
 
@@ -147,7 +153,9 @@ class Job:
             a, k = model_tables(slider, sign, s)
             ab, bscale = self.guide(0, SIGMA_SHADOWS, GUIDE_EDGE_CODE)
         out = self._target()
-        self.gpu.draw("mod_apply.frag", out, {"u_src": self.lin, "u_ab": ab}, u_bscale=bscale, u_A=a, u_K=k)
+        # The app's own pass: the shader that moves into the chain runs unchanged on the benchmark images.
+        self.gpu.draw("app:local.frag", out, {"u_src": self.lin, "u_ab": ab}, u_srcOrigin=(0, 0), u_srcSize=(self.width, self.height),
+                      u_luma=(0.2126, 0.7152, 0.0722), u_A=a, u_K=k, u_detailCap=DEFINITION_CAP if slider == "DEF" else 0.0)
         self.gpu.free(ab)
         return out
 

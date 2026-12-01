@@ -34,6 +34,7 @@ COLUMNS = {
         ("noise x", lambda r: f"{r['m']['noise_gain']['noise_luma10']:.2f}"),
         ("hue max", lambda r: f"{r['m']['hue']['max_deg']:.1f}"),
         ("clip %", lambda r: f"{r['m']['clipped'] * 100:.2f}"),
+        ("colour lost %", lambda r: f"{r['m'].get('colour_lost', 0) * 100:.2f}"),
         ("dist mean/max", lambda r: "-" if r["dist"] is None else f"{r['dist']['mean']:.1f}/{r['dist']['max']:.0f}"),
         ("ms", lambda r: "-" if r["ms"] is None else f"{r['ms']:.0f}"),
         ("T1/T2", lambda r: _ok(r["passes"])),
@@ -46,6 +47,8 @@ COLUMNS = {
         ("codes/step", lambda r: f"{r['m']['banding']['codes']}/{r['m']['banding']['max_step']}"),
         ("noise x", lambda r: f"{r['m']['noise_gain']['noise_luma10']:.2f}"),
         ("hue max", lambda r: f"{r['m']['hue']['max_deg']:.1f}"),
+        ("clip %", lambda r: f"{r['m']['clipped'] * 100:.2f}"),
+        ("colour lost %", lambda r: f"{r['m'].get('colour_lost', 0) * 100:.2f}"),
         ("dist mean/max", lambda r: "-" if r["dist"] is None else f"{r['dist']['mean']:.1f}/{r['dist']['max']:.0f}"),
         ("ms", lambda r: "-" if r["ms"] is None else f"{r['ms']:.0f}"),
         ("T1/T2", lambda r: _ok(r["passes"])),
@@ -104,6 +107,6 @@ def legend() -> str:
             "halo o/u %: overshoot/undershoot at the slanted 60/190 edge in % of its contrast; width px: farthest "
             "distance with at least 1 % deviation. codes/step: distinct codes and largest step on the full ramp. "
             "noise x: luminance noise after/before on the sigma 10 patch. hue max: largest Oklab hue change on "
-            "the colour patches in degrees. clip %: pixels newly at 0 or 255. dist: luminance code difference to "
+            "the colour patches in degrees. clip %: pixels newly at 0 or 255 in a channel (flat black or white areas count). colour lost %: colourful pixels whose chroma fell below 30 % of the input's. dist: luminance code difference to "
             "the phone result below the top strip. ms: GPU time for 12 MP on this machine. T1/T2: T-ART-1 and "
             "T-ART-2 passed (+) or not (-).")

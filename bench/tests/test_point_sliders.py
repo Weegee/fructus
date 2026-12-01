@@ -99,7 +99,7 @@ class ChainTest(unittest.TestCase):
     def test_an_edit_without_effect_equals_no_edit(self):
         source = ramp()
         plain, _ = render(source)
-        local, _ = render(source, sliders={"shadows": 100})  # local slider: no effect in the point pass
+        local, _ = render(source, sliders={"shadows": 0, "brilliance": 0, "definition": 0, "noise": 0})  # local sliders at 0
         np.testing.assert_array_equal(plain, local)
 
     def test_exposure_is_a_gain_with_a_hard_clip(self):

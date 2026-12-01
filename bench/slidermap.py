@@ -6,7 +6,8 @@ SliderMappingTest.kt check them against the same values in bench/referenz/mappin
 Slider keys are those of the app (`Adjustment.key`): exposure, black_point, brightness, contrast,
 highlights, shadows, saturation, vibrance, warmth, tint; values are whole numbers, -100 to 100.
 The spatial sliders sharpness (0 to 100) and vignette (-100 to 100) are mapped by `spatial()`; they
-need the size of the output as well.
+need the size of the output as well. The local sliders (Shadows above 0, brilliance -100 to 100,
+definition and noise 0 to 100) are mapped by `local()`; they need the size of the source.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ SLIDERS_PATH = Path(__file__).resolve().parent.parent / "core" / "render" / "src
 KEYS = ("exposure", "black_point", "brightness", "contrast", "highlights", "shadows",
         "saturation", "vibrance", "warmth", "tint")
 SPATIAL_KEYS = ("sharpness", "vignette")  # steps 13 and 14
+LOCAL_STAGES = ("noise", "local", "definition")  # the stages `local()` switches on
+LOCAL_KEYS = ("brilliance", "definition", "noise")  # steps 6, 11 and 2; Shadows above 0 is step 6 as well
 PRIMARIES = ("srgb", "p3")  # primaries of the working space; sRGB sources clip in the P3 container
 
 
@@ -52,10 +55,10 @@ def uniforms(sliders: dict[str, int], primaries: str = "srgb", cfg: dict | None 
     """The numbers the exposure and tone passes take, as numpy arrays and Python numbers.
 
     Missing sliders count as 0. Shadows above 0 is local and sets nothing here; the spatial sliders
-    are mapped by `spatial()`.
+    are mapped by `spatial()`, the local ones by `local()`.
     """
     cfg = cfg or load()
-    unknown = set(sliders) - set(KEYS) - set(SPATIAL_KEYS)
+    unknown = set(sliders) - set(KEYS) - set(SPATIAL_KEYS) - set(LOCAL_KEYS)
     if unknown:
         raise KeyError(f"unknown sliders: {sorted(unknown)}")
     v = {k: float(sliders.get(k, 0)) for k in KEYS}
@@ -152,10 +155,75 @@ def spatial(sliders: dict[str, int], output_size: tuple[int, int], cfg: dict | N
     }
 
 
-def summary(u: dict, sp: dict | None = None) -> dict:
+def local(sliders: dict[str, int], source_size: tuple[int, int], cfg: dict | None = None) -> dict:
+    """Steps 2, 6 and 11: Noise Reduction, Shadows above 0 with Brilliance, and Definition.
+
+    `noise`, `local` and `definition` say whether the passes run at all (a slider at 0 costs nothing and
+    leaves the image exact). `preMargin` is how many texels around a tile the noise passes need. `groups`
+    holds the uniforms of the passes that name a group in chain.json; `u_k` is the threshold of the noise
+    passes per channel; `analysis` is the size of the analysis image the guides are computed from.
+    Shadows and Brilliance share step 6: their offsets add up and their gains deviate from 1 by the sum
+    of the two deviations.
+    """
+    cfg = cfg or load()
+    c = cfg["local"]
+    width, height = source_size
+    nodes = 8
+
+    def strength(key: str, value: float) -> float:
+        t = c[key]
+        return float(np.interp(value, [0.0] + t["values"], [0.0] + t["strength"]))
+
+    def model(key: str, value: float) -> tuple[np.ndarray, np.ndarray]:
+        t, s = c[key], strength(key, value)
+        return s * np.array(t["a"]) / 255.0, s * (np.array(t["k"]) - 1.0)
+
+    shadows = float(sliders.get("shadows", 0))
+    brilliance = float(sliders.get("brilliance", 0))
+    a, dk = np.zeros(nodes), np.zeros(nodes)
+    if shadows > 0:
+        da, ddk = model("shadowsUp", shadows)
+        a, dk = a + da, dk + ddk
+    if brilliance != 0:
+        da, ddk = model("brillianceUp" if brilliance > 0 else "brillianceDown", abs(brilliance))
+        a, dk = a + da, dk + ddk
+    definition = strength("definition", float(sliders.get("definition", 0)))
+    noise = strength("noise", float(sliders.get("noise", 0)))
+    edge = cfg_chain_analysis_edge()
+    scale = min(1.0, edge / max(width, height))
+    aw, ah = max(1, round(width * scale)), max(1, round(height * scale))
+
+    def guide(sigma_frac: float, eps_edge: float) -> dict:
+        sigma = sigma_frac * max(aw, ah) / math.sqrt(2.0)
+        return {"u_radius": max(1, math.ceil(3.0 * sigma)), "u_sigma": float(sigma), "u_eps": float(eps_edge * eps_edge)}
+
+    g = c["guide"]
+    return {
+        "noise": noise > 0.0, "local": shadows > 0 or brilliance != 0, "definition": definition > 0.0,
+        "preMargin": int(c["noise"]["margin"]) if noise > 0.0 else 0,
+        "u_k": (float(noise), float(noise * c["noise"]["chroma"]), float(noise * c["noise"]["chroma"])),
+        "analysis": (aw, ah), "u_srcSize": (int(width), int(height)),
+        "groups": {
+            "local": {"u_A": a, "u_K": 1.0 + dk, "u_detailCap": 0.0},
+            "definition": {"u_A": np.zeros(nodes), "u_K": np.full(nodes, 1.0 + definition),
+                           "u_detailCap": float(c["definition"]["cap"]) if definition > 0.0 else 0.0},
+            "guide_local": guide(g["sigma"], g["edge"]),
+            "guide_definition": guide(g["definitionSigma"], g["definitionEdge"]),
+        },
+    }
+
+
+def cfg_chain_analysis_edge() -> int:
+    """Long edge of the analysis image in pixels, from chain.json."""
+    return int(json.loads((SLIDERS_PATH.parent / "chain.json").read_text(encoding="utf-8"))["analysis"]["size"])
+
+
+def summary(u: dict, sp: dict | None = None, lc: dict | None = None) -> dict:
     """A short list of numbers that identifies a set of uniforms; the check file stores it."""
     curve, chroma = u["u_curve"], u["u_chroma"]
     sp = sp or spatial({}, (4032, 3024))
+    lc = lc or local({}, (4032, 3024))
+    local_a = lc["groups"]["local"]
     return {
         "stages": int(u["u_stages"]), "blackPoint": float(u["u_blackPoint"]), "ev": float(u["u_ev"]),
         "brightness": float(u["u_brightness"]), "contrast": float(u["u_contrast"]),
@@ -167,6 +235,13 @@ def summary(u: dict, sp: dict | None = None) -> dict:
         "clipTo": [float(x) for x in np.asarray(u["u_clipTo"]).ravel()],
         "sharpness": [float(sp["u_amount"]), float(sp["u_limit"]), float(sp["u_sigma"])],
         "vignette": [float(sp["u_mode"]), float(sp["u_strength"]), float(sp["u_r0"]), float(sp["u_r1"])],
+        "local": {
+            "stages": [bool(lc["noise"]), bool(lc["local"]), bool(lc["definition"])], "preMargin": int(lc["preMargin"]),
+            "noiseK": [float(x) for x in lc["u_k"]], "analysis": [int(x) for x in lc["analysis"]],
+            "localA": [float(x) for x in local_a["u_A"]], "localK": [float(x) for x in local_a["u_K"]],
+            "definitionK": float(lc["groups"]["definition"]["u_K"][0]), "definitionCap": float(lc["groups"]["definition"]["u_detailCap"]),
+            "guide": [float(lc["groups"]["guide_local"]["u_sigma"]), float(lc["groups"]["guide_definition"]["u_sigma"])],
+        },
     }
 
 
@@ -178,9 +253,12 @@ def check_cases() -> list[dict]:
             cases.append({"sliders": {key: value}, "primaries": "srgb"})
     for key, values in (("sharpness", (10, 25, 50, 75, 100)), ("vignette", (-100, -75, -50, -25, -10, 10, 25, 50, 75, 100))):
         cases += [{"sliders": {key: value}, "primaries": "srgb"} for value in values]
+    for key, values in (("shadows", (25, 50, 75, 100)), ("brilliance", (-100, -75, -50, -25, 25, 50, 75, 100)),
+                        ("definition", (10, 25, 50, 75, 100)), ("noise", (10, 25, 50, 75, 100))):
+        cases += [{"sliders": {key: value}, "primaries": "srgb"} for value in values]
     cases.append({"sliders": {"black_point": 20, "exposure": -20, "highlights": -60, "shadows": -40, "brightness": 30,
                               "contrast": 25, "warmth": 20, "tint": -10, "saturation": 15, "vibrance": 40,
-                              "sharpness": 60, "vignette": -30},
+                              "sharpness": 60, "vignette": -30, "brilliance": -40, "definition": 35, "noise": 45},
                   "primaries": "srgb"})
     return cases
 
@@ -189,5 +267,6 @@ def check_file() -> dict:
     """The content of bench/referenz/mapping-check.json; SliderMappingTest.kt reads the same file."""
     return {"comment": "Uniform summaries of slidermap.py, written by `referenz.py generate`; SliderMappingTest.kt "
                        "and bench/tests/test_slidermap.py compare their own mapping with them.",
-            "cases": [{**c, "uniforms": summary(uniforms(c["sliders"], c["primaries"]), spatial(c["sliders"], (4032, 3024)))}
+            "cases": [{**c, "uniforms": summary(uniforms(c["sliders"], c["primaries"]), spatial(c["sliders"], (4032, 3024)),
+                                                      local(c["sliders"], (4032, 3024)))}
                       for c in check_cases()]}

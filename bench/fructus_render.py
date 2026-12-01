@@ -114,8 +114,10 @@ class Geometry:
         """The source position (texel centres at whole numbers) that output texel (x, y) samples."""
         return self._to_source(width, height, self.upright_sample(width, height, x, y))
 
-    def source_region(self, width: int, height: int, tx: int, ty: int, tw: int, th: int) -> tuple[int, int, int, int]:
-        """Left, top, width and height of the source rectangle that the tile reads, with kernel taps."""
+    def source_region(self, width: int, height: int, tx: int, ty: int, tw: int, th: int, extra: int = 0) -> tuple[int, int, int, int]:
+        """Left, top, width and height of the source rectangle that the tile reads, with kernel taps and `extra`
+        texels more on every side for passes that run before the geometry (they see the real image edge, not the
+        clamped position the geometry samples at, so the margin counts from there)."""
         if not self.is_straight:
             corners = [self.source_texel(width, height, x, y) for x in (tx, tx + tw - 1) for y in (ty, ty + th - 1)]
             x0, y0 = min(c[0] for c in corners), min(c[1] for c in corners)
@@ -125,10 +127,10 @@ class Geometry:
                for ux in (min(p[0] for p in up), max(p[0] for p in up))
                for uy in (min(p[1] for p in up), max(p[1] for p in up))]
         # One more texel than the taps need, against rounding on the GPU.
-        x0 = max(0, math.floor(min(p[0] for p in box)) - KERNEL_BEFORE - 1)
-        y0 = max(0, math.floor(min(p[1] for p in box)) - KERNEL_BEFORE - 1)
-        x1 = min(width - 1, math.floor(max(p[0] for p in box)) + KERNEL_AFTER + 1)
-        y1 = min(height - 1, math.floor(max(p[1] for p in box)) + KERNEL_AFTER + 1)
+        x0 = max(0, math.floor(min(p[0] for p in box)) - KERNEL_BEFORE - 1 - extra)
+        y0 = max(0, math.floor(min(p[1] for p in box)) - KERNEL_BEFORE - 1 - extra)
+        x1 = min(width - 1, math.floor(max(p[0] for p in box)) + KERNEL_AFTER + 1 + extra)
+        y1 = min(height - 1, math.floor(max(p[1] for p in box)) + KERNEL_AFTER + 1 + extra)
         return x0, y0, x1 - x0 + 1, y1 - y0 + 1
 
 
@@ -166,11 +168,14 @@ class Renderer:
         chain = json.loads((shader_dir / "chain.json").read_text(encoding="utf-8"))
         vertex = (shader_dir / chain["vertex"]).read_text(encoding="utf-8")
         self.defs = chain["passes"]
+        self.analysis = chain["analysis"]
         compiled: dict[str, int] = {}
-        for p in self.defs:  # the two blur passes share one program
+        every = self.defs + self.analysis["passes"] + [{"fragment": self.analysis["accumulate"], "name": "accumulate"}]
+        for p in every:  # passes that share a fragment share one program
             if p["fragment"] not in compiled:
                 compiled[p["fragment"]] = self._program(vertex, (shader_dir / p["fragment"]).read_text(encoding="utf-8"), p["fragment"])
-        self.passes = [(p["name"], compiled[p["fragment"]]) for p in self.defs]
+        self.passes = [(p["name"], compiled[p["fragment"]]) for p in self.defs + self.analysis["passes"]]
+        self.accumulate = compiled[self.analysis["accumulate"]]
         self.vao = gl.glGenVertexArrays(1)
         self.fbo = gl.glGenFramebuffers(1)
 
@@ -211,11 +216,13 @@ class Renderer:
         return program
 
     @staticmethod
-    def _texture(width: int, height: int, internal: int, fmt: int, kind: int, data) -> int:
+    def _texture(width: int, height: int, internal: int, fmt: int, kind: int, data, linear: bool = False) -> int:
         tex = gl.glGenTextures(1)
         gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
-        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_NEAREST)
-        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_NEAREST)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR if linear else gl.GL_NEAREST)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR if linear else gl.GL_NEAREST)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE)
+        gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)
         gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, internal, width, height, 0, fmt, kind, data)
         return tex
@@ -230,12 +237,16 @@ class Renderer:
         for unit, (name, tex) in enumerate(inputs):
             gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
             gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
-            gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
+            loc = gl.glGetUniformLocation(program, name)
+            if loc >= 0:
+                gl.glUniform1i(loc, unit)
         for key, value in uniforms.items():
             loc = gl.glGetUniformLocation(program, key)
             if loc < 0:
                 continue
-            if isinstance(value, np.ndarray) and value.ndim == 2:
+            if isinstance(value, np.ndarray) and value.ndim == 1 and len(value) > 3:  # a uniform array (u_A, u_K)
+                gl.glUniform1fv(loc, len(value), np.ascontiguousarray(value, np.float32))
+            elif isinstance(value, np.ndarray) and value.ndim == 2:
                 table = np.ascontiguousarray(value, np.float32)
                 if table.shape == (3, 3):
                     gl.glUniformMatrix3fv(loc, 1, gl.GL_TRUE, table)  # row-major in the array
@@ -259,30 +270,130 @@ class Renderer:
         height, width = source.shape[:2]
         ow, oh = params.geometry.output_size(width, height)
         spatial = slidermap.spatial(params.sliders, (ow, oh))
+        local = slidermap.local(params.sliders, (width, height))
         linear = np.zeros((oh, ow, 4), np.float32)
         out = np.zeros((oh, ow, 4), np.uint8)
-        for tx, ty, tw, th in tiles(ow, oh, tile or max(ow, oh)):
-            lin_tile, out_tile = self._render_tile(source, params, spatial, tx, ty, tw, th)
-            linear[ty:ty + th, tx:tx + tw] = lin_tile
-            out[ty:ty + th, tx:tx + tw] = out_tile
+        common = {
+            "u_transfer": params.transfer, **slidermap.uniforms(params.sliders, params.primaries),
+            "u_luma": LUMA[params.primaries], "u_ditherAmount": float(params.dither), "u_k": local["u_k"],
+            "u_srcSize": local["u_srcSize"],
+            **{k: v for k, v in spatial.items() if k.startswith("u_")},
+        }
+        active = {name for name in slidermap.SPATIAL_KEYS if spatial[name]} | {n for n in slidermap.LOCAL_STAGES if local[n]}
+        guides = self._analysis(source, local, common, active) if active & {"local", "definition"} else {}
+        try:
+            for tx, ty, tw, th in tiles(ow, oh, tile or max(ow, oh)):
+                lin_tile, out_tile = self._render_tile(source, params, spatial, local, common, active, guides, tx, ty, tw, th)
+                linear[ty:ty + th, tx:tx + tw] = lin_tile
+                out[ty:ty + th, tx:tx + tw] = out_tile
+        finally:
+            if guides:
+                gl.glDeleteTextures(len(guides), np.array(list(guides.values()), np.uint32))
         return linear, out
 
-    def _render_tile(self, source: np.ndarray, params: Params, spatial: dict, tx: int, ty: int, tw: int, th: int):
-        """Renders the tile (tx, ty, tw, th) of the output; the sharpness passes see a margin around it."""
+    # -- the analysis: the guides of the local sliders, from the whole source at a fixed size ----
+
+    @staticmethod
+    def _uniforms_of(p: dict, common: dict, local: dict) -> dict:
+        """The common uniforms, then those of the pass's group, then its own numbers."""
+        group = local["groups"].get(p.get("group"), {})
+        extra = {"u_dir": tuple(p["dir"])} if "dir" in p else {}
+        return {**common, **group, **p.get("uniforms", {}), **extra}
+
+    @staticmethod
+    def _resolve(run: list[dict], preset: set[str]) -> list[dict]:
+        """For every pass of `run` the texture each sampler reads: a name, with u_src defaulting to the pass before.
+
+        An entry given as a list names alternatives; the first one that exists at that point is used."""
+        reads, seen, previous = [], set(preset), "source"
+        for p in run:
+            r = {"u_src": None, **p.get("inputs", {})}
+            for sampler, v in r.items():
+                if isinstance(v, list):
+                    r[sampler] = next(n for n in v if n in seen)
+            reads.append({sampler: (previous if v is None else v) for sampler, v in r.items()})
+            seen.add(p["name"])
+            previous = p["name"]
+        return reads
+
+    def _run_chain(self, run: list[dict], textures: dict[str, int], keep: set[str], size: tuple[int, int],
+                   uniforms_for) -> None:
+        """Runs passes that all work on textures of `size`; frees every texture after its last read except `keep`."""
+        programs = dict(self.passes)
+        reads = self._resolve(run, set(textures))
+        last: dict[str, int] = {}
+        for i, r in enumerate(reads):
+            for name in r.values():
+                last[name] = i
+        for i, (p, r) in enumerate(zip(run, reads)):
+            f32 = p.get("format") == "f32"
+            target = self._texture(*size, gl.GL_RGBA32F if f32 else gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT if f32 else gl.GL_HALF_FLOAT,
+                                   None, linear=bool(p.get("linear")))
+            self._draw(programs[p["name"]], [(s, textures[n]) for s, n in r.items()], *size, target, uniforms_for(p))
+            textures[p["name"]] = target
+            for name in [n for n, at in last.items() if at == i and n in textures and n not in keep and n != p["name"]]:
+                gl.glDeleteTextures(1, np.array([textures.pop(name)], np.uint32))
+            if p["name"] not in last and p["name"] not in keep:  # nobody reads it
+                gl.glDeleteTextures(1, np.array([textures.pop(p["name"])], np.uint32))
+
+    def _analysis(self, source: np.ndarray, local: dict, common: dict, active: set[str]) -> dict[str, int]:
+        """The guide textures: the source goes through the first passes in chunks, is averaged to the analysis size,
+        and the analysis passes of chain.json turn that into guide_local and guide_definition."""
+        height, width = source.shape[:2]
+        aw, ah = local["analysis"]
+        chunk = int(self.analysis["chunk"])
+        programs = dict(self.passes)
+        first = [p for p in self.defs if p["name"] in self.analysis["chunkPasses"]]
+        acc = self._texture(aw, ah, gl.GL_RGBA32F, gl.GL_RGBA, gl.GL_FLOAT, np.zeros((ah, aw, 4), np.float32))
+        for y0 in range(0, height, chunk):
+            for x0 in range(0, width, chunk):
+                part = np.ascontiguousarray(source[y0:y0 + chunk, x0:x0 + chunk])
+                cw, ch = part.shape[1], part.shape[0]
+                textures = {"source": self._upload_source(part)}
+                self._run_chain(first, textures, {first[-1]["name"]}, (cw, ch),
+                                lambda p: self._uniforms_of(p, common, local) | {"u_srcOrigin": (x0, y0)})
+                result = textures.pop(first[-1]["name"])
+                nxt = self._texture(aw, ah, gl.GL_RGBA32F, gl.GL_RGBA, gl.GL_FLOAT, None)
+                self._draw(self.accumulate, [("u_src", result), ("u_acc", acc)], aw, ah, nxt,
+                           {"u_chunk": (x0, y0), "u_srcSize": (width, height)})
+                gl.glDeleteTextures(2, np.array([result, acc], np.uint32))
+                gl.glDeleteTextures(len(textures), np.array(list(textures.values()), np.uint32))
+                acc = nxt
+        run = [p for p in self.analysis["passes"] if _runs(p, active)]
+        textures = {"analysis": acc}
+        keep = {"guide_local", "guide_definition"}
+        self._run_chain(run, textures, keep, (aw, ah),
+                        lambda p: self._uniforms_of(p, common, local) | {"u_srcOrigin": (0, 0), "u_srcSize": (aw, ah)})
+        guides = {n: t for n, t in textures.items() if n in keep}
+        rest = [t for n, t in textures.items() if n not in keep]
+        if rest:
+            gl.glDeleteTextures(len(rest), np.array(rest, np.uint32))
+        return guides
+
+    def _upload_source(self, region: np.ndarray) -> int:
+        h, w = region.shape[:2]
+        if region.dtype == np.uint8:
+            return self._texture(w, h, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, region)
+        return self._texture(w, h, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT, region.astype(np.float32))
+
+    def _render_tile(self, source: np.ndarray, params: Params, spatial: dict, local: dict, common: dict, active: set[str],
+                     guides: dict[str, int], tx: int, ty: int, tw: int, th: int):
+        """Renders the tile (tx, ty, tw, th) of the output; the sharpness passes see a margin around it, and the
+        noise passes (before the geometry) a larger one."""
         height, width = source.shape[:2]
         ow, oh = params.geometry.output_size(width, height)
         m = spatial["margin"]
         # The area drawn: the tile and its margin, cut at the image edge. Everything after the geometry
-        # pass works on this area, and the result is cut back to the tile.
+        # pass works on this area, and the result is cut back to the tile. The passes before the geometry
+        # work on the source for a still larger area (the margin of the noise passes).
         ex, ey = max(0, tx - m), max(0, ty - m)
         ew, eh = min(ow, tx + tw + m) - ex, min(oh, ty + th + m) - ey
+        bm = m + local["preMargin"]
+        bx, by = max(0, tx - bm), max(0, ty - bm)
+        bw, bh = min(ow, tx + tw + bm) - bx, min(oh, ty + th + bm) - by
         geo = params.geometry
-        sx0, sy0, sw, sh = geo.source_region(width, height, ex, ey, ew, eh)
-        region = np.ascontiguousarray(source[sy0:sy0 + sh, sx0:sx0 + sw])
-        if region.dtype == np.uint8:
-            src = self._texture(sw, sh, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, region)
-        else:
-            src = self._texture(sw, sh, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_FLOAT, region.astype(np.float32))
+        sx0, sy0, sw, sh = geo.source_region(width, height, bx, by, bw, bh, local["preMargin"])
+        src = self._upload_source(np.ascontiguousarray(source[sy0:sy0 + sh, sx0:sx0 + sw]))
         # With an angle the offset and axes are those of the upright image (see geometry.frag).
         first, axis_x, axis_y = geo.upright_affine(width, height) if geo.is_straight else geo.affine(width, height)
         mapped = first if geo.is_straight else geo.source_texel(width, height, ex, ey)
@@ -290,27 +401,22 @@ class Renderer:
         left, top = (geo.crop[0], geo.crop[1]) if geo.crop is not None else (0, 0)
         rel = (0, 0) if geo.is_straight else (sx0, sy0)
         uniforms = {
+            **common,
             "u_straight": int(geo.is_straight), "u_rot": tuple(float(v) for v in geo.cos_sin),
             "u_shift": (float(left + 0.5 - uw / 2), float(top + 0.5 - uh / 2)),
             "u_centre": (float(uw / 2 - 0.5), float(uh / 2 - 0.5)), "u_max": (float(uw - 1), float(uh - 1)),
             "u_region": (sx0, sy0) if geo.is_straight else (0, 0),  # see geometry.frag
-            "u_transfer": params.transfer, **slidermap.uniforms(params.sliders, params.primaries),
-            "u_luma": LUMA[params.primaries], "u_offset": (mapped[0] - rel[0], mapped[1] - rel[1]), "u_axisX": axis_x, "u_axisY": axis_y,
-            "u_origin": (ex, ey), "u_ditherAmount": float(params.dither),
-            **{k: v for k, v in spatial.items() if k.startswith("u_")},
+            "u_offset": (mapped[0] - rel[0], mapped[1] - rel[1]), "u_axisX": axis_x, "u_axisY": axis_y,
+            "u_origin": (ex, ey), "u_srcOrigin": (sx0, sy0),
         }
-        active = {name for name in slidermap.SPATIAL_KEYS if spatial[name]}
-        run = [p for p in self.defs if p.get("when") is None or p["when"] in active]
-        reads = [{"u_src": None, **p.get("inputs", {})} for p in run]  # None: the pass before
+        run = [p for p in self.defs if _runs(p, active)]
+        reads = self._resolve(run, {"source", *guides})
         wanted: dict[str, int] = {}  # texture name -> index of the last pass that reads it
-        previous = "source"
-        for i, (p, r) in enumerate(zip(run, reads)):
-            for name in {previous if v is None else v for v in r.values()}:
+        for i, r in enumerate(reads):
+            for name in r.values():
                 wanted[name] = i
-            previous = p["name"]
         programs = dict(self.passes)
-        textures = {"source": src}
-        previous = "source"
+        textures = {"source": src, **guides}
         cw, ch = sw, sh
         linear = None
         for i, (p, r) in enumerate(zip(run, reads)):
@@ -323,16 +429,20 @@ class Renderer:
                 target = self._texture(cw, ch, gl.GL_RGBA8, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE, None)
             else:
                 target = self._texture(cw, ch, gl.GL_RGBA16F, gl.GL_RGBA, gl.GL_HALF_FLOAT, None)
-            inputs = [(sampler, textures[previous if v is None else v]) for sampler, v in r.items()]
-            extra = {"u_dir": tuple(p["dir"])} if "dir" in p else {}
-            self._draw(programs[name], inputs, cw, ch, target, {**uniforms, **extra})
+            inputs = [(sampler, textures[n]) for sampler, n in r.items()]
+            self._draw(programs[name], inputs, cw, ch, target, self._uniforms_of(p, uniforms, local))
             textures[name] = target
-            previous = name
-            for done in [n for n, last in wanted.items() if last == i and n in textures]:
+            for done in [n for n, last in wanted.items() if last == i and n in textures and n not in guides]:
                 gl.glDeleteTextures(1, np.array([textures.pop(done)], np.uint32))
         out = _read(cw, ch, gl.GL_UNSIGNED_BYTE, np.uint8, (tx - ex, ty - ey, tw, th))
-        gl.glDeleteTextures(len(textures), np.array(list(textures.values()), np.uint32))
+        gl.glDeleteTextures(len(textures) - len(guides), np.array([t for n, t in textures.items() if n not in guides], np.uint32))
         return linear, out
+
+
+def _runs(p: dict, active: set[str]) -> bool:
+    """Whether a pass of chain.json runs: it names no stage, or all the stages it names are set."""
+    when = p.get("when")
+    return when is None or set([when] if isinstance(when, str) else when) <= active
 
 
 def _read(width: int, height: int, kind: int, dtype, rect: tuple[int, int, int, int] | None = None) -> np.ndarray:

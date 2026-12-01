@@ -125,6 +125,15 @@ def clipped_share(out: np.ndarray, src: np.ndarray) -> float:
     return float(new.any(axis=-1).mean())
 
 
+def colour_lost(out: np.ndarray, src: np.ndarray, min_chroma: int = 40, keep: float = 0.3) -> float:
+    """Share of the colourful pixels of the input (max - min of the codes above `min_chroma`) whose chroma is
+    below `keep` of the input's afterwards: colours that ran to white, grey or black."""
+    o, s = out[TOP_STRIP:].astype(np.int16), src[TOP_STRIP:].astype(np.int16)
+    chroma_in, chroma_out = s.max(-1) - s.min(-1), o.max(-1) - o.min(-1)
+    colourful = chroma_in > min_chroma
+    return float(((chroma_out < keep * chroma_in) & colourful).sum() / max(colourful.sum(), 1))
+
+
 def star_detail(feat_out: dict, feat_in: dict) -> float:
     """Mean ratio of the Siemens star contrast (fundamental) out/in at the radii STAR_RADII."""
     def rings(feat: dict) -> dict[int, float]:
@@ -156,6 +165,7 @@ def evaluate(out: np.ndarray, src: np.ndarray, feat_out: dict, feat_in: dict, la
         "chroma_gain": chroma_ratio(out, src, layout),
         "hue": hue_error(feat_out, feat_in),
         "clipped": clipped_share(out, src),
+        "colour_lost": colour_lost(out, src),
         "star": star_detail(feat_out, feat_in),
     }
 

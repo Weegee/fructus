@@ -24,11 +24,11 @@ def renderer() -> fr.Renderer:
 
 
 class ChainTest(unittest.TestCase):
-    def test_passes_are_steps_1_4_8_12_13_14_15_in_order(self):
+    def test_passes_are_steps_1_2_4_6_8_11_12_13_14_15_in_order(self):
         chain = json.loads((fr.SHADER_DIR / "chain.json").read_text(encoding="utf-8"))
         steps = [p["step"] for p in chain["passes"]]
         self.assertEqual(steps, sorted(steps))
-        self.assertEqual(sorted(set(steps)), [1, 4, 8, 12, 13, 14, 15])
+        self.assertEqual(sorted(set(steps)), [1, 2, 4, 6, 8, 11, 12, 13, 14, 15])
         self.assertEqual([p["name"] for p in chain["passes"] if p["step"] == 13],
                          ["sharpen_encode", "sharpen_blur_x", "sharpen_blur_y", "sharpen"])
 
@@ -40,6 +40,9 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(stages["vignette"], "vignette")
         for name in ("linearize", "exposure", "tone", "geometry", "output"):
             self.assertIsNone(stages[name])
+        self.assertEqual(stages["local"], "local")
+        self.assertEqual(stages["definition"], "definition")
+        self.assertTrue(all(stages[n] == "noise" for n in stages if n.startswith("noise_")))
 
 
 class ReferenceTest(unittest.TestCase):

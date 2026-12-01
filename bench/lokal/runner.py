@@ -13,7 +13,7 @@ from PIL import Image
 
 from . import metrics as mt
 from .gpu import Gpu
-from .pipelines import CANDIDATES, STRENGTH_MAX, Job
+from .pipelines import CANDIDATES, LOCKED_STRENGTH, STRENGTH_MAX, Job
 
 # Slider code: values of the measurement series that this benchmark covers
 VALUES = {"SHA": (50, 100), "BRL": (-100, -50, 50, 100), "DEF": (25, 50, 75, 100), "NRD": (25, 50, 75, 100)}
@@ -116,7 +116,11 @@ def run(data: Path, measured: Path, out: Path, sliders: list[str], gpu: Gpu | No
         for cand in CANDIDATES[slider]:
             def render(s: float, cand=cand) -> np.ndarray:
                 return job.render(cand, slider, sign, s).rgba[..., :3]
-            s, got, reached = calibrate(render, value_of, target, STRENGTH_MAX[cand])
+            if cand == "mod" and (slider, value) in LOCKED_STRENGTH:
+                s = LOCKED_STRENGTH[(slider, value)]
+                got, reached = value_of(render(s)), True
+            else:
+                s, got, reached = calibrate(render, value_of, target, STRENGTH_MAX[cand])
             res = job.render(cand, slider, sign, s)
             res = job.render(cand, slider, sign, s)  # the second run is the timed one: programs are compiled
             img = np.ascontiguousarray(res.rgba[..., :3])
