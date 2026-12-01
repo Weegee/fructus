@@ -1,8 +1,9 @@
 # Sharpness decision (M3, plan step 13)
 
-Status 2026-12-01: **draft**. Unsharp mask on the luma of the sRGB-encoded colours, Gaussian
-radius relative to the output size, with the detail cut to ±21 codes (candidate d). Final once
-own photos have been compared and the shader runs on the test device.
+Status 2026-12-01: **in the chain** (step 13), not yet checked on the phone. Unsharp mask on the
+luma of the sRGB-encoded colours, Gaussian radius relative to the output size, with the detail cut
+to ±21 codes (candidate d). Final once own photos have been compared and the device test has run on
+the phone.
 
 ## Result
 
@@ -14,9 +15,11 @@ own photos have been compared and the shader runs on the test device.
 | Halo | detail `in − blur` cut to ±21 codes before the amount applies | halo at the 60/190 edge 0.29, 0.33, 0.34 of the contrast at v 50, 75, 100 (iPhone 0.29, 0.34, 0.36); noise gain stays within 4 % |
 | Threshold | none | the iPhone amplifies noise fully (σ 10 noise ×2.76 at v 50); a threshold of 2 codes gives ×2.43 |
 
-Shaders: `bench/kandidaten/spatial/sharpen_encode.frag`, `sharpen_blur.frag` (twice),
-`sharpen_apply.frag` (`u_limit` = 21 / 255 for candidate d). Four passes, the result stays in
-RGBA16F linear light for the output pass.
+Shaders in the chain: `sharpen_encode.frag`, `sharpen_blur.frag` (twice), `sharpen.frag` in
+`core/render/src/main/assets/shader/`; the scales are in `shader/sliders.json` (`sharpness`), the
+mapping in `SliderMapping.kt` and `bench/slidermap.py`. Four passes, the result stays in RGBA16F
+linear light for the output pass; at 0 they do not run. The candidates a, b and c remain in
+`bench/kandidaten/spatial/` for the comparison.
 
 ## Measured
 
@@ -31,7 +34,11 @@ trip; RMS in code steps, mean over v 25 to 100 (table and method: [spatial-messu
 | c luma, halo limit 0.4 of the local range | 4.86 | 4.61 | 3.06 | 5.35 | 0.41 | 2.58 | 8.3 ms |
 | **d luma, detail cut** | 2.72 | 3.85 | 3.02 | 5.31 | 0.34 | 3.05 | 6.8 ms |
 
-Times: AMD RX 6800 XT on Mesa, four passes, median of nine; the phone is untested.
+Times: AMD RX 6800 XT on Mesa, four passes, median of nine; the phone is untested. The chain
+(`spatial_ab.py sharpness`, candidate `chain`) gives the same table as candidate d to two decimals:
+noise 2.72, colour noise 3.85, steps 3.02, edge 5.31, halo over 0.13, 0.29, 0.33, 0.35 at v 25 to 100,
+noise gain 1.75, 2.66, 2.90, 3.05. Through the whole chain (upload, passes, read-back) a 12 MP
+export costs under 10 ms more with Sharpness set (RX 6800 XT, Mesa; the phone is untested).
 On the measured noise the model is the iPhone's within about 2.5 codes RMS, whose own noise
 is 4 to 10 codes.
 
@@ -47,6 +54,9 @@ is 4 to 10 codes.
   contrasts follows from `amount × 21`, which the iPhone does not do at 225 (no halo).
 - The luma weights: Rec. 601 on the codes gave 3.4 instead of 3.9 on colour noise in a NumPy
   check, not yet in the shader.
-- Export in tiles needs a margin of ⌈3σ⌉ px (11 px at 50 MP) around each tile.
-- Not decided: the order against step 12 (the plan puts it after the geometry, on the output
-  size); the preview at 2048 px follows from the relative radius.
+- Tiles: each tile is drawn with a margin of ⌈3σ⌉ + 1 px (12 px at 50 MP) and cut back; a tiled
+  export equals a single pass byte for byte (test `test_tiled_export_equals_single_pass_for_the_spatial_sliders`).
+- The order against step 12 is decided: the passes run after the geometry, on the output size, so
+  the radius follows a crop and the preview at 2048 px follows from the relative radius.
+- Each pass rounds to half floats itself; Mesa and this machine's GPU agree within 1 code in the
+  8-bit result, within 0.005 in the linear one (tolerance `linearAbs` in `cases.json`).
