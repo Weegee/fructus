@@ -144,15 +144,38 @@ class LivePreviewDeviceTest {
         fun params(exposure: Int) = RenderParams(PointSliders(exposure = exposure, shadows = 40), local = LocalSliders(brilliance = 30, definition = 20))
         GlesRenderer(assets).use { renderer ->
             renderer.renderLive(source, params(10))
-            val uploaded = renderer.sourceUploads
-            assertTrue("the first frame uploads the source", uploaded > 0)
+            assertTrue("the first frame uploads the source", renderer.sourceUploads > 0)
             for (exposure in 11..15) {
+                // Counted anew for every step: the plain preview below uploads its own pixels.
+                val uploaded = renderer.sourceUploads
                 val live = renderer.renderLive(source, params(exposure))
                 assertEquals("exposure $exposure uploaded source pixels again", uploaded, renderer.sourceUploads)
                 // The kept chunks must not change the picture: the plain preview uploads its own.
                 val worst = worstStep(renderer.renderPreview(source, params(exposure)), live.bitmap)
                 assertTrue("exposure $exposure: live differs from the plain preview by $worst steps", worst <= 1)
             }
+        }
+    }
+
+    @Test
+    fun aDraftStepKeepsTheGuidesAndTheRenderAfterTheDragIsExact() {
+        val source = preview12Mp()
+        fun params(exposure: Int) = RenderParams(PointSliders(exposure = exposure, shadows = 40), local = LocalSliders(brilliance = 30, definition = 20))
+        GlesRenderer(assets).use { renderer ->
+            val exact = renderer.renderLive(source, params(10)).stats.drawn
+            // Once more, as the first render of all compiles and uploads for longer than the guides may age.
+            renderer.renderLive(source, params(10))
+            // The drag: a step draws the chain with the guides it has, far fewer passes than the analysis and the chain.
+            val draft = renderer.renderLive(source, params(15), draft = true).stats.drawn
+            assertTrue("a draft step drew $draft passes, an exact one $exact", draft < exact / 2)
+            // The release: the same edit rendered exactly equals the plain preview, whatever the draft left in the cache.
+            val after = renderer.renderLive(source, params(15))
+            val worst = worstStep(renderer.renderPreview(source, params(15)), after.bitmap)
+            assertTrue("after the drag the live preview differs from the plain one by $worst steps", worst <= 1)
+            // Guides that are too old are made anew even in a draft.
+            Thread.sleep(GUIDE_REFRESH_MS + 30)
+            val late = renderer.renderLive(source, params(16), draft = true).stats.drawn
+            assertTrue("a draft after ${GUIDE_REFRESH_MS + 30} ms drew $late passes, an exact one $exact", late > exact / 2)
         }
     }
 
@@ -271,9 +294,9 @@ class LivePreviewDeviceTest {
     }
 
     /**
-     * Both ways measured on the same picture and drag. The surface time is what the app spends before it can go on
-     * (submitting the frame); the bitmap time includes the wait for the GPU in the readback, which is the cost the
-     * surface path removes. The surface must be within 33 ms and not slower than the bitmap.
+     * Both ways measured on the same picture and drag, rendered as drafts like the editor does. Both times include
+     * the wait for the GPU (the surface is handed a finished picture); the bitmap path adds the readback and the
+     * copy. The surface must be within 33 ms and not slower than the bitmap.
      */
     @Test
     fun aSliderDragOnTheSurfaceIsNotSlowerThanOnTheBitmap() {
@@ -288,8 +311,9 @@ class LivePreviewDeviceTest {
                     for (i in 0 until 60) {
                         val params = base.copy(sliders = base.sliders.copy(exposure = (i * 3) % 100 - 50))
                         val t0 = System.nanoTime()
-                        if (onSurface) checkNotNull(renderer.renderLiveSurface(source, params)) { renderer.displayFailure ?: "not drawn" }
-                        else renderer.renderLive(source, params)
+                        // Drafts, as the editor renders them while a slider is dragged.
+                        if (onSurface) checkNotNull(renderer.renderLiveSurface(source, params, draft = true)) { renderer.displayFailure ?: "not drawn" }
+                        else renderer.renderLive(source, params, draft = true)
                         times += (System.nanoTime() - t0) / 1e6f
                         reader.acquireLatestImage()?.close()
                     }

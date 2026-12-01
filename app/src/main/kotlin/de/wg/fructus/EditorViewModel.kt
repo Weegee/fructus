@@ -79,13 +79,17 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -96,7 +100,7 @@ enum class Screen { START, EDITOR }
  * Holds the session across rotation; the draft on disk carries it across process death
  * (T-ROT-1, T-PROC-1). The source is always read from the session copy, never from its URI.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class EditorViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app), PreviewSurfaceHost {
     private val store = DraftStore(File(app.filesDir, "session"))
     private val slots = IoSlots()
@@ -241,17 +245,30 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         viewModelScope.launch {
             // The crop area shows the whole upright image, so leaving or entering it renders again.
             // The way to the screen is part of the key: a new surface or another path draws the picture again.
-            snapshotFlow { Triple(controller.live, originalBitmap, controller.area == Area.CROP) to (surfaces to previewPath) }
+            // While a slider is dragged (the edit runs ahead of the history) the renders are drafts; the release commits,
+            // which changes the key once more, so the picture that stays is always an exact render.
+            snapshotFlow {
+                Triple(controller.live, originalBitmap, controller.area == Area.CROP) to
+                    Way(surfaces, previewPath, dragging = controller.live != controller.history.present)
+            }
                 .map { (key, way) ->
                     val (state, source, cropping) = key
-                    source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) } to way
+                    Triple(source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }, way, cropping)
                 }
                 .distinctUntilChanged()
+                .runningFold(null as Wanted?) { last, (next, way, cropping) ->
+                    Wanted(next, way, cropping, turnOnly = last != null && cropping && last.cropping && way == last.way && onlyTurned(last.next, next))
+                }
+                .filterNotNull()
+                // In the crop area a turn or mirror spins the picture that is already there into place. Its render waits
+                // until that has ended, so it does not share the GPU with the animation; several quick turns render once.
+                .debounce { if (it.turnOnly) CROP_TURN_RENDER_DELAY_MS else 0L }
                 .onEach { changedAt = System.nanoTime() }
                 .conflate()
-                .collect { (next, _) ->
+                .collect { wanted ->
+                    val next = wanted.next
                     if (next != null) {
-                        val shown = render(next.first, next.second)
+                        val shown = render(next.first, next.second, draft = wanted.way.dragging)
                         val g = next.second.geometry
                         when (shown) {
                             // On the surface the picture is already on screen; [preview] and its orientation stay
@@ -548,6 +565,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
+    /** One step of the preview loop: what to render, which way it reaches the screen, and whether it only turns the crop view. */
+    private class Wanted(val next: Pair<Bitmap, RenderParams>?, val way: Way, val cropping: Boolean, val turnOnly: Boolean)
+
+    /** How a render reaches the screen (a new surface or another path draws again) and whether a drag is under way. */
+    private data class Way(val surfaces: Int, val path: PreviewPath, val dragging: Boolean)
+
+    /** True when [b] is [a] turned or mirrored and nothing else. */
+    private fun onlyTurned(a: Pair<Bitmap, RenderParams>?, b: Pair<Bitmap, RenderParams>?): Boolean =
+        a != null && b != null && a.first === b.first && a.second.copy(geometry = b.second.geometry) == b.second
+
     /** The renderer, made on first use; call it on the preview thread only. */
     private fun glRenderer(): GlesRenderer =
         renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
@@ -561,12 +588,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         class AsBitmap(val image: ImageBitmap) : Shown
     }
 
-    private suspend fun render(source: Bitmap, params: de.wg.fructus.core.render.RenderParams): Shown =
+    private suspend fun render(source: Bitmap, params: RenderParams, draft: Boolean): Shown =
         withContext(gl) {
             try {
                 val r = glRenderer()
                 if (previewPath != PreviewPath.BITMAP && r.hasDisplay) {
-                    val drawn = r.renderLiveSurface(source, params)
+                    val drawn = r.renderLiveSurface(source, params, draft = draft)
                     if (drawn != null) {
                         val s = drawn.stats
                         if (perfLog) {
@@ -577,11 +604,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     // Not drawn: a source the surface cannot show, or a failure; the bitmap path takes over.
                     r.displayFailure?.let { if (handoff.leaving) Log.d(PERF_TAG, "frame lost with its surface: $it") else failSurface(it) }
                 }
-                val frame = r.renderLive(source, params)
+                val frame = r.renderLive(source, params, draft = draft)
                 val s = frame.stats
                 if (perfLog) {
                     Log.d(PERF_TAG, "preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.copyMs, s.drawn, s.reused))
                 }
+                // Hands the pixels to the GPU now, between two frames, instead of inside the frame that first draws them.
+                frame.bitmap.prepareToDraw()
                 Shown.AsBitmap(frame.bitmap.asImageBitmap())
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
@@ -919,6 +948,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         /** The application the housekeeping ran for; it runs once per process. */
         val startedFor = java.util.concurrent.atomic.AtomicReference<Application?>(null)
         const val THUMB_EDGE = 192
+
+        /** How long the render of a turn waits in the crop area: the spin of the crop canvas (220 ms) and a few frames. */
+        const val CROP_TURN_RENDER_DELAY_MS = 260L
 
         /** Preview long edge never shrinks below this under memory pressure. */
         const val MIN_PREVIEW_EDGE = 512

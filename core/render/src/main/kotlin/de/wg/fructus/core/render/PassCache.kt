@@ -22,6 +22,9 @@ internal class PassCache(private val budgetBytes: Long) {
     /** The entry of [name] when it was made from the inputs named by [key]. */
     fun hit(name: String, key: Long): Entry? = entries[name]?.takeIf { it.key == key }
 
+    /** The entry of [name] whatever it was made from: for a draft render that takes a guide as it is. */
+    fun peek(name: String): Entry? = entries[name]
+
     /** Whether the cache holds [texture]; the renderer must not free it then. */
     fun owns(texture: Int): Boolean = texture in owned
 

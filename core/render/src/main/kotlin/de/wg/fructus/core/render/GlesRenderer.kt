@@ -24,6 +24,16 @@ private const val POOL_BYTES = 96L shl 20
 /** Bitmaps of the live preview ring; one is on screen, the Compose pipeline may still hold the one before. */
 private const val RING_SIZE = 4
 
+/** How old the guides of the local sliders may get in a draft render of the live preview, in milliseconds. */
+const val GUIDE_REFRESH_MS = 120L
+
+/** EGL_IMG_context_priority: the attribute and its lowest level. */
+private const val EGL_CONTEXT_PRIORITY_LEVEL_IMG = 0x3100
+private const val EGL_CONTEXT_PRIORITY_LOW_IMG = 0x3103
+
+/** The textures the analysis leaves for the chain. */
+private val GUIDES = setOf("guide_local", "guide_definition", "guide_gym")
+
 /** The renderer could not set up OpenGL ES or a shader failed. */
 class RenderException(message: String) : RuntimeException(message)
 
@@ -158,8 +168,12 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
                 EGL14.EGL_NONE,
             )) ?: throw RenderException("no OpenGL ES 3 pbuffer configuration")
+            // Low priority where the driver knows the idea: when the window and this chain both have work for the GPU,
+            // the frame of the window goes first. The picture arrives a moment later, the sliders keep moving.
+            val lowPriority = EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS)?.split(' ')?.contains("EGL_IMG_context_priority") == true
+            val priority = if (lowPriority) intArrayOf(EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_LOW_IMG) else intArrayOf()
             context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
-                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3) + priority + intArrayOf(EGL14.EGL_NONE), 0)
             if (context == EGL14.EGL_NO_CONTEXT) throw RenderException("eglCreateContext failed")
             surface = EGL14.eglCreatePbufferSurface(display, config,
                 intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
@@ -315,9 +329,13 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * the render before, so a slider only runs the passes from its stage on. The result is read straight into one
      * of a ring of bitmaps, premultiplied by the shader, without a pass over the pixels on the CPU. Call it on
      * the thread of this renderer; the bitmap stays valid for the next [RING_SIZE] - 1 calls.
+     *
+     * With [draft] (a slider is being dragged) the guides of the local sliders may be up to [GUIDE_REFRESH_MS] old:
+     * a step of Exposure, Black Point, Warmth or Tint then runs the few passes of the chain instead of the whole
+     * analysis as well. The render after the drag passes false and is exact.
      */
-    fun renderLive(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): LiveFrame {
-        val r = live(source, params, longEdge, false)!!
+    fun renderLive(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE, draft: Boolean = false): LiveFrame {
+        val r = live(source, params, longEdge, false, draft)!!
         return LiveFrame(r.bitmap!!, r.stats)
     }
 
@@ -371,17 +389,17 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * whose colours the surface cannot carry, a picture larger than one texture, a lost surface; [displayFailure]
      * says which when it is an error): the caller then calls [renderLive].
      */
-    fun renderLiveSurface(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE): SurfaceFrame? {
+    fun renderLiveSurface(source: Bitmap, params: RenderParams, longEdge: Int = PREVIEW_LONG_EDGE, draft: Boolean = false): SurfaceFrame? {
         if (windowSurface == EGL14.EGL_NO_SURFACE) return null
         // A window surface carries no colour profile: only sRGB pictures look the same there as in a bitmap.
         if (source.config != Bitmap.Config.ARGB_8888 || source.colorSpace != ColorSpace.get(ColorSpace.Named.SRGB)) return null
-        val r = live(source, params, longEdge, true) ?: return null
+        val r = live(source, params, longEdge, true, draft) ?: return null
         return SurfaceFrame(r.size.width, r.size.height, r.stats)
     }
 
     private class LiveResult(val bitmap: Bitmap?, val size: PixelSize, val stats: LiveStats)
 
-    private fun live(source: Bitmap, params: RenderParams, longEdge: Int, display: Boolean): LiveResult? {
+    private fun live(source: Bitmap, params: RenderParams, longEdge: Int, display: Boolean, draft: Boolean): LiveResult? {
         val started = System.nanoTime()
         val full = PixelSize(source.width, source.height)
         val target = previewSize(full, longEdge)
@@ -417,7 +435,9 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         scoped {
             try {
                 val keys = HashMap<String, Long>()
-                val guides = if ("local" in frame.active || "definition" in frame.active || "gym" in frame.active) analyse(tileSource, frame, keys) else emptyMap()
+                val guides = if ("local" in frame.active || "definition" in frame.active || "gym" in frame.active) {
+                    (if (draft) keptGuides(tileSource, frame, keys) else null) ?: analyse(tileSource, frame, keys)
+                } else emptyMap()
                 try {
                     renderTile(tileSource, frame, guides, PixelRect(0, 0, size.width, size.height), false, keys, buffer, display)
                 } finally {
@@ -639,6 +659,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val (aw, ah) = frame.local.analysis.let { it.width to it.height }
         val first = passes.filter { it.name in analysis.chunkPasses }
         val live = cache
+        val before = liveNames.toSet()
         // The key of the summed analysis image: the pixels and the uniforms of the chunk passes.
         var accKey: Long? = null
         if (live != null && keys != null && source.identity != 0L) {
@@ -662,7 +683,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         }
         val run = analysis.passes.filter { runs(it, frame.active) }
         val textures = hashMapOf("analysis" to acc)
-        val keep = setOf("guide_local", "guide_definition", "guide_gym")
+        val keep = GUIDES
         if (keys != null) {
             if (accKey != null) keys["analysis"] = accKey else keys.remove("analysis")
         }
@@ -673,7 +694,34 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val guides = textures.filterKeys { it in keep }
         textures.filterKeys { it !in keep }.values.forEach { release(it) }
         checkError("analysis")
+        if (live != null && keys != null) {
+            analysisNames = liveNames - before
+            analysedAt = System.nanoTime()
+            analysedSource = source.identity
+        }
         return guides
+    }
+
+    /** What the last analysis of the live preview left in the cache, and when and from which pixels it was made. */
+    private var analysisNames: Set<String> = emptySet()
+    private var analysedAt = 0L
+    private var analysedSource = 0L
+
+    /**
+     * The guides of the last analysis for a draft render, when they are still in the live cache, made from the same
+     * pixels and at most [GUIDE_REFRESH_MS] old; null when the analysis has to run. Each guide keeps the key it was
+     * made with, so every pass that reads it is keyed by what it really read and a later exact render draws anew.
+     */
+    private fun keptGuides(source: TileSource, frame: Frame, keys: MutableMap<String, Long>): Map<String, Int>? {
+        val live = cache ?: return null
+        if (source.identity == 0L || source.identity != analysedSource) return null
+        if (System.nanoTime() - analysedAt > GUIDE_REFRESH_MS * 1_000_000L) return null
+        val wanted = analysis.passes.filter { it.name in GUIDES && runs(it, frame.active) }.map { it.name }
+        val kept = wanted.associateWith { live.peek(it) ?: return null }
+        liveNames += analysisNames
+        kept.forEach { (name, entry) -> keys[name] = entry.key }
+        reusedCount += kept.size
+        return kept.mapValues { it.value.texture }
     }
 
     /** The pieces of [size] the analysis reads the source in. */
@@ -697,7 +745,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             val x0 = rect.left
             val y0 = rect.top
             val piece = if (live != null && source.identity != 0L) {
-                live.reuseOrDraw(chunkName(x0, y0), regionKey(source.identity, rect), free = ::delete, bytesOf = ::textureBytes) { upload(source, rect) }
+                live.reuseOrDraw(chunkName(x0, y0), regionKey(source.identity, rect), force = true, free = ::delete, bytesOf = ::textureBytes) { upload(source, rect) }
             } else {
                 upload(source, rect)
             }
@@ -812,6 +860,9 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val out: ByteBuffer
         if (display) {
             // Zero copy: the picture goes from its texture to the display surface, nothing is read back.
+            // The screen takes the frame only when the GPU has finished it: the window draws the surface as a texture
+            // and would otherwise wait in its own frame for all the passes above, and stutter with a long chain.
+            GLES30.glFinish()
             present(textures.getValue("output"))
             out = ByteBuffer.allocate(0)
         } else {

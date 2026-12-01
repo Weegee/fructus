@@ -23,6 +23,17 @@ class PassCacheTest {
     }
 
     @Test
+    fun peekFindsAnEntryWhateverItWasMadeFrom() {
+        val cache = PassCache(1000)
+        val e = entry(7, 1)
+        cache.offer("guide_local", e)
+        assertSame(e, cache.peek("guide_local"))
+        assertNull(cache.peek("guide_definition"))
+        cache.take("guide_local")
+        assertNull(cache.peek("guide_local"))
+    }
+
+    @Test
     fun theBudgetKeepsTheFirstPassesAndRefusesTheLaterOnes() {
         val cache = PassCache(250)
         assertTrue(cache.offer("linearize", entry(1, 1)))

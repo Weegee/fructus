@@ -201,15 +201,29 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   `FructusPerf` ("surface path off, using bitmaps: ..."). The crop area and Compare keep using bitmaps.
   Debug switch: `adb shell am start -n de.wg.fructus/.MainActivity --es preview_path surface|bitmap|auto`
   (debuggable builds only; the default is auto: surface, bitmap as fallback).
+- The window comes first. The window draws the preview surface as a texture and would wait in its own frame for
+  the GPU work behind a new picture, so a picture goes to the surface only when the GPU has finished it (`glFinish`
+  before the swap). The render context asks for low priority (`EGL_IMG_context_priority`), so the frame of the
+  window goes first when both have work for the GPU.
+- Draft renders. While a slider is dragged (the edit runs ahead of the undo history) the view model renders with
+  `draft = true`: the guides of the local sliders may then be up to 120 ms old (`GUIDE_REFRESH_MS`), so a step of
+  Exposure, Black Point, Warmth or Tint with Shadows, Brilliance or Definition set draws 5 passes instead of 20.
+  The release commits and renders once more without `draft`: the picture that stays is exact.
 - Turn and mirror: the screen draws the preview it has, turned to the new orientation on the GPU (`graphicsLayer`
-  spin or flip, 220 ms), and swaps in the new render when it arrives. `Orientation.kt` holds the maths.
+  spin or flip, 220 ms), and swaps in the new render when it arrives. In the crop area that render waits 260 ms
+  (`CROP_TURN_RENDER_DELAY_MS`), until the spin has ended. `Orientation.kt` holds the maths.
+- Crop view: the canvas draws lines and rectangles only (the GPU draws them directly; a stroked path of the frame's
+  size is rasterised on the CPU for every frame that changes it). A drag is read only where the canvas, the angle
+  and the ruler are drawn, so a step composes and lays out nothing; the ruler's scale is one layer that a drag
+  shifts. Accessibility services read the angle at rest, the committed one.
 - Frame rate: `HighFrameRate` asks for `REQUESTED_FRAME_RATE_CATEGORY_HIGH`. Nothing else sets a rate.
 - Measure on the phone: `adb logcat -s FructusPerf` prints per update `render`, `copy`, passes drawn and cached and the
   latency to the new preview, and once a second the frame count, median, p90 and janky frames. In a release build
   the lines appear only after `adb shell setprop log.tag.FructusPerf DEBUG` and a restart of the app; debug builds
   always print them. UNVERIFIED until run.
   Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, the surface equals the bitmap,
-  export unchanged, median at most 33 ms on 12 MP, both paths timed) and `FrameTimeDeviceTest` (app: slider drag and
-  turns at 120 Hz on each path, p90 at most 8.3 ms, at most 1 % janky).
+  export unchanged, a draft step keeps the guides, median at most 33 ms on 12 MP, both paths timed) and the
+  frame-time gate (`make test-frames`, see [building.md](building.md): slider drag, turns and straighten on the
+  release-like build, p90 at most 8.3 ms, at most 1 % late frames).
 - `bench/perf_passes.py [stage...]` times the chain pass by pass with Mesa (glFinish after each draw), to find the
   expensive passes without the phone.
