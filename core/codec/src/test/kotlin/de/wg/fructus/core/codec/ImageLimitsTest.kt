@@ -9,25 +9,80 @@ import org.junit.Test
 
 class ImageLimitsTest {
     private val gib = 1L shl 30
+    private val mib = 1L shl 20
 
     @Test
-    fun fiftyMegapixelsNeedAboutHalfAGigabyte() {
-        val needed = ImageLimits.exportPeakBytes(8160, 6120)
-        assertTrue("$needed", needed in (400L shl 20)..(700L shl 20))
+    fun fiftyMegapixelsOfJpegNeedAboutThreeQuartersOfAGigabyte() {
+        val needed = ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.JPEG)
+        assertTrue("$needed", needed in (700L shl 20)..(900L shl 20))
+    }
+
+    @Test
+    fun theEstimateCoversEveryPhaseOfEveryFormat() {
+        val pixels = 8160L * 6120
+        for (format in ImageFormat.entries) {
+            val needed = ImageLimits.exportPeakBytes(8160, 6120, format)
+            // Decoding a non-8-bit source, rendering, and the encode of the format: none may exceed the estimate.
+            assertTrue("$format decode", needed >= pixels * 12)
+            assertTrue("$format render", needed >= pixels * 8)
+        }
+        // The encode: bitmap and native copy (8) come on top of what the encoder holds, so it is the worst phase.
+        assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.JPEG) >= pixels * (4 + 4 + 6))
+        assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.WEBP) >= pixels * (4 + 4 + 8))
+        assertTrue(ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.PNG) >= pixels * (4 + 4 + 12))
+    }
+
+    @Test
+    fun theWorstFormatIsCountedWithoutAFormat() {
+        val worst = ImageFormat.entries.maxOf { ImageLimits.exportPeakBytes(4000, 3000, it) }
+        assertEquals(worst, ImageLimits.exportPeakBytes(4000, 3000))
+        assertTrue(ImageLimits.exportPeakBytes(4000, 3000, ImageFormat.PNG) > ImageLimits.exportPeakBytes(4000, 3000, ImageFormat.JPEG))
+    }
+
+    @Test
+    fun heifIsEncodedAsJpeg() {
+        assertEquals(
+            ImageLimits.exportPeakBytes(4000, 3000, ImageFormat.JPEG),
+            ImageLimits.exportPeakBytes(4000, 3000, ImageFormat.HEIF),
+        )
+    }
+
+    @Test
+    fun theEstimateGrowsWithThePixelCount() {
+        val small = ImageLimits.exportPeakBytes(2000, 1500, ImageFormat.JPEG)
+        val large = ImageLimits.exportPeakBytes(4000, 3000, ImageFormat.JPEG)
+        assertTrue(large > small)
+        // 4000 x 3000 has 9 MP more than 2000 x 1500, and the JPEG encode costs 14 bytes a pixel.
+        assertEquals(9_000_000L * 14, large - small)
     }
 
     @Test
     fun fiftyMegapixelsFitIntoTwoGigabytesFree() {
         ImageLimits.requireExportFits(8160, 6120, 2 * gib)
+        ImageLimits.requireExportFits(8160, 6120, 2 * gib, ImageFormat.JPEG)
     }
 
     @Test
     fun fiftyMegapixelsDoNotFitIntoSixHundredMegabytesFree() {
         try {
-            ImageLimits.requireExportFits(8160, 6120, 600L shl 20)
+            ImageLimits.requireExportFits(8160, 6120, 600L * mib, ImageFormat.JPEG)
             fail("expected ImageTooLargeException")
         } catch (e: ImageTooLargeException) {
             assertEquals(49, e.megapixels)
+            assertTrue(e.neededBytes > e.availableBytes - ImageLimits.RESERVE)
+        }
+    }
+
+    @Test
+    fun aPngNeedsMoreFreeMemoryThanAJpegOfTheSameSize() {
+        // Free memory between the two estimates: the JPEG fits, the PNG repack does not.
+        val between = (ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.JPEG) + ImageLimits.exportPeakBytes(8160, 6120, ImageFormat.PNG)) / 2 +
+            ImageLimits.RESERVE
+        ImageLimits.requireExportFits(8160, 6120, between, ImageFormat.JPEG)
+        try {
+            ImageLimits.requireExportFits(8160, 6120, between, ImageFormat.PNG)
+            fail("expected ImageTooLargeException")
+        } catch (e: ImageTooLargeException) {
             assertTrue(e.neededBytes > e.availableBytes - ImageLimits.RESERVE)
         }
     }

@@ -52,7 +52,7 @@ object Codec {
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             fullWidth = info.size.width
             fullHeight = info.size.height
-            if (maxLongEdge == null) ImageLimits.requireExportFits(fullWidth, fullHeight, availableBytes)
+            if (maxLongEdge == null) ImageLimits.requireExportFits(fullWidth, fullHeight, availableBytes, format)
             else if (ImageLimits.tooManyPixels(fullWidth, fullHeight)) throw ImageTooLargeException(fullWidth, fullHeight)
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
