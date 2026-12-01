@@ -13,8 +13,8 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   | Step | Pass | What it does |
   | --- | --- | --- |
   | 1 | `linearize` | undoes the sRGB curve (sRGB and Display P3) |
-  | 4 | `exposure` | multiplies linear light by 2^EV |
-  | 8 | `contrast` | power curve around 18.45 % grey on the luminance |
+  | 4 | `exposure` | Black Point and Exposure in linear light, then a clip per channel to the Display P3 range |
+  | 8 | `tone` | Highlights, Shadows −, Brightness, Contrast, Warmth, Tint, Saturation, Vibrance, then the same clip |
   | 12 | `geometry` | quarter turns, mirror, crop; exact, no resampling |
   | 15 | `output` | fits colours into range at constant luminance, applies the sRGB curve, dithers by one 8-bit step |
 
@@ -22,7 +22,12 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
   the source, or the crop size.
 - The preview draws the source scaled to 2048 px on the long edge in one pass.
-- Slider values do not map to these numbers yet; that comes with the measurements of M3.
+- `shader/sliders.json` holds the scales and curve tables measured on the iPhone. `SliderMapping.kt`
+  (app) and `bench/slidermap.py` (Linux) turn slider values into the uniforms of the two passes;
+  `bench/referenz/mapping-check.json` ties them together. A stage that is not set costs nothing, so an
+  unedited image stays exact. Step 6 is free for the local sliders (Shadows +, Brilliance).
+  Which model each slider uses and how well it fits: [entscheidungen/point-tone.md](entscheidungen/point-tone.md)
+  and [entscheidungen/point-colour.md](entscheidungen/point-colour.md).
 
 ## Check the shaders on Linux
 
@@ -40,6 +45,12 @@ and commit them with the shader change:
 ```sh
 LIBGL_ALWAYS_SOFTWARE=1 python3 bench/referenz.py generate
 ```
+
+## Compare the chain with the iPhone
+
+`bench/messreihe/compare.py` renders the originals of the slider measurements through the chain
+and prints the error per slider in code steps; the command is in
+[entscheidungen/point-messung.md](entscheidungen/point-messung.md).
 
 ## Compare the phone with Mesa
 
