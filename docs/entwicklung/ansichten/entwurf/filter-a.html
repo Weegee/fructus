@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Filter A</title>
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="filter.css">
+<script src="mock.js"></script>
+<script src="filter.js"></script>
+</head>
+<body>
+<script>
+// A: one row of thumbnails, the strength slider below it, always in the same place (like Anpassen).
+document.body.innerHTML = topBar + canvas() + actions +
+  `<div class="fstrip" role="radiogroup" aria-label="Filter">${FILTERS.map((_, i) => tile(i)).join('')}</div>
+  <div class="sliderzone">
+    <div class="sliderhead"><b>Stärke</b>${valueBtn(STRENGTH)}</div>
+    <div class="sliderrow"><button class="iconbtn" aria-label="Weniger">${ICON.remove}</button>${slider(STRENGTH)}<button class="iconbtn" aria-label="Mehr">${ICON.add}</button></div>
+  </div>` + nav;
+// the strip opens scrolled so that the chosen filter is visible
+const strip = document.querySelector('.fstrip'), on = strip.querySelector('.on');
+strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2;
+</script>
+</body>
+</html>
