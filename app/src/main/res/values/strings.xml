@@ -151,4 +151,5 @@
     <string name="filter_none_selected">No filter, selected</string>
     <string name="filter_none_not_selected">No filter, not selected</string>
     <string name="filter_reset">Reset filter</string>
+    <string name="filter_strength_reset">%1$d percent, tap to set to 100</string>
 </resources>

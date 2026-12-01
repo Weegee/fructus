@@ -99,6 +99,7 @@ fun EditorScreen(
     onClose: () -> Unit,
     onDone: () -> Unit,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    filterThumbnails: Map<String?, android.graphics.Bitmap> = emptyMap(),
 ) {
     val shown = if (controller.comparing) original else preview ?: original
     // The crop area works on the whole upright image; its size follows from the source and the turns.
@@ -115,7 +116,7 @@ fun EditorScreen(
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             EditorTopBar(controller.hasChanges, onClose, onDone, insets = false)
-                            ToolChoice(controller, upright)
+                            ToolChoice(controller, upright, filterThumbnails)
                             // The crop area has more to reach than the tool areas, so its ruler scrolls with it.
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
@@ -132,7 +133,7 @@ fun EditorScreen(
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth())
-                    ToolZone(controller, upright)
+                    ToolZone(controller, upright, filterThumbnails)
                 }
             }
         }
@@ -157,18 +158,19 @@ private fun ImageArea(controller: EditorController, original: ImageBitmap?, show
 
 /** Action row and the controls of the active area. */
 @Composable
-private fun ToolZone(controller: EditorController, upright: ImageSize?) {
-    ToolChoice(controller, upright)
+private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>) {
+    ToolChoice(controller, upright, filterThumbnails)
     ToolValue(controller, upright)
 }
 
 /** Action row and the tool row of the active area. */
 @Composable
-private fun ToolChoice(controller: EditorController, upright: ImageSize?) {
+private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>) {
     ActionRow(controller)
     when (controller.area) {
         Area.ADJUST -> ToolRow(controller)
         Area.CROP -> CropRow(controller, upright)
+        Area.FILTER -> FilterRow(controller, filterThumbnails)
         else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
     }
@@ -178,6 +180,7 @@ private fun ToolChoice(controller: EditorController, upright: ImageSize?) {
 @Composable
 private fun ToolValue(controller: EditorController, upright: ImageSize?) {
     if (controller.area == Area.CROP) return AngleZone(controller, upright)
+    if (controller.area == Area.FILTER) return FilterStrengthZone(controller)
     if (controller.area != Area.ADJUST) return
     val tool = controller.selected
     if (tool == null) AutoZone(controller) else SliderZone(controller, tool)

@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -154,6 +155,7 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
                 onClose = onLeaveEditor,
                 onDone = model::openExport,
                 snackbar = snackbar,
+                filterThumbnails = model.filterThumbnails.collectAsState().value,
             )
             model.exportSheet?.let { sheet ->
                 ExportSheet(

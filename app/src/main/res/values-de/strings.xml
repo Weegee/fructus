@@ -135,4 +135,5 @@
     <string name="filter_none_selected">Kein Filter, ausgewählt</string>
     <string name="filter_none_not_selected">Kein Filter, nicht ausgewählt</string>
     <string name="filter_reset">Filter zurücksetzen</string>
+    <string name="filter_strength_reset">%1$d Prozent, tippen setzt auf 100</string>
 </resources>
