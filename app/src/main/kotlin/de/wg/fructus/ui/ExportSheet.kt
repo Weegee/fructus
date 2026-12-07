@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -35,6 +36,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,6 +83,9 @@ sealed interface ReplaceState {
     data object Direct : ReplaceState
     data object AfterPrompt : ReplaceState
 
+    /** Android hid the location: tapping the row explains and asks for the location access once. */
+    data object AskLocation : ReplaceState
+
     /** [reason] null: the draft does not know its source (written before M6). */
     data class Unavailable(val reason: Blocked?) : ReplaceState
 }
@@ -109,6 +114,8 @@ data class ExportSheetState(
     val failure: FailureKind? = null,
     /** What the rule "Optimal is never larger than the original" did to the finished file. */
     val note: SizeNote = SizeNote.NONE,
+    /** The dialog that explains why Fructus asks for the location access is open. */
+    val locationDialog: Boolean = false,
 )
 
 /** Actions of the export sheet. */
@@ -121,6 +128,10 @@ class ExportActions(
     val onCopyAndDelete: () -> Unit = {},
     val onOptions: (ExportOptions) -> Unit = {},
     val onFormatPage: () -> Unit = {},
+    /** "Continue" in the location dialog: Android's own question follows. */
+    val onLocationContinue: () -> Unit = {},
+    /** "Not now" in the location dialog. */
+    val onLocationDecline: () -> Unit = {},
 )
 
 /** The export sheet (variant A, qhw-nf6) with its second page "Format and size" (variant A, na9-evj). */
@@ -159,6 +170,19 @@ fun ExportSheet(state: ExportSheetState, actions: ExportActions) {
             else MainPage(state, actions, onFormat = { formatPage = true; actions.onFormatPage() })
         }
     }
+    if (state.locationDialog) LocationDialog(actions)
+}
+
+/** Why Fructus asks for the location access, before Android asks (fq28jk, variant P1). */
+@Composable
+private fun LocationDialog(actions: ExportActions) {
+    AlertDialog(
+        onDismissRequest = actions.onLocationDecline,
+        title = { Text(stringResource(R.string.location_title)) },
+        text = { Text(stringResource(R.string.location_body)) },
+        confirmButton = { TextButton(onClick = actions.onLocationContinue) { Text(stringResource(R.string.location_continue)) } },
+        dismissButton = { TextButton(onClick = actions.onLocationDecline) { Text(stringResource(R.string.location_not_now)) } },
+    )
 }
 
 @Composable
@@ -185,7 +209,8 @@ private fun MainPage(state: ExportSheetState, actions: ExportActions, onFormat: 
             }
             ActionButton(R.drawable.ic_save, R.string.export_save, stringResource(R.string.export_save_detail),
                 if (state.copyAndDelete) Kind.TONAL else Kind.FILLED, enabled, actions.onSaveCopy)
-            val replaceOk = state.replace == ReplaceState.Direct || state.replace == ReplaceState.AfterPrompt
+            val replaceOk = state.replace == ReplaceState.Direct || state.replace == ReplaceState.AfterPrompt ||
+                state.replace == ReplaceState.AskLocation
             // Replacing changes the original, so it does not look like the main action.
             ActionButton(R.drawable.ic_replace, R.string.export_replace, stringResource(replaceDetail(state.replace)),
                 Kind.OUTLINED, enabled && replaceOk, actions.onReplace)
@@ -272,6 +297,7 @@ private fun replaceDetail(r: ReplaceState): Int = when (r) {
     ReplaceState.Checking -> R.string.export_replace_checking
     ReplaceState.Direct -> R.string.export_replace_direct
     ReplaceState.AfterPrompt -> R.string.export_replace_prompt
+    ReplaceState.AskLocation -> R.string.export_replace_ask_location
     is ReplaceState.Unavailable -> when (r.reason) {
         Blocked.FORMAT_CHANGES -> R.string.export_replace_heic
         Blocked.READ_ONLY_PICKER -> R.string.export_replace_picker

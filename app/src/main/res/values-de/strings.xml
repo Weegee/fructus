@@ -49,6 +49,11 @@
     <string name="export_replace_read_only">Die Quell-App erlaubt nur Lesen</string>
     <string name="export_replace_revoked">Datei fehlt oder Zugriff wurde entzogen</string>
     <string name="export_replace_gone">Original nicht mehr vorhanden. Nutze „Als Kopie speichern“.</string>
+    <string name="export_replace_ask_location">Fragt einmal nach dem Zugriff auf den Standort</string>
+    <string name="location_title">Standortzugriff erlauben?</string>
+    <string name="location_body">Android blendet aus, wo dieses Foto aufgenommen wurde. Um es zu ersetzen, ohne das zu verlieren, braucht Fructus einmalig den Standortzugriff von Android. Fructus behält den Standort nur in der Datei; nichts verlässt dein Handy.</string>
+    <string name="location_continue">Weiter</string>
+    <string name="location_not_now">Nicht jetzt</string>
     <string name="export_replace_location">Android verbirgt den Standort, Ersetzen würde ihn löschen</string>
     <string name="export_replace_unknown">Quelle unbekannt, Bild neu öffnen</string>
     <string name="export_share">Teilen</string>

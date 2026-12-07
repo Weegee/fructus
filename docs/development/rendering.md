@@ -206,7 +206,8 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   before the swap). The render context asks for low priority (`EGL_IMG_context_priority`), so the frame of the
   window goes first when both have work for the GPU.
 - Draft renders. While a slider is dragged (the edit runs ahead of the undo history) the view model renders with
-  `draft = true`: the guides of the local sliders may then be up to 120 ms old (`GUIDE_REFRESH_MS`), so a step of
+  `draft = true`: the guides of the local sliders may then be up to 300 ms old (`GUIDE_REFRESH_MS`; a refresh
+  draws 20 passes instead of 5, so it is a late frame), so a step of
   Exposure, Black Point, Warmth or Tint with Shadows, Brilliance or Definition set draws 5 passes instead of 20.
   The release commits and renders once more without `draft`: the picture that stays is exact.
 - Turn and mirror: the screen draws the preview it has, turned to the new orientation on the GPU (`graphicsLayer`

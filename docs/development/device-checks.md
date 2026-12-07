@@ -19,7 +19,7 @@ replaces your new intent. The photo does not open and the start view shows the d
 2. Install the release APK from `make release` (or `make release-smoke`): `adb install -r app/build/outputs/apk/release/app-release.apk`.
    Expected: `Success`.
 3. Open a photo from the picker, move Exposure, Contrast and Saturation, tap **Done**, **Save as copy**.
-   Expected: the message "Saved as a copy in Pictures/Fructus." and the copy keeps date, camera and location in Files or Photos.
+   Expected: the message "Saved as a copy in Pictures/Fructus." and the copy keeps date and camera in Files or Photos. It keeps the location only when Fructus may read locations (step 12a); before that Android hides it and the copy has none.
 4. Open a camera photo with HDR, save a copy with **Keep HDR** on.
    Expected: the copy still shows the bright areas glowing, as the original does.
 
@@ -50,13 +50,16 @@ replaces your new intent. The photo does not open and the start view shows the d
 13. Start **Replace original** on a large photo and swipe the app away during the save, then start Fructus.
     Expected: either the original is back as it was, or the message says the unedited image is in the draft. No photo is lost.
 
+12a. Open a photo with a location from Aves or Files (`am start` with a content URI and a read grant works too), tap **Done**.
+    Expected: the line under **Replace original** says "Asks once for access to the location". Tap it: the dialog "Allow location access?" explains the question; **Not now** closes it and the line reads "Android hides the location; replacing would erase it". Tap again, **Continue**: Android asks "Allow Fructus to access photos and videos on this device?" (on the Pixel 8 Pro the location belongs to that group): **Allow all** grants it, **Allow limited access** opens the photo picker and grants nothing, so the line stays at "Android hides the location". After **Allow all** the photo is replaced (one more prompt from Android at most), the photo in Photos still shows its location, and a saved copy has it too.
+
 ## Privacy
 
-14. Settings, Apps, Fructus, Permissions.
-    Expected: "No permissions requested".
+14. Settings, Apps, Fructus, Permissions, before and after step 12a.
+    Expected: before, nothing allowed; after, only the location of photos ("Media location") is allowed. No network, camera, microphone or storage access appears.
 15. Turn on airplane mode and do steps 3 and 12.
     Expected: nothing changes; Fructus works the same.
-16. Open a photo with a location, tap **Done**, **Format and size**, switch on **Remove location**, save a copy; look at its details.
+16. Allow the location access (step 12a), open a photo with a location, tap **Done**, **Format and size**, switch on **Remove location**, save a copy; look at its details.
     Expected: no location on the copy, still on the original.
 17. Trash a screenshot with **Copy and delete screenshot**, then check the trash in Photos.
     Expected: the screenshot is in the trash and can be restored from there.

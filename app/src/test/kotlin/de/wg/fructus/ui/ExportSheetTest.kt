@@ -43,6 +43,28 @@ class ExportSheetTest {
         hasLocation = format == ImageFormat.JPEG, otherSizeText = "1.6\u00A0MB")
 
     @Test
+    fun hiddenLocationAsksBeforeAndroidDoes() {
+        val done = mutableListOf<String>()
+        var sheet by mutableStateOf(state(replace = ReplaceState.AskLocation))
+        compose.setContent {
+            FructusTheme {
+                ExportSheet(sheet, ExportActions(
+                    onReplace = { sheet = sheet.copy(locationDialog = true) },
+                    onLocationContinue = { done += "continue"; sheet = sheet.copy(locationDialog = false) },
+                    onLocationDecline = { done += "decline"; sheet = sheet.copy(locationDialog = false) },
+                ))
+            }
+        }
+        compose.onNodeWithText("Asks once for access to the location").assertIsDisplayed()
+        compose.onNode(hasText("Replace original") and hasClickAction()).assertIsEnabled().performClick()
+        compose.onNodeWithText("Allow location access?").assertIsDisplayed()
+        compose.onNodeWithText("Not now").performClick()
+        compose.onNode(hasText("Replace original") and hasClickAction()).performClick()
+        compose.onNodeWithText("Continue").performClick()
+        assertEquals(listOf("decline", "continue"), done)
+    }
+
+    @Test
     fun photoShowsTheFourActions() {
         val done = mutableListOf<String>()
         compose.setContent {

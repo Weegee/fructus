@@ -92,6 +92,21 @@ class DraftTest {
     }
 
     @Test
+    fun refreshSwapsTheSourceOnlyWhenTheNewBytesPass() {
+        val dir = tmp.newFolder("session")
+        val d = Draft("a.jpg", "image/jpeg", 1L, sampleHistory())
+        val store = DraftStore(dir)
+        store.importSource(ByteArrayInputStream(byteArrayOf(1, 2, 3)), d)
+        assertFalse(store.refreshSource(ByteArrayInputStream(byteArrayOf(9, 9))) { false })
+        assertEquals(listOf<Byte>(1, 2, 3), store.sourceFile.readBytes().toList())
+        assertTrue(store.refreshSource(ByteArrayInputStream(byteArrayOf(4, 5, 6, 7))) { it.length() == 4L })
+        assertEquals(listOf<Byte>(4, 5, 6, 7), store.sourceFile.readBytes().toList())
+        // The draft stays, and no half-written file is left.
+        assertEquals(d, store.load())
+        assertFalse(dir.resolve("source.refresh").exists())
+    }
+
+    @Test
     fun brokenOrMissingDraftLoadsAsNull() {
         val dir = tmp.newFolder("session")
         val store = DraftStore(dir)

@@ -24,8 +24,12 @@ private const val POOL_BYTES = 96L shl 20
 /** Bitmaps of the live preview ring; one is on screen, the Compose pipeline may still hold the one before. */
 private const val RING_SIZE = 4
 
-/** How old the guides of the local sliders may get in a draft render of the live preview, in milliseconds. */
-const val GUIDE_REFRESH_MS = 120L
+/**
+ * How old the guides of the local sliders may get in a draft render of the live preview, in milliseconds. A refresh
+ * draws the whole analysis (20 passes instead of 5, 30 to 60 ms on the reference phone), so every refresh is a late
+ * frame: with Shadows and Brilliance set, a refresh every 120 ms made about one frame in seven late (fj9y40).
+ */
+const val GUIDE_REFRESH_MS = 300L
 
 /** EGL_IMG_context_priority: the attribute and its lowest level. */
 private const val EGL_CONTEXT_PRIORITY_LEVEL_IMG = 0x3100

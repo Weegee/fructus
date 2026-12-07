@@ -1,8 +1,9 @@
 # Fructus
 
 Fructus is a lean photo editor for Android that works offline: it adjusts, filters, crops and
-straightens a photo, then saves a copy, replaces the original, shares it or copies it. It asks for no
-permissions, has no network access and no account.
+straightens a photo, then saves a copy, replaces the original, shares it or copies it. It has no network
+access and no account and reads no files of its own. It asks for one permission, only when you replace a photo whose
+location Android hides: the location of photos, so that the location is not lost.
 
 It needs Android 17 or newer.
 

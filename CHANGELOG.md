@@ -1,5 +1,12 @@
 # Changelog
 
+## 20261207.02 (2026-12-07)
+
+- Replacing a photo whose location Android hides now works: Fructus explains why and asks once for the location access of Android, then replaces the photo and keeps its location. Copies keep the location too once the access is allowed.
+- Fructus now requests one permission, the location of photos, and only when you replace such a photo. Everything else stays as before: no network, no account, no analytics.
+- Dragging Exposure, Black Point, Warmth or Tint with Shadows, Brilliance or Definition set refreshes the local analysis less often, so the preview keeps up better.
+- The test of the frame times can run on a phone that has the signed release installed.
+
 ## 20261207.01 (2026-12-07)
 
 - The preview no longer stays a grey area when you come back to Fructus from another app.
@@ -16,7 +23,7 @@ First release.
 - Photos in Display P3 and HDR photos keep their colours and their HDR.
 - Your edits stay as a draft for 7 days, and **Discard draft** deletes them and the private copy at once.
 - Clear messages for photos that are damaged, too large or in an unsupported format, and for a full phone or too little memory.
-- No permissions, no network, no account, no analytics.
+- No permissions, no network, no account, no analytics. (Since 20261207.02 one permission, the location of photos, asked for only when you replace such a photo.)
 
 ## 20261130.01 (2026-11-30)
 

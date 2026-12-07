@@ -113,7 +113,7 @@ make test-frames
 adb logcat -d -s FructusPerf
 ```
 
-The run takes about a minute; do not touch the phone meanwhile. It opens a synthetic picture, drags the Exposure
+The run takes about two minutes; do not touch the phone meanwhile. It opens a synthetic picture, drags the Exposure
 slider, taps Rotate and Mirror and drags the straighten ruler. Pass marks: at most 1 % of the frames late in every
 gesture, and for the Exposure drag 90 % of the frames within one refresh period (8.3 ms at 120 Hz). Gradle uninstalls the app after the run,
 which removes its draft.

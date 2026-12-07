@@ -1,6 +1,6 @@
 # Open a photo
 
-Fructus opens JPEG, PNG, WebP and HEIC photos up to 120 megapixels. It needs no permission: you pick the photo, or another app hands it over.
+Fructus opens JPEG, PNG, WebP and HEIC photos up to 120 megapixels. It needs no permission to open a photo: you pick it, or another app hands it over. Only when you replace a photo whose location Android hides does Fructus ask once for the location access, see [replace-original.md](replace-original.md).
 
 1. Start Fructus.
 2. Tap **Choose photo** to pick from the Android photo picker, or **Open file** to pick any image file.

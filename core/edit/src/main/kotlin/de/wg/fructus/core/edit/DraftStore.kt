@@ -36,6 +36,24 @@ class DraftStore(private val dir: File) {
         }
     }
 
+    /**
+     * Swaps the stored source for a fresh read of the same photo (Android showed the location only after the
+     * permission came), keeping the draft. The new bytes go in only when [verify] accepts them; returns whether they did.
+     */
+    @Throws(IOException::class)
+    fun refreshSource(input: InputStream, verify: (File) -> Boolean): Boolean = synchronized(LOCK) {
+        dir.mkdirs()
+        val tmp = File(dir, "source.refresh")
+        try {
+            tmp.outputStream().use { input.copyTo(it) }
+            if (!verify(tmp)) return false
+            if (!tmp.renameTo(sourceFile)) throw IOException("cannot move $tmp to $sourceFile")
+            true
+        } finally {
+            tmp.delete()
+        }
+    }
+
     /** Replaces the session with a copy of [input] without checking it. */
     @Throws(IOException::class)
     fun importSource(input: InputStream, draft: Draft): Unit = importSource(input, draft) { }

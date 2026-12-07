@@ -17,6 +17,8 @@ data class SourceState(
     val screenshot: Boolean = false,
     /** Android hid the location in the bytes Fructus got; writing them back would erase it. */
     val locationHidden: Boolean = false,
+    /** Fructus holds ACCESS_MEDIA_LOCATION; a hidden location then cannot be got by asking again. */
+    val locationAccess: Boolean = false,
 )
 
 /** Why "Replace original" or "Delete screenshot" is not available. */
@@ -39,7 +41,7 @@ enum class Blocked {
     /** Only MediaStore items can go to the trash. */
     NOT_IN_MEDIA_STORE,
 
-    /** Android hid the photo's location from Fructus; replacing would erase it. */
+    /** Android hid the photo's location from Fructus although it may read it; replacing would erase it. */
     LOCATION_HIDDEN,
 }
 
@@ -51,6 +53,9 @@ sealed interface SourceAction {
     /** Android asks once (`MediaStore.createWriteRequest`, `createTrashRequest`). */
     data object AfterPrompt : SourceAction
 
+    /** Android hid the location: Fructus explains and asks for ACCESS_MEDIA_LOCATION once, then replaces. */
+    data object AskLocation : SourceAction
+
     data class Unavailable(val reason: Blocked) : SourceAction
 }
 
@@ -60,12 +65,18 @@ object TargetPolicy {
     fun replace(s: SourceState): SourceAction {
         if (s.exists == false) return SourceAction.Unavailable(Blocked.SOURCE_GONE)
         if (!s.sameFormat) return SourceAction.Unavailable(Blocked.FORMAT_CHANGES)
-        if (s.locationHidden) return SourceAction.Unavailable(Blocked.LOCATION_HIDDEN)
-        if (s.kind == SourceKind.PICKER) return SourceAction.Unavailable(Blocked.READ_ONLY_PICKER)
-        if (s.writeGrant) return SourceAction.Direct
-        if (s.kind == SourceKind.MEDIA_STORE) return SourceAction.AfterPrompt
-        if (s.persisted) return SourceAction.Unavailable(Blocked.PERMISSION_LOST)
-        return SourceAction.Unavailable(Blocked.NO_WRITE_ACCESS)
+        val way = when {
+            s.kind == SourceKind.PICKER -> SourceAction.Unavailable(Blocked.READ_ONLY_PICKER)
+            s.writeGrant -> SourceAction.Direct
+            s.kind == SourceKind.MEDIA_STORE -> SourceAction.AfterPrompt
+            s.persisted -> SourceAction.Unavailable(Blocked.PERMISSION_LOST)
+            else -> SourceAction.Unavailable(Blocked.NO_WRITE_ACCESS)
+        }
+        // Writing the bytes Android gave us would erase the location; only worth asking when replacing is possible at all.
+        if (s.locationHidden && way !is SourceAction.Unavailable) {
+            return if (s.locationAccess) SourceAction.Unavailable(Blocked.LOCATION_HIDDEN) else SourceAction.AskLocation
+        }
+        return way
     }
 
     /** "Delete screenshot": moves it to the trash; it can be restored from there. */

@@ -41,9 +41,15 @@ class TargetPolicyTest {
             state(SourceKind.MEDIA_STORE, write = true, sameFormat = false) to blocked(Blocked.FORMAT_CHANGES),
             state(SourceKind.DOCUMENT, write = true, persisted = true, exists = false) to blocked(Blocked.SOURCE_GONE),
             state(SourceKind.MEDIA_STORE, exists = false, sameFormat = false) to blocked(Blocked.SOURCE_GONE),
-            // MediaStore zeroed the GPS values: writing back would erase the location.
-            state(SourceKind.MEDIA_STORE, write = true).copy(locationHidden = true) to blocked(Blocked.LOCATION_HIDDEN),
-            state(SourceKind.MEDIA_STORE).copy(locationHidden = true) to blocked(Blocked.LOCATION_HIDDEN),
+            // MediaStore zeroed the GPS values: writing back would erase the location, so Fructus asks for the access once.
+            state(SourceKind.MEDIA_STORE, write = true).copy(locationHidden = true) to SourceAction.AskLocation,
+            state(SourceKind.MEDIA_STORE).copy(locationHidden = true) to SourceAction.AskLocation,
+            state(SourceKind.DOCUMENT, write = true, persisted = true).copy(locationHidden = true) to SourceAction.AskLocation,
+            // With the access the location is hidden for good (a photo at 0, 0, say): locked.
+            state(SourceKind.MEDIA_STORE).copy(locationHidden = true, locationAccess = true) to blocked(Blocked.LOCATION_HIDDEN),
+            // Asking is pointless when replacing cannot work anyway.
+            state(SourceKind.PICKER).copy(locationHidden = true) to blocked(Blocked.READ_ONLY_PICKER),
+            state(SourceKind.OTHER).copy(locationHidden = true) to blocked(Blocked.NO_WRITE_ACCESS),
         )
         for ((s, expected) in cases) assertEquals(s.toString(), expected, TargetPolicy.replace(s))
     }

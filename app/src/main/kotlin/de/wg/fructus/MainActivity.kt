@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -117,10 +118,20 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
     val systemPrompt = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         model.onSystemResult(result.resultCode == Activity.RESULT_OK)
     }
+    val locationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        model.onLocationResult(granted)
+    }
     val context = LocalContext.current
     val request = model.systemRequest
     LaunchedEffect(request) {
         if (request != null) systemPrompt.launch(IntentSenderRequest.Builder(request.sender).build())
+    }
+    val askLocation = model.locationRequest
+    LaunchedEffect(askLocation) {
+        if (askLocation) {
+            model.locationRequestStarted()
+            locationAccess.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        }
     }
     val share = model.shareRequest
     LaunchedEffect(share) {
@@ -190,6 +201,8 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
                         onCopyAndDelete = model::copyAndDeleteScreenshot,
                         onOptions = model::setOptions,
                         onFormatPage = model::formatPageOpened,
+                        onLocationContinue = model::continueLocation,
+                        onLocationDecline = model::declineLocation,
                     ),
                 )
             }

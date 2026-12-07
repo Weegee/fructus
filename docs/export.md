@@ -17,6 +17,8 @@ Tap **Format and size** to change how the file is made.
 - **Keep HDR** keeps the bright areas of an HDR photo glowing on HDR screens.
 - **Remove location** deletes the place the photo was taken. Other metadata, such as the date and the camera, is kept.
 
+Android hides the location of a photo from apps that have no location access, so a copy of such a photo has no location and the switch **Remove location** does not appear. Allow the access once, as described in [replace-original.md](replace-original.md); from then on Fructus sees the location of every photo you open, keeps it in copies and shows the switch.
+
 HEIC photos are saved as JPEG, because Android cannot write HEIC.
 
 ## When saving fails

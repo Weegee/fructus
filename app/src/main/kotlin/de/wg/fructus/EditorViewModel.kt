@@ -3,7 +3,9 @@ package de.wg.fructus
 
 import android.app.Application
 import android.content.Intent
+import android.Manifest
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -33,6 +35,7 @@ import de.wg.fructus.core.edit.History
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SourceRef
+import de.wg.fructus.core.io.Blocked
 import de.wg.fructus.core.io.CacheCleaner
 import de.wg.fructus.core.io.ReplaceJournal
 import de.wg.fructus.core.io.ReplaceResult
@@ -638,22 +641,30 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             originalSizeText = sizeText(store.sourceFile.length()),
         )
         startExport()
-        val ref = d.source
-        viewModelScope.launch {
-            val (state, hasLocation) = withContext(io) {
-                val bytes = runCatching { store.sourceFile.readBytes() }.getOrNull()
-                val hidden = bytes != null && Codec.locationHidden(bytes)
-                val s = ref?.let { SourceAccess.state(getApplication(), it, sameFormat = format != ImageFormat.HEIF, locationHidden = hidden) }
-                s to (bytes != null && Codec.hasLocation(bytes))
+        viewModelScope.launch { updateReplaceState(format) }
+    }
+
+    /** What the sheet may offer on the source right now: replace, the trash, whether the file holds a location. */
+    private suspend fun updateReplaceState(format: ImageFormat?) {
+        val app = getApplication<Application>()
+        val ref = draft?.source
+        val (state, hasLocation) = withContext(io) {
+            val bytes = runCatching { store.sourceFile.readBytes() }.getOrNull()
+            val hidden = bytes != null && Codec.locationHidden(bytes)
+            val access = app.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val s = ref?.let {
+                SourceAccess.state(app, it, sameFormat = format != ImageFormat.HEIF, locationHidden = hidden).copy(locationAccess = access)
             }
-            val replace = if (state == null) ReplaceState.Unavailable(null) else when (val a = TargetPolicy.replace(state)) {
-                SourceAction.Direct -> ReplaceState.Direct
-                SourceAction.AfterPrompt -> ReplaceState.AfterPrompt
-                is SourceAction.Unavailable -> ReplaceState.Unavailable(a.reason)
-            }
-            val copyAndDelete = state != null && TargetPolicy.offersCopyAndDelete(state)
-            exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete, hasLocation = hasLocation)
+            s to (bytes != null && Codec.hasLocation(bytes))
         }
+        val replace = if (state == null) ReplaceState.Unavailable(null) else when (val a = TargetPolicy.replace(state)) {
+            SourceAction.Direct -> ReplaceState.Direct
+            SourceAction.AfterPrompt -> ReplaceState.AfterPrompt
+            SourceAction.AskLocation -> ReplaceState.AskLocation
+            is SourceAction.Unavailable -> ReplaceState.Unavailable(a.reason)
+        }
+        val copyAndDelete = state != null && TargetPolicy.offersCopyAndDelete(state)
+        exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete, hasLocation = hasLocation)
     }
 
     /**
@@ -715,7 +726,60 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         when (exportSheet?.replace) {
             ReplaceState.Direct -> action { file -> replace(uri, file) }
             ReplaceState.AfterPrompt -> request(SystemRequest.Purpose.WRITE) { Targets.writeRequest(getApplication(), uri).intentSender }
+            ReplaceState.AskLocation -> exportSheet = exportSheet?.copy(locationDialog = true)
             else -> Unit
+        }
+    }
+
+    /** Set while Android's question for the location access is to be shown; the activity launches it and clears it. */
+    var locationRequest by mutableStateOf(false)
+        private set
+
+    fun locationRequestStarted() {
+        locationRequest = false
+    }
+
+    /** "Continue" in the dialog that explains the question (fq28jk, P1). */
+    fun continueLocation() {
+        exportSheet = exportSheet?.copy(locationDialog = false)
+        locationRequest = true
+    }
+
+    /** "Not now": the row stays locked as before. */
+    fun declineLocation() {
+        exportSheet = exportSheet?.copy(locationDialog = false, replace = ReplaceState.Unavailable(Blocked.LOCATION_HIDDEN))
+    }
+
+    /**
+     * Android's answer to the location question. Granted: the photo is read again, now with its location, the
+     * export starts anew from that and the replace goes on. Denied, or the new read still hides it: locked as before.
+     */
+    fun onLocationResult(granted: Boolean) {
+        val uri = draft?.source?.uri?.let(Uri::parse)
+        if (exportSheet == null) return
+        if (!granted || uri == null) {
+            exportSheet = exportSheet?.copy(replace = ReplaceState.Unavailable(Blocked.LOCATION_HIDDEN))
+            return
+        }
+        exportSheet = exportSheet?.copy(replace = ReplaceState.Checking, busy = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val fresh = withContext(io) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        store.refreshSource(input) { f -> Exporter.decodes(f) && !Codec.locationHidden(f.readBytes()) }
+                    } == true
+                }.getOrDefault(false)
+            }
+            if (!fresh) {
+                exportSheet = exportSheet?.copy(replace = ReplaceState.Unavailable(Blocked.LOCATION_HIDDEN), busy = false)
+                return@launch
+            }
+            exportKey = null
+            exportSheet = exportSheet?.copy(sizeText = null, failed = false, busy = false)
+            startExport()
+            updateReplaceState(withFormat())
+            replaceOriginal()
         }
     }
 
