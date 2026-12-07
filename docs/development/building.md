@@ -118,6 +118,9 @@ slider, taps Rotate and Mirror and drags the straighten ruler. Pass marks: at mo
 gesture, and for the Exposure drag 90 % of the frames within one refresh period (8.3 ms at 120 Hz). Gradle uninstalls the app after the run,
 which removes its draft.
 
+To test a build beside the signed release on your phone, build both with `-Pfructus.appIdSuffix=.dev` and add
+`-Pandroid.testInstrumentationRunnerArguments.app=de.wg.fructus.dev`.
+
 To profile the same build, install `app/build/outputs/apk/benchmark/app-benchmark.apk` (`./gradlew
 :app:assembleBenchmark`) and use `adb shell simpleperf record --app de.wg.fructus`.
 

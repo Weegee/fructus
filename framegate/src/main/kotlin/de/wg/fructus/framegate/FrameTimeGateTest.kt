@@ -35,6 +35,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FrameTimeGateTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    /** The editor under test; `-Pandroid.testInstrumentationRunnerArguments.app=de.wg.fructus.dev` takes a build beside the release. */
+    private val APP = InstrumentationRegistry.getArguments().getString("app") ?: "de.wg.fructus"
     private val context: Context = instrumentation.context
     private val automation: UiAutomation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
 
@@ -89,7 +92,7 @@ class FrameTimeGateTest {
         context.grantUriPermission(APP, PictureProvider.URI, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(
             Intent(Intent.ACTION_EDIT).setDataAndType(PictureProvider.URI, "image/jpeg")
-                .setClassName(APP, "$APP.MainActivity")
+                .setClassName(APP, "de.wg.fructus.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
         val end = SystemClock.uptimeMillis() + 20_000
@@ -173,7 +176,6 @@ class FrameTimeGateTest {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
 
     private companion object {
-        const val APP = "de.wg.fructus"
         const val TAG = "FructusPerf"
     }
 }
