@@ -4,10 +4,19 @@ package de.wg.fructus.ui
 import android.view.Surface
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /** Intent extra of the debug build that picks the [PreviewPath]: `adb shell am start -n ... --es preview_path surface|bitmap|auto`. */
 const val EXTRA_PREVIEW_PATH = "preview_path"
@@ -58,17 +67,42 @@ interface PreviewSurfaceHost {
  */
 @Composable
 fun PreviewSurface(host: PreviewSurfaceHost, bufferSize: IntSize, visible: Boolean, modifier: Modifier = Modifier) {
-    AndroidEmbeddedExternalSurface(
-        // The view takes the picture's shape and the largest size that fits: the buffer is stretched over it, never cut.
-        modifier = modifier.fitting(bufferSize).alpha(if (visible) 1f else 0f),
-        isOpaque = false,
-        surfaceSize = bufferSize,
-    ) {
-        onSurface { surface, _, _ ->
-            host.attach(surface)
-            surface.onDestroyed { host.detach() }
+    // A new view after every stop and start: the old one keeps its surface but shows nothing once the app was in the
+    // background, until the renderer draws again, which it would not do without an edit. The new one gets a new surface,
+    // which the view model draws to at once.
+    key(restartCount()) {
+        AndroidEmbeddedExternalSurface(
+            // The view takes the picture's shape and the largest size that fits: the buffer is stretched over it, never cut.
+            modifier = modifier.fitting(bufferSize).alpha(if (visible) 1f else 0f),
+            isOpaque = false,
+            surfaceSize = bufferSize,
+        ) {
+            onSurface { surface, _, _ ->
+                host.attach(surface)
+                surface.onDestroyed { host.detach() }
+            }
         }
     }
+}
+
+/** How often the activity started again after a stop since this composition began. */
+@Composable
+private fun restartCount(): Int {
+    val owner = LocalLifecycleOwner.current
+    var count by remember { mutableIntStateOf(0) }
+    DisposableEffect(owner) {
+        var stopped = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) stopped = true
+            else if (event == Lifecycle.Event.ON_START && stopped) {
+                stopped = false
+                count++
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return count
 }
 
 /** Measures to the largest size inside the constraints that has the aspect ratio of [size]. */

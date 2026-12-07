@@ -1,5 +1,9 @@
 # Changelog
 
+## 20261207.01 (2026-12-07)
+
+- The preview no longer stays a grey area when you come back to Fructus from another app.
+
 ## 20261201.02 (2026-12-01)
 
 First release.

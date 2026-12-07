@@ -4,6 +4,10 @@ What no JVM test can show: memory on the real device, the shrunk release APK, An
 prompts. Connect the phone by adb, unlocked, with the screen kept on (`adb shell svc power stayon usb`).
 Give the screen back afterwards (`adb shell svc power stayon false`).
 
+When you start Fructus with an `am start` intent, force-stop it first and do not call it right after
+`adb install -r`: Android then restarts the old task with its old intent, without the read grant, and that
+replaces your new intent. The photo does not open and the start view shows the draft.
+
 ## Automatic part
 
 1. `make test-device` runs the codec, export, large-image and smoke tests.
@@ -25,6 +29,7 @@ Give the screen back afterwards (`adb shell svc power stayon false`).
    Expected: no crash and no "not enough memory" message; the copy has the full size.
 6. Open the same photo, move a slider, press Home, open five other apps, return to Fructus.
    Expected: the photo and your edits are back; Fructus may reload the image for a moment.
+   Then open a photo without moving a slider, press Home and return through the recent apps: the picture is back at once.
 7. With the photo open and edited, swipe Fructus away from the recent apps, then start it again.
    Expected: **Continue draft** is offered and opens with all edits.
 8. During **Save as copy** of the 50 megapixel photo swipe the app away, then start it again.

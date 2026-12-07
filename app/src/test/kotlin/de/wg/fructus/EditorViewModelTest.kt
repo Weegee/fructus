@@ -109,6 +109,32 @@ class EditorViewModelTest {
         assertNull("the stale load reopened the old draft", model.original)
     }
 
+    /**
+     * A cold start from another app's EDIT intent while a draft exists opens the photo of the intent
+     * (decision 2026-12-01, pg6tp8); the old draft stays on the start view's card for later.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun coldStartOpensTheIntentPhotoNotTheDraft() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = DraftStore(File(app.filesDir, "session"))
+        fun png(size: Int) = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        store.importSource(ByteArrayInputStream(png(8)), Draft("old.png", "image/png", System.currentTimeMillis()))
+        val uri = Uri.parse("content://de.wg.fructus.test/new.png")
+        shadowOf(app.contentResolver).registerInputStream(uri, ByteArrayInputStream(png(16)))
+
+        val model = EditorViewModel(app, SavedStateHandle())
+        model.open(uri)
+        waitFor("the photo of the intent") { model.original != null }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+
+        assertEquals(Screen.EDITOR, model.screen)
+        assertEquals(16, model.original?.width)
+        assertEquals("new.png", store.load()?.sourceName)
+    }
+
     /** A second window that opens another image ends this window's session instead of mixing them. */
     @Test
     fun secondWindowEndsTheFirstSession() {

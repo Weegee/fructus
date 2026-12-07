@@ -13,6 +13,8 @@ android {
     }
     defaultConfig {
         applicationId = "de.wg.fructus"
+        // A local build beside the installed app, for the phone: -Pfructus.appIdSuffix=.dev (docs/development/building.md).
+        providers.gradleProperty("fructus.appIdSuffix").orNull?.let { applicationIdSuffix = it }
         minSdk = 37
         targetSdk = 37
         versionName = fructusVersion
