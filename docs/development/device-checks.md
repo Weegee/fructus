@@ -56,7 +56,7 @@ replaces your new intent. The photo does not open and the start view shows the d
 ## Privacy
 
 14. Settings, Apps, Fructus, Permissions, before and after step 12a.
-    Expected: before, nothing allowed; after, only the location of photos ("Media location") is allowed. No network, camera, microphone or storage access appears.
+    Expected: before, nothing allowed; after, Android lists only "Photos and videos" as allowed (on the Pixel 8 Pro the location of photos belongs to that group; it does not give Fructus the photos, which it gets from the picker or from the app that opens it). No network, camera, microphone or storage access appears.
 15. Turn on airplane mode and do steps 3 and 12.
     Expected: nothing changes; Fructus works the same.
 16. Allow the location access (step 12a), open a photo with a location, tap **Done**, **Format and size**, switch on **Remove location**, save a copy; look at its details.
