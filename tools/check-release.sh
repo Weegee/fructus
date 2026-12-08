@@ -91,7 +91,7 @@ else
 fi
 
 if certs=$("$tools/apksigner" verify --print-certs "$apk" 2>/dev/null); then
-  if printf '%s' "$certs" | grep -qi 'Android Debug'; then
+  if grep -qi 'Android Debug' <<<"$certs"; then
     if [ -n "$expected" ]; then bad "signed with the debug key, not the release certificate: build with FRUCTUS_KEYSTORE set"
     elif $debug_key; then ok "signed with the debug key (accepted by --debug-key)"; else bad "signed with the debug key: build with FRUCTUS_KEYSTORE set"; fi
   else

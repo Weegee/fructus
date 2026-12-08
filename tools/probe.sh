@@ -55,7 +55,7 @@ need_phone() {
 }
 
 need_unlocked() {
-  if "$adb" shell dumpsys window | grep -q 'isKeyguardShowing=true'; then
+  if grep -q 'isKeyguardShowing=true' < <("$adb" shell dumpsys window); then
     fail "the phone is locked" "Unlock it and run again."
   fi
 }
@@ -67,7 +67,7 @@ results_text() {
 # wait_for_point POINT: up to 10 s until the results hold a line for POINT.
 wait_for_point() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if results_text | grep -q "\"point\":\"$1\""; then return 0; fi
+    if grep -q "\"point\":\"$1\"" < <(results_text); then return 0; fi
     sleep 1
   done
   return 1
@@ -155,7 +155,7 @@ measure_p09() {
 measure_app_start() {
   local out status_ok=false pid_found=false outcome=REFUTED
   out=$("$adb" shell am start -W -n "$app/.MainActivity" 2>&1 | tr -d '\r' || true)
-  if printf '%s\n' "$out" | grep -q 'Status: ok'; then status_ok=true; fi
+  if grep -q 'Status: ok' <<<"$out"; then status_ok=true; fi
   if [ -n "$("$adb" shell pidof "$app" | tr -d '\r')" ]; then pid_found=true; fi
   if [ "$status_ok" = true ] && [ "$pid_found" = true ]; then outcome=VERIFIED; fi
   printf '{"point":"APP-START","outcome":"%s","time":"%s","detail":{"status_ok":%s,"pid_found":%s}}\n' \

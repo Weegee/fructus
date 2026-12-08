@@ -60,7 +60,7 @@ if [ "$dry_run" = 1 ]; then
 fi
 
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk}
-"$JAVA_HOME/bin/java" -version 2>&1 | grep -q 'version "17' ||
+grep -q 'version "17' < <("$JAVA_HOME/bin/java" -version 2>&1) ||
   die "JDK 17 not found at $JAVA_HOME" "Install it with: sudo pacman -S jdk17-openjdk"
 
 if [ ! -x "$sm" ]; then
