@@ -63,10 +63,10 @@ If Fructus takes this path, build with `UHDR_WRITE_XMP=1`: older readers know on
 | --- | --- | --- |
 | Crop | crop scaled to gainmap pixels and widened to whole pixels, so it covers the image crop | Android rule VERIFIED ("Edit Ultra HDR images"), rounding is ours |
 | Quarter turns, mirror | same turns and mirror on the gainmap, pixel exact | VERIFIED as rule; code checked by `GainmapDeviceTest`, device run OPEN |
-| Straighten | not built yet (M7); will need the same angle at gainmap resolution | OPEN |
+| Straighten | same angle at gainmap resolution, resampled bilinearly (`GainmapCarry`) | built; HDR display check OPEN |
 | Exposure, contrast, colour and other per-pixel sliders | unchanged; the HDR result is the edited SDR image times the gainmap | INFERRED, check in T-HDR-2 |
-| Highlights, shadows, brilliance, clarity | not built yet (M3); keep, or damp by the amount the highlights are pulled in | OPEN, decide after viewing on an HDR display (risk R9) |
-| Black and white filter | not built yet (M8); reduce a three-channel gainmap to one channel | INFERRED |
+| Highlights, shadows, brilliance, clarity | unchanged; keeping it or damping it by the amount the highlights are pulled in is not decided | OPEN, decide after viewing on an HDR display (risk R9) |
+| Black and white filters (Classic, Dark) | unchanged, also with three channels, so such a photo may keep a colour cast in HDR; reducing the gainmap to one channel is not built | OPEN, INFERRED, not checked on a device |
 | "Keep HDR" off | export without gainmap | built |
 
 ## Tests
