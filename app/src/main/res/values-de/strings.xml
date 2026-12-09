@@ -132,6 +132,7 @@
 
     <string name="error_format">Bild lässt sich nicht öffnen: Das Format wird nicht unterstützt. Öffne ein JPEG, PNG, WebP oder HEIC.</string>
     <string name="error_read">Bild lässt sich nicht öffnen: Die Quell-App erlaubt das Lesen nicht mehr. Öffne es dort noch einmal.</string>
+    <string name="error_read_no_grant">Die Quell-App gibt Fructus keinen Zugriff auf dieses Foto. Erlaube Fructus das Lesen von Fotos oder wähle das Foto hier aus.</string>
     <string name="error_space">Bild lässt sich nicht öffnen: Auf dem Handy ist zu wenig Platz frei. Schaffe Platz und versuche es noch einmal.</string>
     <string name="error_corrupt">Bild lässt sich nicht öffnen: Die Datei ist beschädigt oder unvollständig. Versuche das Original aus der Galerie.</string>
     <string name="error_too_large">Bild lässt sich nicht öffnen: Es hat mehr als 120 Megapixel. Öffne eine kleinere Fassung.</string>

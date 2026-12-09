@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Fail if an APK requests a network or storage permission. Fructus works offline
-# and reaches images only through grants, the photo picker and SAF.
+# and reaches images through grants, the photo picker and SAF; only READ_MEDIA_IMAGES (and the
+# "selected photos" part of it) is allowed, for a gallery that hands over a photo without a read grant.
 set -euo pipefail
 
 prog=${0##*/}
@@ -20,7 +21,7 @@ fi
 aapt2=$tools/aapt2
 [ -f "$apk" ] || { printf '%s: error: %s not found\nBuild it first: make build\n' "$prog" "$apk" >&2; exit 1; }
 [ -x "$aapt2" ] || { printf '%s: error: aapt2 not found at %s\nRun: tools/setup-android-sdk.sh\n' "$prog" "$aapt2" >&2; exit 1; }
-forbidden='android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_VISUAL_USER_SELECTED|MANAGE_MEDIA)'
+forbidden='android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_AUDIO|MANAGE_MEDIA)'
 permissions=$("$aapt2" dump permissions "$apk") || {
   printf '%s: error: aapt2 could not read %s\nBuild it again: make build\n' "$prog" "${apk##*/}" >&2
   exit 1

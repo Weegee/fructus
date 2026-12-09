@@ -121,6 +121,9 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
     val locationAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         model.onLocationResult(granted)
     }
+    val photoAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        model.onPhotoAccessResult(result.values.any { it })
+    }
     val context = LocalContext.current
     val request = model.systemRequest
     LaunchedEffect(request) {
@@ -131,6 +134,13 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
         if (askLocation) {
             model.locationRequestStarted()
             locationAccess.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        }
+    }
+    val askPhotos = model.photoAccessRequest
+    LaunchedEffect(askPhotos) {
+        if (askPhotos) {
+            model.photoAccessStarted()
+            photoAccess.launch(arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
         }
     }
     val share = model.shareRequest
@@ -149,6 +159,7 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
     val message = model.message
     val text = message?.let { stringResource(it) }
     val undo = stringResource(R.string.editor_undo)
+    val choosePhoto = stringResource(R.string.start_pick_photo)
     // Showing runs in its own scope: clearing the message restarts this effect, which would
     // otherwise cancel the snackbar the moment it appears.
     val scope = rememberCoroutineScope()
@@ -168,6 +179,17 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
                         duration = SnackbarDuration.Indefinite,
                     )
                     if (result == SnackbarResult.ActionPerformed) model.undoReplace() else model.undoReplaceExpired()
+                } else if (message == R.string.error_read_no_grant) {
+                    // The way out sits in the message: pick the photo with the photo picker, which needs no permission.
+                    val result = snackbar.showSnackbar(
+                        text,
+                        actionLabel = choosePhoto,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
                 } else {
                     snackbar.showSnackbar(text)
                 }

@@ -134,6 +134,7 @@
 
     <string name="error_format">Can\'t open the image: the format is not supported. Open a JPEG, PNG, WebP or HEIC file.</string>
     <string name="error_read">Can\'t open the image: the app it came from no longer allows reading it. Open it from there again.</string>
+    <string name="error_read_no_grant">The app it came from doesn\'t give Fructus access to this photo. Allow Fructus to read photos, or choose the photo here.</string>
     <string name="error_space">Can\'t open the image: the phone is low on free space. Free some space and try again.</string>
     <string name="error_replaced_elsewhere">Another image was opened in Fructus, so this edit was closed and its draft replaced.</string>
     <string name="error_corrupt">Can\'t open the image: the file is damaged or incomplete. Try the original from the gallery.</string>

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A photo opened from Google Photos (for example the preview of the Pixel Camera, "Edit with") now opens: Google Photos does not allow Fructus to read it, so Fructus asks once for access to photos. If you refuse, the message now says that the other app gives no access, with a button to choose the photo instead; before it wrongly said the app had taken the access back.
 - After "Replace original", the message with Undo now stays until your next action or until you close it with the X, instead of disappearing after a few seconds.
 - A photo opened from the photo picker can now replace the original too, after one prompt from Android, like photos from the gallery. Photos that are only in the cloud still can't be replaced; the line under the button says so.
 

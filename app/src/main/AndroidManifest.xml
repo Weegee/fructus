@@ -4,6 +4,10 @@
     <!-- Reads the location of photos, which Android hides from apps without it. Asked once, when the person taps
          "Replace original" on a photo with a hidden location, never at start; no file access, no network (fq28jk). -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- Reads a photo that a gallery (Google Photos) hands over without a read grant. Asked once, only then, never at
+         start; Android offers "Select photos" as well as "Allow all". Videos and audio are never requested. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

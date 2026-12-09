@@ -30,10 +30,19 @@ class PrivacyGuardsTest {
     private fun Element.attr(name: String): String = getAttributeNS(androidNs, name)
 
     @Test
-    fun theManifestRequestsOnlyTheLocationOfPhotos() {
-        // T-OFF-1 and T-OFF-2: no network, no storage. Images come through grants; the one permission reads the location
-        // of a photo Android hid, and is asked for only when the person replaces such a photo (fq28jk).
-        assertEquals(listOf("android.permission.ACCESS_MEDIA_LOCATION"), manifest.elements("uses-permission").map { it.attr("name") })
+    fun theManifestRequestsOnlyPhotoPermissions() {
+        // T-OFF-1 and T-OFF-2: no network, no storage. Images come through grants. The location permission reads the
+        // location of a photo Android hid, and is asked for only when the person replaces such a photo (fq28jk). The two
+        // photo permissions are asked for only when a gallery hands over a photo without a read grant (w43dzx); never
+        // videos or audio.
+        assertEquals(
+            listOf(
+                "android.permission.ACCESS_MEDIA_LOCATION",
+                "android.permission.READ_MEDIA_IMAGES",
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+            ),
+            manifest.elements("uses-permission").map { it.attr("name") },
+        )
         assertEquals(emptyList<String>(), manifest.elements("uses-permission-sdk-23").map { it.attr("name") })
     }
 
@@ -84,7 +93,7 @@ class PrivacyGuardsTest {
         val forbidden = listOf(
             "java.net.URL", "HttpURLConnection", "java.net.Socket", "okhttp", "retrofit", "WebView", "DownloadManager",
             "com.google.android.gms", "com.google.firebase", "crashlytics", "analytics", "Sentry", "Bugsnag",
-            "permission.INTERNET", "READ_MEDIA_", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE",
+            "permission.INTERNET", "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE",
             "Environment.getExternalStorage", "ACTION_OPEN_DOCUMENT_TREE",
             // MediaProvider sets the expiry of trashed items itself and ignores one from an app.
             "DATE_EXPIRES", "date_expires",

@@ -155,4 +155,87 @@ class EditorViewModelTest {
         assertEquals("second.jpg", model.draftCard?.name)
         assertEquals("two", store.storedSession())
     }
+
+    private val mediaPhoto = Uri.parse("content://media/external/images/media/42")
+
+    private fun pngBytes(size: Int) = ByteArrayOutputStream().also {
+        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+    }.toByteArray()
+
+    /**
+     * A MediaStore photo handed over without a read grant (VIEW from Google Photos): Fructus asks once for access to
+     * photos, and the message does not claim that the app took the access back (w43dzx).
+     */
+    @Test
+    fun mediaStorePhotoWithoutGrantAsksForPhotoAccessOnce() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app.contentResolver).registerInputStreamSupplier(mediaPhoto) { throw SecurityException("no grant") }
+        val model = EditorViewModel(app, SavedStateHandle())
+
+        model.open(mediaPhoto)
+        waitFor("the access question") { model.photoAccessRequest }
+        assertNull(model.message)
+        assertEquals(Screen.START, model.screen)
+
+        // Refused: the honest message, and no second question.
+        model.photoAccessStarted()
+        model.onPhotoAccessResult(false)
+        assertEquals(R.string.error_read_no_grant, model.message)
+        assertEquals(false, model.photoAccessRequest)
+    }
+
+    /** Access allowed but the photo still unreadable (the person selected other photos): the message, no second question. */
+    @Test
+    fun photoAccessThatStillCannotReadShowsTheMessage() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app.contentResolver).registerInputStreamSupplier(mediaPhoto) { throw SecurityException("no grant") }
+        val model = EditorViewModel(app, SavedStateHandle())
+        model.open(mediaPhoto)
+        waitFor("the access question") { model.photoAccessRequest }
+        model.photoAccessStarted()
+
+        model.onPhotoAccessResult(true)
+        waitFor("the message") { model.message != null }
+
+        assertEquals(R.string.error_read_no_grant, model.message)
+        assertEquals(false, model.photoAccessRequest)
+        assertEquals(Screen.START, model.screen)
+    }
+
+    /** Access allowed and the photo readable now: it opens. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun photoAccessAllowedOpensThePhoto() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        var allowed = false
+        shadowOf(app.contentResolver).registerInputStreamSupplier(mediaPhoto) {
+            if (allowed) ByteArrayInputStream(pngBytes(12)) else throw SecurityException("no grant")
+        }
+        val model = EditorViewModel(app, SavedStateHandle())
+        model.open(mediaPhoto)
+        waitFor("the access question") { model.photoAccessRequest }
+        model.photoAccessStarted()
+
+        allowed = true
+        model.onPhotoAccessResult(true)
+        waitFor("the photo") { model.original != null }
+
+        assertEquals(Screen.EDITOR, model.screen)
+        assertEquals(12, model.original?.width)
+        assertNull(model.message)
+    }
+
+    /** Another source (not the MediaStore) that refuses reading keeps the old message and asks nothing. */
+    @Test
+    fun otherUnreadableSourceDoesNotAskForPhotoAccess() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val uri = Uri.parse("content://de.wg.fructus.test/x.jpg")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { throw SecurityException("grant revoked") }
+        val model = EditorViewModel(app, SavedStateHandle())
+        model.open(uri)
+        waitFor("error message") { model.message != null }
+
+        assertEquals(R.string.error_read, model.message)
+        assertEquals(false, model.photoAccessRequest)
+    }
 }

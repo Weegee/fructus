@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.util.Log
@@ -34,6 +35,7 @@ import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.edit.History
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
+import de.wg.fructus.core.edit.SourceKind
 import de.wg.fructus.core.edit.SourceRef
 import de.wg.fructus.core.io.Blocked
 import de.wg.fructus.core.io.CacheCleaner
@@ -41,6 +43,7 @@ import de.wg.fructus.core.io.ReplaceJournal
 import de.wg.fructus.core.io.ReplaceResult
 import de.wg.fructus.core.io.SafeReplace
 import de.wg.fructus.core.io.SourceAction
+import de.wg.fructus.core.io.SourceKinds
 import de.wg.fructus.core.io.TargetPolicy
 import de.wg.fructus.core.io.TrimAction
 import de.wg.fructus.core.io.TrimPlan
@@ -323,6 +326,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         originalBitmap = null
         viewModelScope.launch {
             val app = getApplication<Application>()
+            var noGrant = false
             val result = withContext(io) {
                 try {
                     // On a cold start the draft may not be loaded yet; its grant still needs releasing.
@@ -336,7 +340,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     d to input.use { store.importSource(it, d) { file -> decodeChecked(file, PREVIEW_LONG_EDGE) } }
                 } catch (e: Exception) {
                     Log.w(TAG, "cannot open the image", e)
-                    openError(app, e)
+                    // A gallery that hands over a MediaStore photo without a read grant (Google Photos, VIEW without
+                    // FLAG_GRANT_READ_URI_PERMISSION): the app never allowed reading it, which is not "no longer".
+                    noGrant = Failures.kindOf(e) == FailureKind.UNREADABLE && hasSecurityCause(e) &&
+                        SourceKinds.of(uri.toString(), DocumentsContract.isDocumentUri(app, uri)) == SourceKind.MEDIA_STORE
+                    if (noGrant) R.string.error_read_no_grant else openError(app, e)
                 } catch (e: OutOfMemoryError) {
                     Log.w(TAG, "out of memory while opening the image", e)
                     R.string.error_memory
@@ -351,9 +359,44 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 // The session is replaced only after a successful test decode, so the old draft
                 // is intact: offer it again.
                 draft = withContext(io) { store.load() ?: null.also { store.clear() } }
-                fail(result as Int)
+                val canAsk = noGrant && app.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED &&
+                    photoAccessAskedFor != uri.toString()
+                if (canAsk) {
+                    // Ask once for this photo; the answer decides between reading it again and the honest message.
+                    photoAccessAskedFor = uri.toString()
+                    pendingOpen = PendingOpen(uri, via, write, persistable)
+                    fail(null)
+                    photoAccessRequest = true
+                } else {
+                    fail(result as Int)
+                }
             }
         }
+    }
+
+    private class PendingOpen(val uri: Uri, val via: Via, val write: Boolean, val persistable: Boolean)
+
+    private var pendingOpen: PendingOpen? = null
+
+    /** The photo Android's question for photo access was asked for; it is never asked twice for the same one. */
+    private var photoAccessAskedFor: String? = null
+
+    /** Set while Android's question for access to photos is to be shown; the activity launches it and clears it. */
+    var photoAccessRequest by mutableStateOf(false)
+        private set
+
+    fun photoAccessStarted() {
+        photoAccessRequest = false
+    }
+
+    /**
+     * Android's answer to the photo access question, after a gallery handed over a photo without a read grant. Allowed
+     * (all photos, or the ones the person selected): the photo is opened again. Refused: the message says what to do.
+     */
+    fun onPhotoAccessResult(granted: Boolean) {
+        val pending = pendingOpen ?: return
+        pendingOpen = null
+        if (granted) open(pending.uri, pending.via, pending.write, pending.persistable) else message = R.string.error_read_no_grant
     }
 
     /** Opens the saved draft with its history. */
@@ -506,7 +549,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         original = bitmap.asImageBitmap()
     }
 
-    private fun fail(@StringRes text: Int) {
+    private fun fail(@StringRes text: Int?) {
         message = text
         show(Screen.START)
         refreshCard()
@@ -1037,6 +1080,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 throw if (Failures.kindOf(e) == FailureKind.OTHER) ImageFailure(FailureKind.CORRUPT, e) else e
             }
         }
+
+        private fun hasSecurityCause(error: Throwable): Boolean =
+            generateSequence(error) { it.cause }.take(8).any { it is SecurityException }
 
         /** The snackbar text for a failed open. */
         @StringRes
