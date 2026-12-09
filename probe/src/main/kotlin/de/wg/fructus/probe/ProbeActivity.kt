@@ -3,6 +3,11 @@ package de.wg.fructus.probe
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
+import android.app.Activity
+import android.provider.MediaStore
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.IntentSenderRequest
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -24,7 +29,7 @@ import kotlin.concurrent.thread
 
 /**
  * Launcher of the probe. Runs one task given as `--es task NAME` from the computer:
- * clip, picker, saf or recheck. Without a task it only shows the measurements.
+ * clip, picker, pickerwrite, saf or recheck. Without a task it only shows the measurements.
  */
 class ProbeActivity : ComponentActivity() {
     private val lines = mutableStateOf(emptyList<String>())
@@ -32,6 +37,23 @@ class ProbeActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         logPicked("P15-picker", uri)
     }
+
+    /** P16: may a photo from the picker be replaced through its MediaStore uri after one consent? */
+    private val pickerWrite = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) {
+            ProbeLog.append(this, "P16-picker-write", Outcome.BLOCKED, note = "nothing picked")
+            refresh()
+        } else {
+            inBackground { requestPickerWrite(uri) }
+        }
+    }
+
+    private val pickerWriteRequest = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        onPickerWriteResult(result)
+    }
+
+    private var pickerMediaUri: Uri? = null
+    private var pickerFacts: Map<String, Any?> = emptyMap()
 
     private val saf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         logPicked("P15-saf", uri)
@@ -56,6 +78,7 @@ class ProbeActivity : ComponentActivity() {
         when (intent.getStringExtra("task")) {
             "clip" -> inBackground { setClip() }
             "picker" -> picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            "pickerwrite" -> pickerWrite.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             "saf" -> saf.launch(arrayOf("image/*"))
             "recheck" -> inBackground { recheck() }
         }
@@ -97,6 +120,50 @@ class ProbeActivity : ComponentActivity() {
                 val facts = SourceInspector.inspect(this, Intent(Intent.ACTION_VIEW, uri), uri)
                 ProbeLog.append(this, point, if (facts["read_ok"] == true) Outcome.VERIFIED else Outcome.REFUTED, facts)
             }
+        }
+    }
+
+    @WorkerThread
+    private fun requestPickerWrite(picked: Uri) {
+        val id = picked.lastPathSegment?.toLongOrNull()
+        if (id == null) {
+            ProbeLog.append(this, "P16-picker-write", Outcome.BLOCKED, mapOf("picked" to picked.toString()), "no numeric id")
+            return
+        }
+        val media = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL), id)
+        val pickedSha = try {
+            contentResolver.openInputStream(picked)?.use { ImageFacts.sha256Hex(it.readBytes()) }
+        } catch (e: Exception) {
+            "error:" + e.javaClass.simpleName
+        }
+        pickerFacts = mapOf("picked" to picked.toString(), "media" to media.toString(), "picked_sha" to pickedSha)
+        try {
+            pickerMediaUri = media
+            val pending = MediaStore.createWriteRequest(contentResolver, listOf(media))
+            runOnUiThread { pickerWriteRequest.launch(IntentSenderRequest.Builder(pending.intentSender).build()) }
+        } catch (e: Exception) {
+            ProbeLog.append(this, "P16-picker-write", Outcome.REFUTED, pickerFacts + ("error" to "${e.javaClass.name}: ${e.message}"))
+        }
+    }
+
+    private fun onPickerWriteResult(result: ActivityResult) {
+        val media = pickerMediaUri
+        if (result.resultCode != Activity.RESULT_OK || media == null) {
+            ProbeLog.append(this, "P16-picker-write", Outcome.BLOCKED, pickerFacts, "declined")
+            refresh()
+            return
+        }
+        inBackground {
+            val mediaSha = try {
+                contentResolver.openInputStream(media)?.use { ImageFacts.sha256Hex(it.readBytes()) }
+            } catch (e: Exception) {
+                "error:" + e.javaClass.simpleName
+            }
+            val write = SourceInspector.writeSameBytes(this, media)
+            val same = mediaSha == pickerFacts["picked_sha"]
+            val ok = same && write["write_ok"] == true && write["sha_equal"] == true
+            ProbeLog.append(this, "P16-picker-write", if (ok) Outcome.VERIFIED else Outcome.REFUTED,
+                pickerFacts + write + mapOf("media_sha_matches_picked" to same, "prompts" to 1))
         }
     }
 
