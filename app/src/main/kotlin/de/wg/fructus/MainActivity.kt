@@ -156,10 +156,17 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
         if (text != null) {
             model.message = null
             val withUndo = model.canUndoReplace
+            // A new message is the next action: it closes the one on screen (and ends its Undo) instead of queueing behind it.
+            snackbar.currentSnackbarData?.dismiss()
             scope.launch {
                 if (withUndo) {
-                    // "Original replaced." offers Undo for as long as it is shown.
-                    val result = snackbar.showSnackbar(text, actionLabel = undo, duration = SnackbarDuration.Long)
+                    // "Original replaced." offers Undo until the next action or until the person closes it.
+                    val result = snackbar.showSnackbar(
+                        text,
+                        actionLabel = undo,
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Indefinite,
+                    )
                     if (result == SnackbarResult.ActionPerformed) model.undoReplace() else model.undoReplaceExpired()
                 } else {
                     snackbar.showSnackbar(text)
@@ -167,6 +174,9 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
             }
         }
     }
+    // An edit is the next action too: it closes the Undo offer.
+    val edited = model.controller.live
+    LaunchedEffect(edited) { if (model.canUndoReplace) snackbar.currentSnackbarData?.dismiss() }
     when (model.screen) {
         Screen.START -> StartScreen(
             draft = model.draftCard,
