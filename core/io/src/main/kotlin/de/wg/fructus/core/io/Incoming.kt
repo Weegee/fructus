@@ -117,6 +117,29 @@ object SourceKinds {
         }
     }
 
+    /** Provider of the photos that are on the device; cloud providers have their own authority. */
+    const val LOCAL_PICKER_PROVIDER = "com.android.providers.media.photopicker"
+
+    /**
+     * The MediaStore id behind the photo picker URI of a photo that is on the device, or null for any other URI
+     * and for cloud photos (they have no MediaStore id). Verified on voyager 2026-12-09 (probe P16):
+     * `content://media/picker/0/com.android.providers.media.photopicker/media/150388` is
+     * `content://media/external/images/media/150388`.
+     */
+    fun localPickerMediaId(uri: String): Long? {
+        val authority = IncomingIntent.authorityOf(uri) ?: return null
+        val segments = IncomingIntent.pathOf(uri).split('/').filter { it.isNotEmpty() }
+        val id = segments.lastOrNull()?.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull() ?: return null
+        if (segments.size < 2 || segments[segments.size - 2] != "media") return null
+        val ok = when (authority) {
+            // /picker/<user>/<provider>/media/<id> and /picker_get_content/<user>/<provider>/media/<id>
+            MEDIA_AUTHORITY -> segments.size == 5 && segments[0].startsWith("picker") && segments[2] == LOCAL_PICKER_PROVIDER
+            PICKER_AUTHORITY -> segments.size == 2
+            else -> false
+        }
+        return if (ok) id else null
+    }
+
     /**
      * Whether a source is a screenshot: a MediaStore item in a `Screenshots` folder under
      * `Pictures/` or `DCIM/`. Only MediaStore items count, because only they can go to the trash.

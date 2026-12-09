@@ -2,6 +2,7 @@
 package de.wg.fructus.io
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -85,18 +86,29 @@ object SourceAccess {
         }
     }
 
+    /**
+     * The URI that is written when the original is replaced: the MediaStore item behind a photo picker photo
+     * (the picker URI itself is read only), else the source URI. Null for a cloud photo from the picker.
+     */
+    fun writeTarget(ref: SourceRef): Uri? {
+        if (ref.kind != SourceKind.PICKER) return Uri.parse(ref.uri)
+        val id = SourceKinds.localPickerMediaId(ref.uri) ?: return null
+        return ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL), id)
+    }
+
     /** What the export sheet needs to decide on "Replace original" and the trash, right now. */
     @WorkerThread
     fun state(context: Context, ref: SourceRef, sameFormat: Boolean, locationHidden: Boolean): SourceState {
         val uri = Uri.parse(ref.uri)
         return SourceState(
             kind = ref.kind,
-            writeGrant = hasGrant(context, uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+            writeGrant = hasGrant(context, writeTarget(ref) ?: uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
             persisted = ref.persisted,
             exists = exists(context.contentResolver, uri),
             sameFormat = sameFormat,
             screenshot = ref.screenshot,
             locationHidden = locationHidden,
+            pickerLocal = ref.kind == SourceKind.PICKER && SourceKinds.localPickerMediaId(ref.uri) != null,
         )
     }
 

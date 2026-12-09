@@ -19,6 +19,8 @@ data class SourceState(
     val locationHidden: Boolean = false,
     /** Fructus holds ACCESS_MEDIA_LOCATION; a hidden location then cannot be got by asking again. */
     val locationAccess: Boolean = false,
+    /** A photo picker photo that is on the device, so it has a MediaStore item ([SourceKinds.localPickerMediaId]). */
+    val pickerLocal: Boolean = false,
 )
 
 /** Why "Replace original" or "Delete screenshot" is not available. */
@@ -26,8 +28,8 @@ enum class Blocked {
     /** HEIF sources are saved as JPEG; replacing would change the format behind the name. */
     FORMAT_CHANGES,
 
-    /** Photo picker URIs are read only. */
-    READ_ONLY_PICKER,
+    /** A cloud photo from the photo picker: it has no file on the device to replace. */
+    CLOUD_PICKER,
 
     /** The sending app gave no write access and Android has no prompt for its files. */
     NO_WRITE_ACCESS,
@@ -66,9 +68,10 @@ object TargetPolicy {
         if (s.exists == false) return SourceAction.Unavailable(Blocked.SOURCE_GONE)
         if (!s.sameFormat) return SourceAction.Unavailable(Blocked.FORMAT_CHANGES)
         val way = when {
-            s.kind == SourceKind.PICKER -> SourceAction.Unavailable(Blocked.READ_ONLY_PICKER)
+            s.kind == SourceKind.PICKER && !s.pickerLocal -> SourceAction.Unavailable(Blocked.CLOUD_PICKER)
             s.writeGrant -> SourceAction.Direct
-            s.kind == SourceKind.MEDIA_STORE -> SourceAction.AfterPrompt
+            // A local picker photo is replaced through its MediaStore item, with the same one prompt.
+            s.kind == SourceKind.MEDIA_STORE || s.kind == SourceKind.PICKER -> SourceAction.AfterPrompt
             s.persisted -> SourceAction.Unavailable(Blocked.PERMISSION_LOST)
             else -> SourceAction.Unavailable(Blocked.NO_WRITE_ACCESS)
         }

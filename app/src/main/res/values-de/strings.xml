@@ -45,7 +45,7 @@
     <string name="export_replace_prompt">Überschreibt das Foto nach einer Rückfrage von Android</string>
     <string name="export_replace_checking">Zugriff wird geprüft …</string>
     <string name="export_replace_heic">HEIC wird als JPEG gespeichert</string>
-    <string name="export_replace_picker">Die Fotoauswahl erlaubt nur Lesen</string>
+    <string name="export_replace_cloud">Dieses Foto liegt in der Cloud, nicht auf dem Handy. Nutze „Als Kopie speichern“.</string>
     <string name="export_replace_read_only">Die Quell-App erlaubt nur Lesen</string>
     <string name="export_replace_revoked">Datei fehlt oder Zugriff wurde entzogen</string>
     <string name="export_replace_gone">Original nicht mehr vorhanden. Nutze „Als Kopie speichern“.</string>

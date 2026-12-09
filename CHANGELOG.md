@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A photo opened from the photo picker can now replace the original too, after one prompt from Android, like photos from the gallery. Photos that are only in the cloud still can't be replaced; the line under the button says so.
+
 ## 20261207.02 (2026-12-07)
 
 - Replacing a photo whose location Android hides now works: Fructus explains why and asks once for the location access of Android, then replaces the photo and keeps its location. Copies keep the location too once the access is allowed.

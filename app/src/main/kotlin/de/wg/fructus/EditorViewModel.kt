@@ -722,7 +722,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** "Replace original": directly, or after Android's prompt (PLAN 6.7, 8.3). */
     fun replaceOriginal() {
-        val uri = draft?.source?.uri?.let(Uri::parse) ?: return
+        val uri = draft?.source?.let(SourceAccess::writeTarget) ?: return
         when (exportSheet?.replace) {
             ReplaceState.Direct -> action { file -> replace(uri, file) }
             ReplaceState.AfterPrompt -> request(SystemRequest.Purpose.WRITE) { Targets.writeRequest(getApplication(), uri).intentSender }
@@ -819,7 +819,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         systemRequest = null
         when (r.purpose) {
             SystemRequest.Purpose.WRITE -> if (granted) {
-                val uri = draft?.source?.uri?.let(Uri::parse) ?: return
+                val uri = draft?.source?.let(SourceAccess::writeTarget) ?: return
                 action { file -> replace(uri, file) }
             } else exportSheet = exportSheet?.copy(busy = false)
             SystemRequest.Purpose.TRASH -> done(if (granted) R.string.export_screenshot_trashed else R.string.export_screenshot_kept)

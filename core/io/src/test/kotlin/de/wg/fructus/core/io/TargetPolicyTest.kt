@@ -32,8 +32,12 @@ class TargetPolicyTest {
             state(SourceKind.DOCUMENT, write = true, persisted = true) to SourceAction.Direct,
             state(SourceKind.DOCUMENT, persisted = true) to blocked(Blocked.PERMISSION_LOST),
             state(SourceKind.DOCUMENT) to blocked(Blocked.NO_WRITE_ACCESS),
-            state(SourceKind.PICKER) to blocked(Blocked.READ_ONLY_PICKER),
-            state(SourceKind.PICKER, write = true) to blocked(Blocked.READ_ONLY_PICKER),
+            // Photo picker: a photo on the device is replaced through its MediaStore item, one prompt (probe P16).
+            state(SourceKind.PICKER).copy(pickerLocal = true) to SourceAction.AfterPrompt,
+            state(SourceKind.PICKER, write = true).copy(pickerLocal = true) to SourceAction.Direct,
+            // A cloud photo has no file on the device.
+            state(SourceKind.PICKER) to blocked(Blocked.CLOUD_PICKER),
+            state(SourceKind.PICKER, write = true) to blocked(Blocked.CLOUD_PICKER),
             // Ente's FileProvider: read only, no prompt exists (PLAN 8.2).
             state(SourceKind.OTHER) to blocked(Blocked.NO_WRITE_ACCESS),
             state(SourceKind.OTHER, write = true) to SourceAction.Direct,
@@ -48,7 +52,8 @@ class TargetPolicyTest {
             // With the access the location is hidden for good (a photo at 0, 0, say): locked.
             state(SourceKind.MEDIA_STORE).copy(locationHidden = true, locationAccess = true) to blocked(Blocked.LOCATION_HIDDEN),
             // Asking is pointless when replacing cannot work anyway.
-            state(SourceKind.PICKER).copy(locationHidden = true) to blocked(Blocked.READ_ONLY_PICKER),
+            state(SourceKind.PICKER).copy(locationHidden = true) to blocked(Blocked.CLOUD_PICKER),
+            state(SourceKind.PICKER).copy(locationHidden = true, pickerLocal = true) to SourceAction.AskLocation,
             state(SourceKind.OTHER).copy(locationHidden = true) to blocked(Blocked.NO_WRITE_ACCESS),
         )
         for ((s, expected) in cases) assertEquals(s.toString(), expected, TargetPolicy.replace(s))

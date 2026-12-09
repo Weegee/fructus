@@ -95,6 +95,21 @@ class IncomingTest {
     }
 
     @Test
+    fun localPickerPhotosMapToTheirMediaStoreId() {
+        val local = "com.android.providers.media.photopicker"
+        // Verified on voyager 2026-12-09 (probe P16).
+        assertEquals(150388L, SourceKinds.localPickerMediaId("content://media/picker/0/$local/media/150388"))
+        assertEquals(7L, SourceKinds.localPickerMediaId("content://media/picker_get_content/0/$local/media/7?x=1"))
+        assertEquals(1L, SourceKinds.localPickerMediaId("content://$local/media/1"))
+        // Cloud providers, odd ids and other URIs have no MediaStore id.
+        assertNull(SourceKinds.localPickerMediaId("content://media/picker/0/com.example.cloudpicker/media/150388"))
+        assertNull(SourceKinds.localPickerMediaId("content://media/picker/0/$local/media/abc"))
+        assertNull(SourceKinds.localPickerMediaId("content://media/picker/0/$local/media/"))
+        assertNull(SourceKinds.localPickerMediaId("content://media/external/images/media/1"))
+        assertNull(SourceKinds.localPickerMediaId("content://com.android.externalstorage.documents/document/1"))
+    }
+
+    @Test
     fun sourceKinds() {
         assertEquals(SourceKind.MEDIA_STORE, SourceKinds.of(media, isDocument = false))
         assertEquals(SourceKind.PICKER, SourceKinds.of("content://media/picker/0/com.android.providers.media.photopicker/media/1", false))

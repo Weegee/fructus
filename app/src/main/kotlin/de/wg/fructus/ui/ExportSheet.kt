@@ -300,7 +300,7 @@ private fun replaceDetail(r: ReplaceState): Int = when (r) {
     ReplaceState.AskLocation -> R.string.export_replace_ask_location
     is ReplaceState.Unavailable -> when (r.reason) {
         Blocked.FORMAT_CHANGES -> R.string.export_replace_heic
-        Blocked.READ_ONLY_PICKER -> R.string.export_replace_picker
+        Blocked.CLOUD_PICKER -> R.string.export_replace_cloud
         Blocked.NO_WRITE_ACCESS -> R.string.export_replace_read_only
         Blocked.PERMISSION_LOST -> R.string.export_replace_revoked
         Blocked.SOURCE_GONE -> R.string.export_replace_gone

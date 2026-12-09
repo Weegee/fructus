@@ -47,7 +47,7 @@
     <string name="export_replace_prompt">Overwrites the photo after one prompt from Android</string>
     <string name="export_replace_checking">Checking access…</string>
     <string name="export_replace_heic">HEIC is saved as JPEG</string>
-    <string name="export_replace_picker">The photo picker only allows reading</string>
+    <string name="export_replace_cloud">This photo is in the cloud, not on this phone. Use Save as copy.</string>
     <string name="export_replace_read_only">The app it came from only allows reading</string>
     <string name="export_replace_revoked">The file is gone or access was revoked</string>
     <string name="export_replace_gone">Original no longer available. Use Save as copy.</string>

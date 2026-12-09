@@ -23,7 +23,7 @@ The line under the button says why. Use **Save as copy** instead.
 
 | Line | Reason |
 | --- | --- |
-| The photo picker only allows reading | The photo came from the picker. Open it with **Open file** instead, which may allow writing. |
+| This photo is in the cloud, not on this phone. Use Save as copy. | The photo from the picker is only stored online, so there is no file on the phone to replace. |
 | The app it came from only allows reading | That app gives Fructus no write access. |
 | The file is gone or access was revoked | Use **Save as copy**, or open the photo again. |
 | Original no longer available. Use Save as copy. | The photo was deleted or moved after you opened it. |
