@@ -122,7 +122,7 @@ object SourceKinds {
 
     /**
      * The MediaStore id behind the photo picker URI of a photo that is on the device, or null for any other URI
-     * and for cloud photos (they have no MediaStore id). Verified on voyager 2026-12-09 (probe P16):
+     * and for cloud photos (they have no MediaStore id). Verified on the test phone 2026-12-09 (probe P16):
      * `content://media/picker/0/com.android.providers.media.photopicker/media/150388` is
      * `content://media/external/images/media/150388`.
      */

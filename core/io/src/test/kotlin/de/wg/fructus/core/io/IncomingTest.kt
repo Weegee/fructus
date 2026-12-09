@@ -97,7 +97,7 @@ class IncomingTest {
     @Test
     fun localPickerPhotosMapToTheirMediaStoreId() {
         val local = "com.android.providers.media.photopicker"
-        // Verified on voyager 2026-12-09 (probe P16).
+        // Verified on the test phone 2026-12-09 (probe P16).
         assertEquals(150388L, SourceKinds.localPickerMediaId("content://media/picker/0/$local/media/150388"))
         assertEquals(7L, SourceKinds.localPickerMediaId("content://media/picker_get_content/0/$local/media/7?x=1"))
         assertEquals(1L, SourceKinds.localPickerMediaId("content://$local/media/1"))
