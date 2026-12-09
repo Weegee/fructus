@@ -765,11 +765,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         viewModelScope.launch {
             val app = getApplication<Application>()
             val fresh = withContext(io) {
-                runCatching {
-                    app.contentResolver.openInputStream(uri)?.use { input ->
-                        store.refreshSource(input) { f -> Exporter.decodes(f) && !Codec.locationHidden(f.readBytes()) }
-                    } == true
-                }.getOrDefault(false)
+                // A photo picker photo: if the picker still hides the location, try the MediaStore item behind it (reads
+                // only work there once Android has given a grant).
+                val candidates = listOfNotNull(uri, draft?.source?.let(SourceAccess::writeTarget)).distinct()
+                candidates.any { u ->
+                    runCatching {
+                        app.contentResolver.openInputStream(u)?.use { input ->
+                            store.refreshSource(input) { f -> Exporter.decodes(f) && !Codec.locationHidden(f.readBytes()) }
+                        } == true
+                    }.getOrDefault(false)
+                }
             }
             if (!fresh) {
                 exportSheet = exportSheet?.copy(replace = ReplaceState.Unavailable(Blocked.LOCATION_HIDDEN), busy = false)
