@@ -5,7 +5,7 @@ Replace overwrites the photo you opened with the edited one. Fructus keeps a bac
 1. Tap **Done**.
 2. Look at the line under **Replace original**. It says whether Android asks once, replaces directly, or does not allow it.
 3. Tap **Replace original**. If Android asks, confirm the one prompt. With a photo whose location Android hides, Fructus first explains why it needs the location access (see below).
-4. Fructus says **Original replaced**. Tap **Undo** in that message to get the original back. The message stays only a few seconds; after that Undo is no longer offered, so save a copy first if you are unsure.
+4. Fructus says **Original replaced**. Tap **Undo** in that message to get the original back. The message stays until your next action or until you close it; after that Undo is no longer offered, so save a copy first if you are unsure.
 
 ## When Android hides the location
 
