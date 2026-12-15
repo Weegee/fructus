@@ -1,6 +1,6 @@
 # Auto measurement series on the iPhone
 
-Stage 1 of the data for the Auto button: 60 real photos, each edited once with **Auto** in the Photos app of an iPhone 15 Pro. The pairs (original, edited, AAE with the slider values) are the training and test set for a regression from image statistics to slider values. Building the regression and the button is not part of this page.
+Stage 1 of the data for the Auto button: 60 real photos, each edited once with **Auto** in the Photos app of an iPhone 15 Pro. Photos hands back only the rendered result, no AAE file and no slider values; `bench/auto_fit.py` fits the slider values from each pair (original, iOS result). The pairs are the training and test set for Auto. Building the regression and the button is not part of this page.
 
 The owner follows `bench/measurements/auto-anleitung.de.md`; the same file ships in the zip as `ANLEITUNG.md`.
 
@@ -34,6 +34,15 @@ The titles are pinned in `ITEMS` in the script, so every run loads the same set.
 
 Forty images are training, 20 test: the last one to three of each group are test. The hand edits are Belichtung −50, Belichtung +50, Wärme +50, Kontrast +50 and Sättigung −50; they sit in the folder `images-hand`.
 
+## Fit the slider values
+
+```
+python3 bench/auto_fit.py fit --data ~/Bilder/fructus-auto-1 --out ~/Bilder/fructus-auto-1/analysis/fit --jobs 4
+python3 bench/auto_fit.py summary --fit ~/Bilder/fructus-auto-1/analysis/fit
+```
+
+`fit` searches, per pair, the whole slider values that bring the fructus render of the original closest to the iOS result (mean CIEDE2000 at 512 px) and writes `fit.json`. `summary` shows per slider how often Auto moves it, and the set W of sliders Auto moves in at least 30 % of the pairs.
+
 ## Known gaps
 
 - **Ultra HDR:** only 2 CC0 files with a gain map turned up on Commons (searched in the Pixel 8 to 10 categories). If the regression needs more, stage 2 needs another source.
@@ -46,6 +55,7 @@ Forty images are training, 20 test: the last one to three of each group are test
 
 ```
 python3 -m unittest discover -s bench/tests -t bench -p 'test_autoimages.py'
+python3 -m unittest discover -s bench/tests -t bench -p 'test_auto_fit.py'
 ```
 
-The tests run offline: selection counts and ids, licence stop, manifest, zip and check, command line.
+The tests run offline: selection counts and ids, licence stop, manifest, zip and check, command line; `test_auto_fit.py` checks that the fit finds known sliders on a synthetic image.

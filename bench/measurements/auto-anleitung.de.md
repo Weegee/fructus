@@ -1,6 +1,6 @@
 # Auto-Messreihe am iPhone
 
-Du tippst bei @COUNT@ Fotos in der Fotos-App auf **Auto** und schickst die Ergebnisse mit allen Reglerwerten zurück. Daraus lernt Fructus, was Auto am iPhone macht.
+Du tippst bei @COUNT@ Fotos in der Fotos-App auf **Auto** und schickst die Ergebnisse zurück. Daraus lernt Fructus, was Auto am iPhone macht.
 
 - **Zeit:** etwa 20 Minuten für die Bilder, dazu Import und Export (Schätzung, nicht gemessen).
 - **Du brauchst:** das iPhone 15 Pro, die Peergos-App oder den Browser, die Dateien-App.
@@ -49,7 +49,7 @@ Auto ändert bei manchen Bildern kaum etwas. Tippe trotzdem **Fertig**: Auch „
 6. Lade `auto-results.zip` in Peergos nach `Temp` hoch.
 7. Sage Claude im Chat Bescheid, mit iOS-Version (Einstellungen → Allgemein → Info) und den Bildern, bei denen etwas nicht ging.
 
-Prüfung: Die Zip enthält je Bild drei Dateien (Bild, Original, AAE).
+Prüfung: Die Zip enthält je Bild eine Datei, das Ergebnis von Auto. Original und Reglerwerte kommen beim Teilen nicht mit; Fructus rechnet die Werte aus dem Ergebnis zurück.
 
 ## Wenn etwas nicht stimmt
 
