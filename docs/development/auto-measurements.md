@@ -1,0 +1,50 @@
+# Auto measurement series on the iPhone
+
+Stage 1 of the data for the Auto button: 60 real photos, each edited once with **Auto** in the Photos app of an iPhone 15 Pro. The pairs (original, edited, AAE with the slider values) are the training and test set for a regression from image statistics to slider values. Building the regression and the button is not part of this page.
+
+The owner follows `bench/measurements/auto-anleitung.de.md`; the same file ships in the zip as `ANLEITUNG.md`.
+
+## Build the zip
+
+```
+python3 -I bench/measurements/autoimages.py ~/Bilder/fructus-auto-1 --zip ~/Sync/Peergos/Temp/fructus-auto-1.zip
+python3 -I bench/measurements/autoimages.py --check ~/Sync/Peergos/Temp/fructus-auto-1.zip
+```
+
+The first command downloads the pinned photos from Wikimedia Commons, writes `manifest.json` next to them (source page, author, licence, size, SHA-256, ICC profile, camera, gain map flag) and builds the zip. It stops if a file is gone, is no JPEG or is not CC0 or public domain. The second reads a zip back: entries, image count, duplicates, hand-edit images. `--list` prints the selection offline. No photo goes into the repository; `manifest.json` stays outside it.
+
+## Selection
+
+The titles are pinned in `ITEMS` in the script, so every run loads the same set. Originals stay byte for byte; only files longer than 4032 px (except Ultra HDR) and the group `small` come as Commons thumbnails.
+
+| Group | Images | What it probes |
+| --- | --- | --- |
+| sunset | 5 | warm cast, bright sun |
+| lowkey | 5 | dark on purpose |
+| hue | 5 | one colour fills the frame |
+| skin | 5 | faces |
+| backlight | 5 | bright sky behind a dark subject |
+| night | 5 | dark scenes with light sources |
+| hdr | 2 | JPEG with an Ultra HDR gain map |
+| p3 | 5 | iPhone originals with a Display P3 profile |
+| small | 5 | 480 to 1280 px long side |
+| well | 5 | already well exposed, Auto should change little |
+| normal | 8 | everyday snapshots |
+| hand | 5 | a fixed manual edit before Auto (Auto starts from the current state) |
+
+Forty images are training, 20 test: the last one to three of each group are test. The hand edits are Belichtung −50, Belichtung +50, Wärme +50, Kontrast +50 and Sättigung −50; they sit in the folder `images-hand`.
+
+## Known gaps
+
+- **Ultra HDR:** only 2 CC0 files with a gain map turned up on Commons (searched in the Pixel 8 to 10 categories). If the regression needs more, stage 2 needs another source.
+- **Display P3:** the `p3` files come from iPhone categories; whether each carries a P3 profile is recorded in `manifest.json` (field `icc`), not assumed.
+- **Matching the results:** Photos may rename imported files. Match the returned originals to `manifest.json` by content, not by name (NOT VERIFIED on the phone).
+- **Stage 2:** up to 90 more images, only if the regression error per slider is too high.
+
+## Tests
+
+```
+python3 -m unittest discover -s bench/tests -t bench -p 'test_autoimages.py'
+```
+
+The tests run offline: selection counts and ids, licence stop, manifest, zip and check, command line.
