@@ -352,9 +352,34 @@ class Renderer:
             if p["name"] not in last and p["name"] not in keep:  # nobody reads it
                 gl.glDeleteTextures(1, np.array([textures.pop(p["name"])], np.uint32))
 
-    def _analysis(self, source: np.ndarray, local: dict, common: dict, active: set[str]) -> dict[str, int]:
+    def measure(self, source: np.ndarray, params: Params) -> np.ndarray:
+        """The measure image of Auto: the analysis image after the local and tone passes (texture `an_tone`).
+
+        Float32 of shape (height, width, 4) at the analysis size, linear in the primaries of the source; row 0 is
+        the top row. Only the sliders of steps 4, 6 and 8 act on it; the geometry and the spatial sliders do not."""
+        height, width = source.shape[:2]
+        local = slidermap.local(params.sliders, (width, height))
+        common = {
+            "u_transfer": params.transfer, **slidermap.uniforms(params.sliders, params.primaries),
+            "u_luma": LUMA[params.primaries], "u_ditherAmount": float(params.dither), "u_k": local["u_k"],
+            "u_srcSize": local["u_srcSize"],
+        }
+        active = {"detail"} | ({"local"} if local["local"] else set())
+        kept = self._analysis(source, local, common, active, extra={"an_tone"})
+        aw, ah = local["analysis"]
+        try:
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.fbo)
+            gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, kept["an_tone"], 0)
+            image = _read(aw, ah, gl.GL_FLOAT, np.float32)
+        finally:
+            gl.glDeleteTextures(len(kept), np.array(list(kept.values()), np.uint32))
+        return image
+
+    def _analysis(self, source: np.ndarray, local: dict, common: dict, active: set[str],
+                  extra: set[str] = frozenset()) -> dict[str, int]:
         """The guide textures: the source goes through the first passes in chunks, is averaged to the analysis size,
-        and the analysis passes of chain.json turn that into guide_local and guide_definition."""
+        and the analysis passes of chain.json turn that into guide_local and guide_definition. The passes named
+        in `extra` are kept and returned as well."""
         height, width = source.shape[:2]
         aw, ah = local["analysis"]
         chunk = int(self.analysis["chunk"])
@@ -379,7 +404,7 @@ class Renderer:
                 acc = nxt
         run = [p for p in self.analysis["passes"] if _runs(p, active)]
         textures = {"analysis": acc}
-        keep = {"guide_local", "guide_definition", "guide_gym"}
+        keep = {"guide_local", "guide_definition", "guide_gym"} | set(extra)
         self._run_chain(run, textures, keep, (aw, ah),
                         lambda p: self._uniforms_of(p, common, local) | {"u_srcOrigin": (0, 0), "u_srcSize": (aw, ah)})
         guides = {n: t for n, t in textures.items() if n in keep}
