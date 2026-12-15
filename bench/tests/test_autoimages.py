@@ -79,7 +79,7 @@ class BuildTest(unittest.TestCase):
         with mock.patch.object(ai, "commons_info", info), \
                 mock.patch.object(ai, "http_get", lambda url, tries=5: jpeg(next(counter))), \
                 mock.patch.object(ai.time, "sleep", lambda s: None):
-            manifest = ai.generate(root / "out", lambda line: None)
+            manifest = ai.generate(root / "out", lambda line, **kw: None)
         return manifest
 
     def test_generate_writes_manifest_with_source_license_and_hash(self):
@@ -94,6 +94,19 @@ class BuildTest(unittest.TestCase):
             on_disk = json.loads((Path(tmp) / "out" / "manifest.json").read_text())
             self.assertEqual(on_disk["images"][0]["id"], first["id"])
             self.assertEqual(sum("images-hand/" in r["file"] for r in on_disk["images"]), 5)
+
+    def test_a_second_run_keeps_files_and_removes_stale_ones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self.build(Path(tmp))
+            stale = Path(tmp) / "out" / "images" / "old.jpg"
+            stale.write_bytes(jpeg(1))
+            with mock.patch.object(ai, "commons_info", fake_info), \
+                    mock.patch.object(ai, "http_get", side_effect=AssertionError("downloaded again")), \
+                    mock.patch.object(ai.time, "sleep", lambda s: None):
+                second = ai.generate(Path(tmp) / "out", lambda line, **kw: None)
+            self.assertEqual([r["sha256"] for r in first["images"]],
+                             [r["sha256"] for r in second["images"]])
+            self.assertFalse(stale.exists())
 
     def test_a_licence_outside_cc0_and_public_domain_stops_the_build(self):
         def bad(titles, width=None):

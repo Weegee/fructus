@@ -15,7 +15,7 @@ The first command downloads the pinned photos from Wikimedia Commons, writes `ma
 
 ## Selection
 
-The titles are pinned in `ITEMS` in the script, so every run loads the same set. Originals stay byte for byte; only files longer than 4032 px (except Ultra HDR) and the group `small` come as Commons thumbnails.
+The titles are pinned in `ITEMS` in the script, so every run loads the same set. Commons limits downloads of originals to a trickle, so every group except `hdr` comes as the largest standard Commons thumbnail (up to 3840 px wide, 5200 px long side); a thumbnail keeps the ICC profile but drops a gain map, so the Ultra HDR files stay originals. The group `small` takes smaller thumbnails. A run with an existing output folder keeps what it already has and resumes.
 
 | Group | Images | What it probes |
 | --- | --- | --- |
@@ -37,7 +37,8 @@ Forty images are training, 20 test: the last one to three of each group are test
 ## Known gaps
 
 - **Ultra HDR:** only 2 CC0 files with a gain map turned up on Commons (searched in the Pixel 8 to 10 categories). If the regression needs more, stage 2 needs another source.
-- **Display P3:** the `p3` files come from iPhone categories; whether each carries a P3 profile is recorded in `manifest.json` (field `icc`), not assumed.
+- **Display P3:** the `p3` files come from iPhone categories and carry a Display P3 profile (checked in `manifest.json`, field `icc`). Other images carry sRGB, Adobe RGB or no profile; that is the mix real photos bring.
+- **Resolution:** most photos are 1920 to 3840 px wide thumbnails, not the 4032 px of the iPhone. Auto works on image statistics, so this should not matter (ASSUMED).
 - **Matching the results:** Photos may rename imported files. Match the returned originals to `manifest.json` by content, not by name (NOT VERIFIED on the phone).
 - **Stage 2:** up to 90 more images, only if the regression error per slider is too high.
 

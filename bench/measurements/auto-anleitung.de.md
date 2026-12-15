@@ -4,7 +4,8 @@ Du tippst bei @COUNT@ Fotos in der Fotos-App auf **Auto** und schickst die Ergeb
 
 - **Zeit:** etwa 20 Minuten für die Bilder, dazu Import und Export (Schätzung, nicht gemessen).
 - **Du brauchst:** das iPhone 15 Pro, die Peergos-App oder den Browser, die Dateien-App.
-- **Nicht anfassen:** Zuschneiden, Filter und alle anderen Regler. **Zurück** (Zurücksetzen) nur, wenn du dich vertippt hast.
+- **Nicht anfassen:** Zuschneiden, Filter und alle anderen Regler. **Zurücksetzen** nur, wenn du dich vertippt hast.
+- **Menünamen:** Die Bezeichnungen der iOS-Menüs sind nicht am Gerät geprüft. Weicht eine ab, nimm die nächstliegende und sage es Claude.
 
 ## Bilder aufs iPhone
 
@@ -17,7 +18,7 @@ Der PC hat `@ZIP@` in den Peergos-Ordner `Temp` gelegt.
 5. Öffne Fotos → Letzte. Wähle die neuesten @COUNT_PLAIN@ Bilder und tippe ⋯ → **Zu Album hinzufügen** → **Neues Album** → `auto-1`.
 6. Wiederhole die Schritte 4 und 5 mit dem Ordner `images-hand` (**@COUNT_HAND@ Bilder sichern**) und dem Album `auto-1-hand`.
 
-Prüfung: `auto-1` zeigt @COUNT_PLAIN@ Bilder, `auto-1-hand` zeigt @COUNT_HAND@. Die Menütexte von Dateien und Fotos sind nicht geprüft.
+Prüfung: `auto-1` zeigt @COUNT_PLAIN@ Bilder, `auto-1-hand` zeigt @COUNT_HAND@.
 
 ## Auto antippen
 
@@ -33,7 +34,7 @@ Für jedes Bild in `auto-1-hand` zuerst die feste Änderung aus der Tabelle, dan
 
 1. Öffne das Bild und tippe **Bearbeiten**, dann den Tab **Anpassen** (Reglersymbol).
 2. Stelle den Regler aus der Tabelle auf den Wert. Ziel: ±1.
-3. Tippe **Auto**. Die anderen Regler bleiben, wie Auto sie setzt.
+3. Tippe **Auto**. Auto darf die anderen Regler verstellen; fasse sie nicht an.
 4. Tippe **Fertig**.
 
 Auto ändert bei manchen Bildern kaum etwas. Tippe trotzdem **Fertig**: Auch „Auto tut nichts" ist ein Messwert.
@@ -48,13 +49,13 @@ Auto ändert bei manchen Bildern kaum etwas. Tippe trotzdem **Fertig**: Auch „
 6. Lade `auto-results.zip` in Peergos nach `Temp` hoch.
 7. Sage Claude im Chat Bescheid, mit iOS-Version (Einstellungen → Allgemein → Info) und den Bildern, bei denen etwas nicht ging.
 
-Prüfung: Die Zip enthält je Bild drei Dateien (Bild, Original, AAE). Die Menütexte für Optionen und Hochladen sind nicht geprüft.
+Prüfung: Die Zip enthält je Bild drei Dateien (Bild, Original, AAE).
 
 ## Wenn etwas nicht stimmt
 
 | Wenn | Dann |
 | --- | --- |
-| Du hast ein Bild versehentlich anders bearbeitet | Tippe **Bearbeiten** → **Zurück** und mache das Bild neu |
+| Du hast ein Bild versehentlich anders bearbeitet | Tippe **Bearbeiten** → **Zurücksetzen** und mache das Bild neu |
 | **Alle Fotodaten** fehlt unter Optionen | Sichere das Bild trotzdem und schreibe es in die Nachricht an Claude |
 | Das Album zeigt mehr Bilder als erwartet | Sage Claude Bescheid, nicht löschen |
 | Ein Regler lässt sich nicht genau treffen | Nimm den nächsten Wert und schreibe die Datei in die Nachricht |

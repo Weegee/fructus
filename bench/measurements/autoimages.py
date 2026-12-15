@@ -32,7 +32,8 @@ STAGE = 1
 API = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "fructus-autoimages/1 (open-source photo editor measurement series)"
 ALLOWED_LICENSES = {"CC0", "CC0 1.0", "Public domain"}
-MAX_LONG_SIDE = 4032  # longer originals are fetched as a Commons thumbnail up to this size
+MAX_LONG_SIDE = 5200  # long side limit of a thumbnail
+KEEP_ORIGINAL = {"hdr"}  # a thumbnail drops the gain map; it keeps the ICC profile
 # Commons serves thumbnails only at these widths and answers other widths with 429.
 THUMB_WIDTHS = (250, 330, 500, 960, 1280, 1920, 3840)
 ZIP_ROOT = f"fructus-auto-{STAGE}"
@@ -43,7 +44,8 @@ HELP = f"""Usage: {PROG} OUTDIR [--zip FILE]
        {PROG} --list
 
 Downloads the pinned photos of stage {STAGE} into OUTDIR, writes manifest.json there and
-builds the zip for the iPhone (images, hand-edit images and ANLEITUNG.md).
+builds the zip for the iPhone (images, hand-edit images and ANLEITUNG.md). Files already in
+OUTDIR with an entry in manifest.json are kept, so an interrupted run resumes.
 
 Examples:
   Build the stage 1 zip into Peergos Temp:
@@ -126,10 +128,10 @@ ITEMS: list[tuple[str, str, str, int | None, int | None]] = [
     ("night", "test", "File:Basilica Sancti Petri blue hour.jpg", None, None),
     ("hdr", "train", "File:2024-12-08 Prague tram light trails.jpg", None, None),
     ("hdr", "test", "File:Invalidovna Metro Station.jpg", None, None),
-    ("p3", "train", "File:2025 Warszawa Gliniana 6A, graffiti na garażu, 1.jpg", None, None),
-    ("p3", "train", "File:Ancient Egyptian Garden 1, Hamilton Gardens, 2023-11-25.jpg", None, None),
+    ("p3", "train", "File:Alcatraz Federal Penitentiary - July 2025 - Sarah Stierch 17.jpg", None, None),
+    ("p3", "train", "File:Looking out over the water.jpg", None, None),
     ("p3", "train", "File:Izumotaishamae-station-building2024.jpg", None, None),
-    ("p3", "test", "File:2026 Warszawa rejon ronda Daszyńskiego z Muranowa, 1.jpg", None, None),
+    ("p3", "test", "File:Purple truck - July 2025 - Sarah Stierch.jpg", None, None),
     ("p3", "test", "File:2026 Warszawa Park Fosa, Wierzbowa Świątynia, 3.jpg", None, None),
     ("small", "train", "File:Andersons Bay inlet Marne Street, 17 May 2026.jpg", 500, None),
     ("small", "train", "File:Sky Clouds and Atmosphere.jpg", 960, None),
@@ -179,16 +181,23 @@ def plan() -> list[dict]:
 
 # --- Commons -----------------------------------------------------------------------------------
 
-def http_get(url: str, tries: int = 5) -> bytes:
+def http_get(url: str, tries: int = 8) -> bytes:
+    """GET with a polite retry: Commons answers a burst with 429, so wait and ask again."""
     for attempt in range(tries):
+        wait = 10 * (attempt + 1)
         try:
             request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(request, timeout=120) as response:
                 return response.read()
+        except urllib.error.HTTPError as error:
+            retry_after = error.headers.get("Retry-After", "")
+            wait = int(retry_after) if retry_after.isdigit() else 30 * (attempt + 1)
+            problem = error
         except (urllib.error.URLError, TimeoutError) as error:
-            if attempt == tries - 1:
-                raise OSError(f"{url}: {error}") from error
-            time.sleep(8 * (attempt + 1))
+            problem = error
+        if attempt == tries - 1:
+            raise OSError(f"{url}: {problem}") from problem
+        time.sleep(min(wait, 120))
     raise OSError(url)
 
 
@@ -234,17 +243,19 @@ def describe(data: bytes) -> dict:
 
 
 def fetch(row: dict, info: dict) -> tuple[bytes, dict]:
-    """Original bytes where they are small enough and unscaled, else a Commons thumbnail whose
-    long side is the largest standard size within the target."""
-    long_side = max(info["width"], info["height"])
-    # A thumbnail drops the gain map, so Ultra HDR files always stay as uploaded.
-    keep = row["group"] == "hdr"
-    target = row["scale_to"] or (MAX_LONG_SIDE if long_side > MAX_LONG_SIDE and not keep else None)
-    if target is None:
+    """The original for Ultra HDR files, else a Commons thumbnail.
+
+    Commons limits downloads of originals to a trickle, so the other groups come as the largest
+    standard thumbnail within the long side limit (or the row's own `scale_to`).
+    """
+    if row["group"] in KEEP_ORIGINAL:
         return http_get(info["url"]), info
-    width = max((w for w in THUMB_WIDTHS if w * long_side / info["width"] <= target),
-                default=THUMB_WIDTHS[0])
-    thumb = commons_info([row["title"]], width)[row["title"]]
+    long_side = max(info["width"], info["height"])
+    target = row["scale_to"] or MAX_LONG_SIDE
+    fitting = [w for w in THUMB_WIDTHS if w <= info["width"] and w * long_side / info["width"] <= target]
+    if not fitting:
+        return http_get(info["url"]), info
+    thumb = commons_info([row["title"]], max(fitting))[row["title"]]
     return http_get(thumb["thumburl"]), thumb
 
 
@@ -257,6 +268,9 @@ def generate(out: Path, say) -> dict:
         info.update(commons_info([r["title"] for r in rows[start:start + 20]]))
         time.sleep(1)
     manifest = {"tool": PROG, "manifest_version": VERSION, "stage": STAGE, "images": []}
+    old = out / "manifest.json"
+    done = {r["file"]: r for r in json.loads(old.read_text(encoding="utf-8"))["images"]} \
+        if old.is_file() else {}
     for number, row in enumerate(rows, 1):
         meta = info[row["title"]]
         license_name = meta["extmetadata"].get("LicenseShortName", {}).get("value", "")
@@ -267,8 +281,12 @@ def generate(out: Path, say) -> dict:
         folder = out / ("images-hand" if row["hand_edit"] else "images")
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{row['id']}.jpg"
-        data, used = fetch(row, meta)
-        path.write_bytes(data)
+        reused = path.is_file() and f"{folder.name}/{path.name}" in done
+        if reused:
+            data, used = path.read_bytes(), done[f"{folder.name}/{path.name}"].get("scaled")
+        else:
+            data, used = fetch(row, meta)
+            path.write_bytes(data)
         record = dict(row)
         record.update({
             "file": f"{folder.name}/{path.name}",
@@ -276,12 +294,20 @@ def generate(out: Path, say) -> dict:
             "https://commons.wikimedia.org/wiki/" + urllib.parse.quote(row["title"].replace(" ", "_")),
             "license": license_name,
             "author": plain(meta["extmetadata"].get("Artist", {}).get("value", "")),
-            "scaled": used is not meta,
+            "scaled": used if reused else used is not meta,
         })
         record.update(describe(data))
         manifest["images"].append(record)
-        say(f"{number:2d}/{len(rows)}  {path.name}  {record['width']}x{record['height']}")
-        time.sleep(1)
+        say(f"{number:2d}/{len(rows)}  {path.name}  {record['width']}x{record['height']}"
+            + ("  (kept)" if reused else ""), flush=True)
+        if not reused:
+            time.sleep(1)
+    wanted = {out / r["file"] for r in manifest["images"]}
+    for folder in ("images", "images-hand"):
+        for stale in sorted((out / folder).glob("*.jpg")) if (out / folder).is_dir() else []:
+            if stale not in wanted:
+                stale.unlink()
+                say(f"removed {folder}/{stale.name} (no longer in the selection)")
     (out / "manifest.json").write_text(
         json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return manifest
@@ -393,7 +419,7 @@ def main(argv: list[str]) -> int:
             return 1 if problems else 0
         assert out is not None
         out.mkdir(parents=True, exist_ok=True)
-        manifest = generate(out, print)
+        manifest = generate(out, lambda line, **kw: print(line, **kw))
         if zip_path:
             build_zip(out, manifest, zip_path)
             problems = check_zip(zip_path)
