@@ -296,6 +296,8 @@ def compute_raw(measure: Measure, current: dict, primaries: str, exposure_bias_e
     if method == "a":
         zeroed = {k: v for k, v in current.items() if k not in w_set and v}
         raw = _rules_a(measure(zeroed), current, primaries, exposure_bias_ev, gain_map, cfg)
+    elif method == "b":
+        raw = _chain_b(measure, current, primaries, exposure_bias_ev, gain_map, cfg)
     else:
         raise ValueError(f"unknown method {method!r} in auto.json")
     values = {}
@@ -308,6 +310,155 @@ def compute_raw(measure: Measure, current: dict, primaries: str, exposure_bias_e
 def compute(measure: Measure, current: dict, primaries: str, exposure_bias_ev: float, gain_map: bool,
             cfg: dict, method: str | None = None) -> dict[str, int]:
     return compute_raw(measure, current, primaries, exposure_bias_ev, gain_map, cfg, method)[0]
+
+
+# -- method B: a chain of stages, each measuring the image after the stages before ---------------------
+
+STAGES = (("exposure",), ("warmth", "tint"), ("vibrance", "saturation"),
+          ("contrast", "brightness", "black_point", "highlights", "brilliance"), ("shadows",))
+FEATURE_PERCENTILES = (0.1, 1, 5, 10, 25, 50, 75, 90, 95, 99, 99.9)
+FEATURES = (tuple(f"log2 P{q}" for q in FEATURE_PERCENTILES)
+            + ("clipped", "chroma", "skin", "cast I", "cast Q", "structure P10", "structure P25", "structure P50",
+               "exif bias", "gain map"))
+LAMBDAS = (0.1, 1.0, 10.0, 100.0)
+
+
+def skin_mask(rgb: np.ndarray, primaries: str) -> np.ndarray:
+    """Skin by colour: Cb 77..127 and Cr 133..173 of the 8-bit codes (sRGB curve), luminance above 0.05."""
+    codes = srgb_encode(to_srgb(rgb, primaries)) * 255.0
+    r, g, b = codes[..., 0], codes[..., 1], codes[..., 2]
+    cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b
+    y = rgb @ np.array(LUMA[primaries])
+    return (cb >= 77) & (cb <= 127) & (cr >= 133) & (cr <= 173) & (y > 0.05)
+
+
+def chroma_without_skin(rgb: np.ndarray, primaries: str, skin: np.ndarray) -> float:
+    rest = rgb[~skin]
+    if len(rest) == 0:
+        return 0.0
+    lab = oklab_srgb(np.clip(to_srgb(rest, primaries), 0.0, 1.0))
+    return float(np.hypot(lab[:, 1], lab[:, 2]).mean())
+
+
+def features(img: np.ndarray, primaries: str, exposure_bias_ev: float = 0.0, gain_map: bool = False,
+             protect: dict | None = None) -> np.ndarray:
+    """The features of method B for one measure image, in the order of FEATURES."""
+    protect = protect or {"clipCode": 250}
+    rgb = np.asarray(img[..., :3], np.float64)
+    y = rgb @ np.array(LUMA[primaries])
+    logs = [math.log2(max(percentile(y, q), 1e-5)) for q in FEATURE_PERCENTILES]
+    skin = skin_mask(rgb, primaries)
+    small = block_mean(rgb, WB_EDGE).reshape(-1, 3)
+    iq, _ = _iq(light(to_srgb(small, primaries), 6.0))
+    ly = np.log2(np.maximum(y, 1e-5))
+    gx = np.zeros_like(ly)
+    gy = np.zeros_like(ly)
+    if min(ly.shape) >= 3:  # Sobel on the log luminance
+        p = np.pad(ly, 1, mode="edge")
+        gx = (p[:-2, 2:] + 2 * p[1:-1, 2:] + p[2:, 2:]) - (p[:-2, :-2] + 2 * p[1:-1, :-2] + p[2:, :-2])
+        gy = (p[2:, :-2] + 2 * p[2:, 1:-1] + p[2:, 2:]) - (p[:-2, :-2] + 2 * p[:-2, 1:-1] + p[:-2, 2:])
+    weight = np.hypot(gx, gy).ravel()
+    order = np.argsort(y.ravel())
+    cum = np.cumsum(weight[order])
+    structure = []
+    for q in (10, 25, 50):
+        if cum[-1] <= 0:
+            structure.append(logs[FEATURE_PERCENTILES.index(q)])
+        else:
+            structure.append(math.log2(max(float(y.ravel()[order][np.searchsorted(cum, q / 100.0 * cum[-1])]), 1e-5)))
+    return np.array(logs + [clipped_share(rgb, protect["clipCode"]), chroma_without_skin(rgb, primaries, skin),
+                            float(skin.mean()), float(iq[0]), float(iq[1])] + structure
+                    + [float(exposure_bias_ev), 1.0 if gain_map else 0.0], np.float64)
+
+
+def predict(b: dict, key: str, f: np.ndarray) -> float:
+    """Ridge prediction of one slider from standardised features."""
+    z = (f - np.array(b["mean"][key])) / np.array(b["std"][key])
+    w = np.array(b["ridge"][key])
+    return float(w[0] + z @ w[1:])
+
+
+def _chain_b(measure: Measure, current: dict, primaries: str, exposure_bias_ev: float, gain_map: bool,
+             cfg: dict) -> dict[str, float]:
+    w_set, b, protect = cfg["sliders"], cfg["b"], cfg["protect"]
+    base = {k: v for k, v in current.items() if k not in w_set and v}
+    raw: dict[str, float] = {}
+    for stage in STAGES:
+        keys = [k for k in stage if k in w_set]
+        if not keys:
+            continue
+        img = measure({**base, **{k: rnd(v) for k, v in raw.items() if rnd(v)}})
+        f = features(img, primaries, exposure_bias_ev, gain_map, protect)
+        for key in keys:
+            limit = b["max"].get(key, 60)
+            raw[key] = clamp(predict(b, key, f), -limit, limit)
+        if "exposure" in keys:
+            rgb = np.asarray(img[..., :3], np.float64)
+            raw["exposure"] = 50.0 * _protect_exposure(raw["exposure"] / 50.0, rgb, rgb @ np.array(LUMA[primaries]), protect)
+        for key in ("warmth", "tint"):
+            if key in keys:
+                raw[key] *= 1.0 - 0.5 * f[FEATURES.index("skin")]
+    return raw
+
+
+def fit_ridge(x: np.ndarray, y: np.ndarray, lambdas=LAMBDAS) -> dict:
+    """Ridge regression with the lambda of the smallest leave-one-out error; features standardised first, the
+    intercept not penalised. Returns mean, std, coefficients [intercept, weights...], lambda and that error."""
+    x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+    mean, std = x.mean(axis=0), x.std(axis=0)
+    std = np.where(std > 1e-12, std, 1.0)
+    z = (x - mean) / std
+    ym = y.mean()
+    best = None
+    for lam in lambdas:
+        a = z.T @ z + lam * np.eye(z.shape[1])
+        hat = z @ np.linalg.solve(a, z.T) + 1.0 / len(y)  # the intercept adds 1/n to every diagonal entry
+        w = np.linalg.solve(a, z.T @ (y - ym))
+        resid = y - (ym + z @ w)
+        loo = float(np.sqrt(np.mean((resid / np.maximum(1.0 - np.diag(hat), 1e-9)) ** 2)))
+        if best is None or loo < best["loo"]:
+            best = {"mean": mean.tolist(), "std": std.tolist(), "ridge": [float(ym)] + w.tolist(), "lambda": lam, "loo": loo}
+    return best
+
+
+def train_b(samples: dict[str, list[tuple[np.ndarray, float]]], max_value: int = 60) -> dict:
+    """Section "b" of auto.json from samples per slider: (features of its stage image, target value)."""
+    b = {"lambda": {}, "loo": {}, "max": {}, "mean": {}, "std": {}, "ridge": {}}
+    for key, rows in samples.items():
+        fit = fit_ridge(np.array([r[0] for r in rows]), np.array([r[1] for r in rows]))
+        for part in ("lambda", "mean", "std", "ridge"):
+            b[part][key] = fit[part]
+        b["loo"][key] = round(fit["loo"], 3)
+        b["max"][key] = max_value
+    return b
+
+
+def training_samples(pairs, fits: dict, renderer, w_set: list[str], protect: dict) -> dict[str, list]:
+    """Teacher forcing: for every training pair and stage, the features of the measure image with the fitted
+    values of the stages before, and the fitted value of each slider of the stage as target."""
+    import fructus_render as fr
+    from auto import data
+    from auto_fit import hand_start
+    samples: dict[str, list] = {k: [] for k in w_set}
+    for pair in pairs:
+        if pair.split != "train" or pair.id not in fits:
+            continue
+        rgba, _ = data.load_rgba(pair.original)
+        fitted = fits[pair.id]["sliders"]
+        base = {k: v for k, v in hand_start(pair.hand_edit).items() if k not in w_set}
+        done: dict[str, int] = {}
+        for stage in STAGES:
+            keys = [k for k in stage if k in w_set]
+            if not keys:
+                continue
+            sliders = {**base, **{k: v for k, v in done.items() if v}}
+            img = renderer.measure(rgba, fr.Params(sliders=sliders, primaries=pair.primaries))
+            f = features(img, pair.primaries, pair.exposure_bias_ev, pair.gain_map, protect)
+            for key in keys:
+                samples[key].append((f, float(fitted.get(key, 0))))
+                done[key] = int(fitted.get(key, 0))
+    return samples
 
 
 # -- calibration of the Shadows table ----------------------------------------------------------------
@@ -340,6 +491,8 @@ EPILOG = f"""examples:
     python3 bench/{PROG} run --image ~/Bilder/fructus-auto-1/images/train01_sunset_golden-hour-on-uz-campus.jpg
   The same after a manual edit outside W:
     python3 bench/{PROG} run --image PHOTO.jpg --current '{{"vignette": 20}}'
+  Train method B on the iPhone pairs and write it to auto.json:
+    python3 bench/{PROG} train-b --data ~/Bilder/fructus-auto-1 --fit ~/Bilder/fructus-auto-1/analysis/fit --write
   Measure the Shadows table and write it to auto.json:
     python3 bench/{PROG} calibrate --write
 
@@ -355,7 +508,11 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--current", default="{}", help="slider values already set, as JSON")
     r.add_argument("--bias", type=float, default=None, help="exposure compensation in EV (default: from EXIF)")
     r.add_argument("--gain-map", action="store_true", help="the photo carries an Ultra HDR gain map")
-    r.add_argument("--method", choices=("a",), help="method to use (default: that of auto.json)")
+    r.add_argument("--method", choices=("a", "b"), help="method to use (default: that of auto.json)")
+    t = sub.add_parser("train-b", help="train the regressions of method B on the training pairs")
+    t.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
+    t.add_argument("--fit", type=Path, required=True, help="folder holding fit.json of auto_fit.py")
+    t.add_argument("--write", action="store_true", help="write section b to auto.json")
     c = sub.add_parser("calibrate", help="measure the Shadows table")
     c.add_argument("--write", action="store_true", help="write the table to auto.json instead of printing it")
     return p
@@ -377,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(json.dumps(table))
             return 0
+        if args.command == "train-b":
+            return cmd_train_b(args, fr, cfg)
         try:
             current = json.loads(args.current)
         except json.JSONDecodeError as error:
@@ -396,6 +555,32 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, KeyError) as error:
         print(f"{PROG}: error: {error}", file=sys.stderr)
         return 1
+
+
+def cmd_train_b(args, fr, cfg: dict) -> int:
+    from auto import data
+    fit_path = args.fit / "fit.json"
+    if not fit_path.is_file():
+        print(f"{PROG}: error: {fit_path} is missing; run `auto_fit.py fit` first", file=sys.stderr)
+        return 1
+    fits = json.loads(fit_path.read_text(encoding="utf-8"))["pairs"]
+    pairs = data.load_pairs(args.data)
+    train = [p for p in pairs if p.split == "train" and p.id in fits]
+    if len(train) < 30:
+        print(f"{PROG}: error: only {len(train)} training pairs in fit.json; method B needs at least 30", file=sys.stderr)
+        return 1
+    samples = training_samples(train, fits, fr.Renderer(), cfg["sliders"], cfg["protect"])
+    b = {"comment": "Ridge regressions of method B, trained by `automap.py train-b` on the training pairs.",
+         "features": list(FEATURES), **train_b(samples)}
+    print(f"{len(train)} training pairs; leave-one-out error in slider steps:")
+    for key in cfg["sliders"]:
+        print(f"  {key:<12} {b['loo'][key]:6.2f}   lambda {b['lambda'][key]:g}")
+    if args.write:
+        d = load()
+        d["b"] = b
+        AUTO_PATH.write_text(dump(d), encoding="utf-8")
+        print(f"wrote section b to {AUTO_PATH}")
+    return 0
 
 
 def dump(data: dict) -> str:
