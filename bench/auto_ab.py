@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Measures the Auto candidates A and B against the iPhone results, sets the highlight limit and writes blind
-sheets of the test pictures for the owner's pick."""
+"""Measures the Auto method against the iPhone results, sets the highlight limit and writes blind sheets of the
+test pictures for the owner's pick. Candidate B was dropped after the blind check of 2026-12-16
+(docs/development/decisions/auto.md); the run of that check is kept with the data."""
 
 from __future__ import annotations
 
@@ -26,11 +27,12 @@ MEASURE_EDGE = 512  # long edge of the measure image (analysis image of the chai
 CELL_EDGE = 1400  # long edge of one version on a sheet
 OVERVIEW_BYTES = 1 << 20
 LABELS = ("W", "X", "Y", "Z")
-VERSIONS = ("original", "ios", "a", "b")
+CANDIDATES = ("a",)
+VERSIONS = ("original", "ios", *CANDIDATES)
 # The iPhone results the owner called too bright (claude-post e1d-2wv, 2026-12-16), as named in results/pairs.json.
 TOO_BRIGHT = ("IMG_3985.jpg", "IMG_3979.jpg", "IMG_3946.jpg", "IMG_3949.jpg")
 EPILOG = f"""examples:
-  Measure A and B on every pair:
+  Measure method A on every pair:
     python3 bench/{PROG} run --data ~/Bilder/fructus-auto-1 --out ~/Bilder/fructus-auto-1/analysis/ab
   Set the highlight limit from that run and write it to auto.json:
     python3 bench/{PROG} limit --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --write
@@ -72,7 +74,7 @@ def from_png_codes(codes: np.ndarray) -> np.ndarray:
 
 
 def run_pair(pair, cfg: dict) -> dict:
-    """A and B for one pair: values, renders at RENDER_EDGE and measures against the iPhone result."""
+    """Method A for one pair: values, renders at RENDER_EDGE and measures against the iPhone result."""
     import automap
     import fructus_render as fr
     from PIL import Image
@@ -86,13 +88,13 @@ def run_pair(pair, cfg: dict) -> dict:
         return renderer.measure(rgba, fr.Params(sliders={k: v for k, v in sliders.items() if v}, primaries=pair.primaries))
 
     values = {m: automap.compute(measure, current, pair.primaries, pair.exposure_bias_ev, pair.gain_map, cfg, m)
-              for m in ("a", "b")}
+              for m in CANDIDATES}
     lin = data.downscale(data.SRGB_LUT[rgba[..., :3]], RENDER_EDGE)
     h, w = lin.shape[:2]
     source = np.dstack([lin, np.ones((h, w), np.float32)]).astype(np.float32)
     # Auto replaces the values of W, so the original keeps only the manual values outside W.
     kept = {k: v for k, v in current.items() if k not in cfg["sliders"]}
-    sliders = {"original": kept, **{m: {**kept, **values[m]} for m in ("a", "b")}}
+    sliders = {"original": kept, **{m: {**kept, **values[m]} for m in CANDIDATES}}
     ios_rgba, ios_prim = data.load_rgba(pair.result)
     ios_lin = data.downscale(data.SRGB_LUT[ios_rgba[..., :3]], RENDER_EDGE)
     if ios_lin.shape[:2] != (h, w):
@@ -113,7 +115,7 @@ def run_pair(pair, cfg: dict) -> dict:
     clip_orig = metrics.clipped_share(*small["original"])
     clip_orig_full = metrics.clipped_share(*lins["original"])
     result = {"id": pair.id, "split": pair.split, "group": pair.group, "values": values, "measures": {}}
-    for name in ("original", "a", "b", "ios"):
+    for name in ("original", *CANDIDATES, "ios"):
         de = metrics.delta_e(*lins[name], *lins["ios"])
         clip = metrics.clipped_share(*small[name])
         result["measures"][name] = {
@@ -142,7 +144,9 @@ def table(results: dict) -> str:
         part = [r for r in results.values() if r["split"] == split]
         if not part:
             continue
-        for name in ("ios", "original", "a", "b"):
+        for name in ("ios", "original", *CANDIDATES):
+            if name not in part[0]["measures"]:
+                continue
             m = [r["measures"][name] for r in part]
             s2 = [x["ssimulacra2"] for x in m if x["ssimulacra2"] is not None]
             s2_text = f"{np.mean(s2):.1f}" if s2 else "-"
@@ -170,8 +174,6 @@ def cmd_run(args) -> int:
     from auto_fit import default_jobs
     need_series(args.data)
     cfg = automap.load()
-    if "b" not in cfg:
-        raise DataError("auto.json has no section b; run `automap.py train-b --write` first")
     pairs = data.load_pairs(args.data)
     args.out.mkdir(parents=True, exist_ok=True)
     jobs = args.jobs or default_jobs()
@@ -358,7 +360,7 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=PROG, description=__doc__, epilog=EPILOG,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    r = sub.add_parser("run", help="measure A and B on every pair; writes metrics.json and the renders")
+    r = sub.add_parser("run", help="measure method A on every pair; writes metrics.json and the renders")
     r.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     r.add_argument("--out", type=Path, required=True, help="folder for metrics.json, values.json and render/")
     r.add_argument("--jobs", type=int, help="parallel GPU processes (default: claude-jobs, at most 4)")
@@ -375,7 +377,7 @@ def parser() -> argparse.ArgumentParser:
     c = sub.add_parser("check", help="check the highlight limit of a method on the test pictures")
     c.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     c.add_argument("--run", type=Path, required=True, help="folder of a run")
-    c.add_argument("--method", choices=("a", "b"), help="method to check (default: that of auto.json)")
+    c.add_argument("--method", choices=CANDIDATES, help="method to check (default: that of auto.json)")
     return p
 
 

@@ -55,7 +55,8 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
 - `shader/sliders.json` holds the scales and curve tables measured on the iPhone. `SliderMapping.kt`
   (app) and `bench/slidermap.py` (Linux) turn slider values into the uniforms of the two passes;
   `bench/reference/mapping-check.json` ties them together. A stage that is not set costs nothing, so an
-  unedited image stays exact. The tables of the local sliders are in its `local` section.
+  unedited image stays exact. The tables of the local sliders are in its `local` section. `shader/auto.json`
+  holds the slider set and the constants of Auto: [decisions/auto.md](decisions/auto.md).
   Which model each slider uses and how well it fits: [decisions/point-tone.md](decisions/point-tone.md),
   [decisions/point-colour.md](decisions/point-colour.md) (tone and colour sliders are formulas for the iPhone's behaviour, fitted to the series, plus tables for Highlights and Shadows −), [decisions/sharpness.md](decisions/sharpness.md),
   [decisions/vignette.md](decisions/vignette.md), [decisions/shadows-brilliance.md](decisions/shadows-brilliance.md),

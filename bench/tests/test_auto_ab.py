@@ -32,7 +32,7 @@ def fake_run(folder: Path, n_test: int = 16) -> dict:
         for k, name in enumerate(auto_ab.VERSIONS):
             Image.fromarray(np.full((48, 64, 3), 40 * k + 20, np.uint8)).save(render / f"{name}.png")
         pairs[pid] = {"id": pid, "split": "test", "group": "normal",
-                      "values": {"a": {"exposure": 10}, "b": {"exposure": 0}},
+                      "values": {"a": {"exposure": 10}},
                       "measures": {name: measures() for name in auto_ab.VERSIONS}}
     (folder / "metrics.json").write_text(json.dumps({"pairs": pairs}), encoding="utf-8")
     return pairs
@@ -74,7 +74,7 @@ class SheetTest(unittest.TestCase):
             self.assertLessEqual((tmp / "blind" / "uebersicht.jpg").stat().st_size, auto_ab.OVERVIEW_BYTES)
             key = json.loads((tmp / "key" / "key.json").read_text(encoding="utf-8"))
             for entry in key["sheets"].values():
-                self.assertEqual(sorted(entry["labels"]), list(auto_ab.LABELS))
+                self.assertEqual(sorted(entry["labels"]), list(auto_ab.LABELS[:len(auto_ab.VERSIONS)]))
                 self.assertEqual(sorted(entry["labels"].values()), sorted(auto_ab.VERSIONS))
             self.assertEqual(auto_ab.main(argv[:-4] + ["--key-dir", str(tmp / "blind")]), 1)
 
@@ -97,9 +97,10 @@ class CheckTest(unittest.TestCase):
             first = sorted(run)[0]
             run[first]["measures"]["a"]["p99"] = 0.95
             run[sorted(run)[1]]["measures"]["a"]["clip_increase"] = 0.02
-            run[sorted(run)[2]]["measures"]["b"]["p99"] = 0.95  # exposure of b not raised: no limit
+            third = run[sorted(run)[2]]
+            third["values"]["a"]["exposure"] = 0
+            third["measures"]["a"]["p99"] = 0.95  # exposure not raised: no limit
             self.assertEqual(len(auto_ab.broken_limits(run, self.PROTECT, "a")), 2)
-            self.assertEqual(auto_ab.broken_limits(run, self.PROTECT, "b"), [])
 
     def test_check_exit_status(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,7 +113,9 @@ class CheckTest(unittest.TestCase):
             (tmp / "results" / "pairs.json").write_text("{}", encoding="utf-8")
             base = ["check", "--data", str(tmp), "--run", str(tmp / "run"), "--method"]
             self.assertEqual(auto_ab.main(base + ["a"]), 1)
-            self.assertEqual(auto_ab.main(base + ["b"]), 0)
+            run[sorted(run)[0]]["measures"]["a"]["clip_increase"] = 0.0
+            (tmp / "run" / "metrics.json").write_text(json.dumps({"pairs": run}), encoding="utf-8")
+            self.assertEqual(auto_ab.main(base + ["a"]), 0)
 
 
 class CliTest(unittest.TestCase):
