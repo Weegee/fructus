@@ -105,11 +105,13 @@ Optical centring (P5.1): the ink mass centre (52.0, 53.2) and the bounding box c
 because the pencil sticks out bottom right; the mean of the two (54.0, 54.0) sits on the canvas centre.
 The farthest ink point is 31.6 from the centre, inside the 33 safe radius with 1.4 margin.
 
-Accent (owner pick): Baker-Miller pink #FF91AF as the background layer, mark in the dark ink
-#1C1B1F. Contrast dark ink to background 8.09 : 1; white ink would give only 2.12 : 1 and fails the 3 : 1
-rule (P4.5), so the foreground is dark. The cut gaps and the highlight are real transparency, so the
-background shows through. The themed icon uses `monochrome.svg` (one ink, alpha only; Android takes the
-colours from the wallpaper).
+Accent (owner pick): Baker-Miller pink #FF91AF and the dark ink #1C1B1F, contrast 8.09 : 1; white ink would
+give only 2.12 : 1 and fails the 3 : 1 rule (P4.5). Until 2026-12-16 the mark was dark ink on pink; since
+then (owner pick) the release shows the pink mark on dark ink, and a build with `-Pfructus.appIdSuffix`
+("Fructus Dev") keeps dark on pink (`app/src/dev/res`). `colours.png` shows both under round and square
+masks on light and dark wallpaper, rendered by `draft/render-colours.py`. The cut gaps and the highlight
+are real transparency, so the background shows through. The themed icon uses `monochrome.svg` (one ink,
+alpha only; Android takes the colours from the wallpaper).
 
 Checklist result (research, final checklist):
 

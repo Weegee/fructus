@@ -5,6 +5,8 @@ plugins {
 }
 
 val fructusVersion = providers.gradleProperty("fructus.versionName").get()
+// Set for a local build beside the installed app; such a build is "Fructus Dev" with its own icon colours (src/dev/res).
+val appIdSuffix = providers.gradleProperty("fructus.appIdSuffix").orNull
 
 android {
     namespace = "de.wg.fructus"
@@ -14,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "de.wg.fructus"
         // A local build beside the installed app, for the phone: -Pfructus.appIdSuffix=.dev (docs/development/building.md).
-        providers.gradleProperty("fructus.appIdSuffix").orNull?.let { applicationIdSuffix = it }
+        appIdSuffix?.let { applicationIdSuffix = it }
         minSdk = 37
         targetSdk = 37
         versionName = fructusVersion
@@ -56,6 +58,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
+    }
+    // A build beside the installed app shows its own name and the former icon colours, so the two are easy to tell apart.
+    if (appIdSuffix != null) {
+        buildTypes.forEach { sourceSets.getByName(it.name).res.srcDir("src/dev/res") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

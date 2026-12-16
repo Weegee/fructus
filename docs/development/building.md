@@ -25,7 +25,8 @@ This page shows how to set up a Linux machine, build the APKs and run the gates.
 
 To try a build on a phone that already has the signed release, add `-Pfructus.appIdSuffix=.dev` to the Gradle call
 (`./gradlew assembleDebug -Pfructus.appIdSuffix=.dev`): it installs beside the release as `de.wg.fructus.dev`, so the
-signatures do not clash and the release keeps its draft.
+signatures do not clash and the release keeps its draft. It appears as **Fructus Dev** with the former icon,
+a dark mark on pink, so you can tell it from the release.
 
 The Makefile sets `JAVA_HOME=/usr/lib/jvm/java-17-openjdk` and `ANDROID_HOME=~/Android/Sdk`
 when they are not set; the system's default Java stays as it is. For the tests it picks the

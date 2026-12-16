@@ -4,6 +4,7 @@
 
 - New: **Auto** on the Adjust tab sets light and colour for the photo in one tap; every slider stays adjustable and Undo takes it back.
 - Messages in the editor now appear at the foot of the photo, so they no longer cover the slider.
+- The app icon now shows the pink mark on a dark background.
 
 ## 20261209.01 (2026-12-09)
 

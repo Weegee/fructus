@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Only in a build with -Pfructus.appIdSuffix (app/build.gradle.kts). -->
+<resources>
+    <string name="app_name" translatable="false">Fructus Dev</string>
+</resources>
