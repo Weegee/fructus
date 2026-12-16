@@ -3,7 +3,7 @@
   "version": 1,
   "method": "a",
   "sliders": ["exposure", "brilliance", "brightness", "black_point", "saturation", "vibrance", "tint"],
-  "protect": {"clipCode": 250, "maxClipIncrease": 0.005, "p99Limit": 0.9},
+  "protect": {"clipCode": 250, "maxClipIncrease": 0.00012, "p99Limit": 0.9468},
   "a": {
     "targetMid": 0.18,
     "biasWeight": 0.5,

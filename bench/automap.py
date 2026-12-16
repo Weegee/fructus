@@ -287,19 +287,61 @@ def _protect_exposure(ev: float, rgb: np.ndarray, y: np.ndarray, protect: dict) 
     return ev
 
 
+# Values that only darken the bright end and so never add clipping: the protection leaves them as they are.
+DARKENING = {"exposure", "brightness", "highlights"}  # when negative
+CLIP_STEPS = 8
+CLIP_SHRINK = 0.7
+
+
+def _cached(measure: Measure) -> Measure:
+    """The same measure, made once per set of slider values."""
+    memo: dict = {}
+
+    def cached(sliders: dict) -> np.ndarray:
+        key = tuple(sorted((k, v) for k, v in sliders.items() if v))
+        if key not in memo:
+            memo[key] = measure(dict(key))
+        return memo[key]
+    return cached
+
+
+def _protect_clipping(measure: Measure, base: dict, raw: dict[str, float], w_set: list[str],
+                      protect: dict, primaries: str) -> dict[str, float]:
+    """Highlight protection of the whole result: while the values let the share of clipped pixels of the measure
+    image grow by more than maxClipIncrease, or a raised exposure ends with the 99th percentile of the luminance
+    above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK (brilliance and black point can
+    brighten the highlights in either direction); after CLIP_STEPS rounds those values are 0."""
+    code, limit = protect["clipCode"], protect["maxClipIncrease"]
+    before = clipped_share(np.asarray(measure(base)[..., :3], np.float64), code)
+    raw = dict(raw)
+    for step in range(CLIP_STEPS + 1):
+        values = {k: rnd(v) for k, v in raw.items() if k in w_set and rnd(v)}
+        rgb = np.asarray(measure({**base, **values})[..., :3], np.float64)
+        y = rgb @ np.array(LUMA[primaries])
+        too_bright = values.get("exposure", 0) > 0 and percentile(y, 99) > protect["p99Limit"]
+        if clipped_share(rgb, code) - before <= limit and not too_bright:
+            break
+        for key, v in raw.items():
+            if not (key in DARKENING and v < 0):
+                raw[key] = 0.0 if step == CLIP_STEPS - 1 else v * CLIP_SHRINK
+    return raw
+
+
 def compute_raw(measure: Measure, current: dict, primaries: str, exposure_bias_ev: float, gain_map: bool,
                 cfg: dict, method: str | None = None) -> tuple[dict[str, int], dict[str, float]]:
     """The values of W (whole numbers in range) and the same values before rounding. `method` overrides
     cfg["method"], for comparing the candidates."""
     w_set = cfg["sliders"]
     method = method or cfg["method"]
+    measure = _cached(measure)
+    zeroed = {k: v for k, v in current.items() if k not in w_set and v}
     if method == "a":
-        zeroed = {k: v for k, v in current.items() if k not in w_set and v}
         raw = _rules_a(measure(zeroed), current, primaries, exposure_bias_ev, gain_map, cfg)
     elif method == "b":
         raw = _chain_b(measure, current, primaries, exposure_bias_ev, gain_map, cfg)
     else:
         raise ValueError(f"unknown method {method!r} in auto.json")
+    raw = _protect_clipping(measure, zeroed, raw, w_set, cfg["protect"], primaries)
     values = {}
     for key in w_set:
         lo, hi = RANGES[key]
