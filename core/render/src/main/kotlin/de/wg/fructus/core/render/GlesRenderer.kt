@@ -312,14 +312,37 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * of those passes act on it; geometry, filter and the spatial sliders do not. Nothing is cached, so the result
      * depends on [source] and [params] alone. Call it on the thread of this renderer, like the other renders.
      */
-    fun measure(source: Bitmap, params: RenderParams): MeasureImage {
+    fun measure(source: Bitmap, params: RenderParams): MeasureImage = measuring(source) { it(params) }
+
+    /**
+     * Several measure images of one [source], as Auto takes them in one tap: [block] gets a function that gives
+     * the measure image for a set of render parameters, the same as [measure]. The chunks of [source] are uploaded
+     * once and kept until [block] returns (12 MB of texture per 3 MP), so each further measure image only runs the
+     * passes. Call it on the thread of this renderer.
+     */
+    fun <T> measuring(source: Bitmap, block: (measure: (RenderParams) -> MeasureImage) -> T): T {
         val tiles = BitmapTileSource(source)
-        val measureParams = params.copy(primaries = Primaries.of(source.colorSpace), filter = FilterParams())
+        val chunks = HashMap<PixelRect, Int>()
+        try {
+            return block { params -> measureTiles(tiles, params, chunks) }
+        } finally {
+            for (texture in chunks.values) {
+                measureChunks -= texture
+                delete(texture)
+            }
+        }
+    }
+
+    /** The uploaded chunks a [measuring] block keeps: no pass may free them before the block ends. */
+    private val measureChunks = HashSet<Int>()
+
+    private fun measureTiles(tiles: BitmapTileSource, params: RenderParams, chunks: MutableMap<PixelRect, Int>): MeasureImage {
+        val measureParams = params.copy(primaries = Primaries.of(tiles.bitmap.colorSpace), filter = FilterParams())
         val local = sliderTables.local(measureParams.sliders, measureParams.local, tiles.size, analysis.edge)
         val filter = filters.uniforms(measureParams.filter, tiles.size, local.analysis)
         val spatial = sliderTables.spatial(measureParams.spatial, tiles.size)
         val frame = Frame(measureParams, sliderTables.uniforms(measureParams.sliders, measureParams.primaries), spatial, local, filter, tiles.size, tiles.size)
-        val kept = analyse(tiles, frame, measure = true)
+        val kept = analyse(tiles, frame, measure = true, chunks = chunks)
         try {
             val (aw, ah) = local.analysis.let { it.width to it.height }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
@@ -685,7 +708,13 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * the guides. The result does not depend on the pieces, so tiles, preview and export share the same guide.
      * With the live cache on and [keys] given, what is unchanged since the last render is taken from the cache.
      */
-    private fun analyse(source: TileSource, frame: Frame, keys: MutableMap<String, Long>? = null, measure: Boolean = false): Map<String, Int> {
+    private fun analyse(
+        source: TileSource,
+        frame: Frame,
+        keys: MutableMap<String, Long>? = null,
+        measure: Boolean = false,
+        chunks: MutableMap<PixelRect, Int>? = null,
+    ): Map<String, Int> {
         requireFloatTargets()
         val size = source.size
         val (aw, ah) = frame.local.analysis.let { it.width to it.height }
@@ -711,7 +740,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 accumulate(source, frame, first, aw, ah, live)
             }
         } else {
-            accumulate(source, frame, first, aw, ah, null)
+            accumulate(source, frame, first, aw, ah, null, chunks)
         }
         // The measure image of Auto needs the tone pass of the analysis (stage `detail`) and keeps its result.
         val active = if (measure) frame.active + "detail" else frame.active
@@ -772,7 +801,10 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * accumulator. With [live], the uploaded piece is kept in the cache, so a change of the chunk passes (Exposure,
      * Warmth, Tint, Black Point) reads no pixels from the source again.
      */
-    private fun accumulate(source: TileSource, frame: Frame, first: List<PassDef>, aw: Int, ah: Int, live: PassCache?): Int {
+    private fun accumulate(
+        source: TileSource, frame: Frame, first: List<PassDef>, aw: Int, ah: Int, live: PassCache?,
+        chunks: MutableMap<PixelRect, Int>? = null,
+    ): Int {
         val size = source.size
         var acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, zeroes(aw * ah * 16))
         for (rect in chunks(size)) {
@@ -780,6 +812,8 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
             val y0 = rect.top
             val piece = if (live != null && source.identity != 0L) {
                 live.reuseOrDraw(chunkName(x0, y0), regionKey(source.identity, rect), force = true, free = ::delete, bytesOf = ::textureBytes) { upload(source, rect) }
+            } else if (chunks != null) {
+                chunks.getOrPut(rect) { upload(source, rect).also { measureChunks += it } }
             } else {
                 upload(source, rect)
             }
@@ -1085,7 +1119,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     /** Frees a texture the live caches might own: the cache frees its own when it drops them. */
     private fun release(texture: Int) {
-        if (cache?.owns(texture) != true) delete(texture)
+        if (cache?.owns(texture) != true && texture !in measureChunks) delete(texture)
     }
 
     /** Really frees everything the pool holds. */

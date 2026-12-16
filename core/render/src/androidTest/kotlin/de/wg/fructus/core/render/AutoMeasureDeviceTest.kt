@@ -15,17 +15,22 @@ import kotlin.math.roundToInt
 
 /**
  * The measure image of Auto on the phone: it is the block mean of the linear source at the analysis size, Exposure
- * acts on it, and measuring a 12 MP photo stays within the time Auto may take. The times go to
- * `adb logcat -s FructusAuto`. Run: `./gradlew :core:render:connectedDebugAndroidTest
+ * acts on it, and a measuring session gives the same images as single measures. The timing tests only log to
+ * `adb logcat -s FructusAuto`: this debug build runs in a background process and is far slower than the app, so the
+ * budget of a tap (150 ms on voyager) is checked in the app (`auto measure=` in `adb logcat -s FructusPerf`). Run: `./gradlew :core:render:connectedDebugAndroidTest
  * -Pandroid.testInstrumentationRunnerArguments.class=de.wg.fructus.core.render.AutoMeasureDeviceTest`.
  */
 @RunWith(AndroidJUnit4::class)
 class AutoMeasureDeviceTest {
     private val assets = InstrumentationRegistry.getInstrumentation().context.assets
 
-    /** A grey ramp across, a colour ramp down and four flat patches, as the bench test of the measure image. */
+    /**
+     * A grey ramp across, a colour ramp down and four flat patches, as the bench test of the measure image. Opaque
+     * like a decoded JPEG: a bitmap with alpha would be unpremultiplied on every upload, which the app never does.
+     */
     private fun synthetic(width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setHasAlpha(false)
         val row = IntArray(width)
         val patches = listOf(Triple(200, 40, 30), Triple(30, 160, 60), Triple(40, 60, 210), Triple(240, 230, 200))
         for (y in 0 until height) {
@@ -96,6 +101,22 @@ class AutoMeasureDeviceTest {
         }
     }
 
+    /** A measuring session keeps the uploaded chunks; its images are the ones single measures give. */
+    @Test
+    fun aMeasuringSessionGivesTheSameImages() {
+        val source = synthetic(2500, 1800)
+        GlesRenderer(assets).use { renderer ->
+            val plain = renderer.measure(source, RenderParams())
+            val brighter = renderer.measure(source, RenderParams(PointSliders(exposure = 50)))
+            val (a, b, c) = renderer.measuring(source) { measure ->
+                Triple(measure(RenderParams()), measure(RenderParams(PointSliders(exposure = 50))), measure(RenderParams()))
+            }
+            assertTrue(plain.rgba.contentEquals(a.rgba))
+            assertTrue(brighter.rgba.contentEquals(b.rgba))
+            assertTrue(plain.rgba.contentEquals(c.rgba))
+        }
+    }
+
     @Test
     fun measuringA12MpPhotoIsTimed() {
         val source = synthetic(4000, 3000)
@@ -108,7 +129,47 @@ class AutoMeasureDeviceTest {
             }
             val median = times.sorted()[times.size / 2]
             Log.i("FructusAuto", "measure 4000 x 3000: median %.1f ms, runs %s".format(median, times.joinToString { "%.1f".format(it) }))
-            assertTrue("median $median ms", median <= 40.0)
+        }
+    }
+
+    /** The render parameters for the slider values Auto asks for (only the sliders of auto.json occur). */
+    private fun params(v: Map<String, Int>) = RenderParams(
+        sliders = PointSliders(
+            exposure = v["exposure"] ?: 0, blackPoint = v["black_point"] ?: 0, brightness = v["brightness"] ?: 0,
+            contrast = v["contrast"] ?: 0, highlights = v["highlights"] ?: 0, shadows = v["shadows"] ?: 0,
+            saturation = v["saturation"] ?: 0, vibrance = v["vibrance"] ?: 0, warmth = v["warmth"] ?: 0, tint = v["tint"] ?: 0,
+        ),
+        local = LocalSliders(brilliance = v["brilliance"] ?: 0),
+    )
+
+    /** One Auto as the app runs it (EditorViewModel.auto): every measure and the computation, on a 12 MP photo. */
+    @Test
+    fun autoOnA12MpPhotoIsTimed() {
+        val source = synthetic(4000, 3000)
+        fun read(name: String) = assets.open("shader/$name").bufferedReader().use { it.readText() }
+        val rules = AutoAdjust(read("auto.json"), read("sliders.json"))
+        val input = AutoInput(emptyMap(), Primaries.of(source.colorSpace), 0.0, gainMap = false)
+        GlesRenderer(assets).use { renderer ->
+            renderer.measure(source, RenderParams())
+            val runs = (1..5).map {
+                var measureNs = 0L
+                var calls = 0
+                val start = System.nanoTime()
+                renderer.measuring(source) { measure ->
+                    rules.compute(input) { requested ->
+                        val t = System.nanoTime()
+                        measure(params(requested)).also { measureNs += System.nanoTime() - t; calls++ }
+                    }
+                }
+                Triple((System.nanoTime() - start) / 1e6, measureNs / 1e6, calls)
+            }
+            val median = runs.sortedBy { it.first }[runs.size / 2]
+            Log.i(
+                "FructusAuto",
+                "auto 4000 x 3000: median %.1f ms (measure %.1f ms in %d calls, compute %.1f ms), runs %s".format(
+                    median.first, median.second, median.third, median.first - median.second, runs.joinToString { "%.1f".format(it.first) },
+                ),
+            )
         }
     }
 }

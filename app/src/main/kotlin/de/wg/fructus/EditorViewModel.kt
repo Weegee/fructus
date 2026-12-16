@@ -675,10 +675,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     )
                     val start = System.nanoTime()
                     var measureNs = 0L
-                    val result = rules.compute(input) { requested ->
-                        val t = System.nanoTime()
-                        val asked = requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
-                        renderer.measure(source, asked.toRenderParams(size, angleAndCrop = false)).also { measureNs += System.nanoTime() - t }
+                    // One measuring session: the photo is uploaded once for all the measure images of this tap.
+                    val result = renderer.measuring(source) { measure ->
+                        rules.compute(input) { requested ->
+                            val t = System.nanoTime()
+                            val asked = requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
+                            measure(asked.toRenderParams(size, angleAndCrop = false)).also { measureNs += System.nanoTime() - t }
+                        }
                     }
                     if (perfLog) {
                         val totalNs = System.nanoTime() - start
