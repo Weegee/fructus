@@ -45,7 +45,14 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,8 +111,12 @@ fun EditorScreen(
     filterThumbnails: Map<String?, android.graphics.Bitmap> = emptyMap(),
     previewOrientation: Orientation? = null,
     previewSurface: PreviewSurfaceHost? = null,
+    onAuto: () -> Unit = {},
+    autoOutcome: AutoOutcome? = null,
+    onAutoOutcomeShown: () -> Unit = {},
 ) {
     FramePerfLog()
+    AutoMessage(controller, snackbar, autoOutcome, onAutoOutcomeShown)
     HighFrameRate()
     val shown = if (controller.comparing) original else preview ?: original
     // The crop area needs the whole picture in the orientation it was made for; the original stands in until
@@ -121,16 +132,17 @@ fun EditorScreen(
     BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         if (maxWidth > maxHeight && maxHeight < LANDSCAPE_MAX_HEIGHT) {
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbar) },
                 contentWindowInsets = WindowInsets.safeDrawing,
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxHeight(), cropShown, cropShownIs, previewSurface)
+                    MessageOverImage(snackbar, Modifier.weight(1f).fillMaxHeight()) {
+                        ImageArea(controller, original, shown, upright, Modifier.fillMaxSize(), cropShown, cropShownIs, previewSurface)
+                    }
                     // The slider and the area bar stay put; at large text only the part above scrolls (in the crop area the ruler scrolls too).
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             EditorTopBar(changed, onClose, onDone, insets = false)
-                            ToolChoice(controller, upright, filterThumbnails)
+                            ToolChoice(controller, upright, filterThumbnails, onAuto)
                             // The crop area has more to reach than the tool areas, so its ruler scrolls with it.
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
@@ -141,13 +153,14 @@ fun EditorScreen(
             }
         } else {
             Scaffold(
-                snackbarHost = { SnackbarHost(snackbar) },
                 topBar = { EditorTopBar(changed, onClose, onDone) },
                 bottomBar = { AreaBar(controller.area, controller::selectArea) },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    ImageArea(controller, original, shown, upright, Modifier.weight(1f).fillMaxWidth(), cropShown, cropShownIs, previewSurface)
-                    ToolZone(controller, upright, filterThumbnails)
+                    MessageOverImage(snackbar, Modifier.weight(1f).fillMaxWidth()) {
+                        ImageArea(controller, original, shown, upright, Modifier.fillMaxSize(), cropShown, cropShownIs, previewSurface)
+                    }
+                    ToolZone(controller, upright, filterThumbnails, onAuto)
                 }
             }
         }
@@ -159,6 +172,15 @@ private val LANDSCAPE_MAX_HEIGHT = 600.dp
 
 /** Width of the control panel in landscape: room for the action row and five tools. */
 private val PANEL_WIDTH = 400.dp
+
+/** Messages sit at the foot of the image, so that they never cover the slider or the tools. */
+@Composable
+private fun MessageOverImage(snackbar: SnackbarHostState, modifier: Modifier, image: @Composable () -> Unit) {
+    Box(modifier) {
+        image()
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
+}
 
 /** The image: in the crop area the frame canvas, elsewhere the result with zoom. */
 @Composable
@@ -175,17 +197,17 @@ private fun ImageArea(
 
 /** Action row and the controls of the active area. */
 @Composable
-private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>) {
-    ToolChoice(controller, upright, filterThumbnails)
+private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
+    ToolChoice(controller, upright, filterThumbnails, onAuto)
     ToolValue(controller, upright)
 }
 
 /** Action row and the tool row of the active area. */
 @Composable
-private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>) {
+private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
     ActionRow(controller)
     when (controller.area) {
-        Area.ADJUST -> ToolRow(controller)
+        Area.ADJUST -> ToolRow(controller, onAuto)
         Area.CROP -> CropRow(controller, upright)
         Area.FILTER -> FilterRow(controller, filterThumbnails)
         else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
@@ -354,14 +376,66 @@ private fun CompareButton(controller: EditorController) {
 }
 
 @Composable
-private fun ToolRow(controller: EditorController) {
+private fun ToolRow(controller: EditorController, onAuto: () -> Unit) {
     val tools = Adjustment.entries
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
+        // Actions lead the row (variant B of fkernd); a further action gets its own item here.
+        item(key = "auto") { AutoButton(onAuto, Modifier.padding(end = 4.dp)) }
         itemsIndexed(tools) { _, tool ->
             ToolButton(tool, controller)
+        }
+    }
+}
+
+/** Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. */
+@Composable
+private fun AutoButton(onAuto: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val description = stringResource(R.string.adjust_auto_description)
+    Column(
+        modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onAuto)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .testTag("auto")
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_auto), null, tint = colors.onSecondaryContainer)
+        }
+        Text(stringResource(R.string.adjust_auto), style = MaterialTheme.typography.labelMedium, color = colors.onSurface,
+            modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** After Auto: how many sliders it set, with Undo; or that there was nothing to change. */
+@Composable
+private fun AutoMessage(controller: EditorController, snackbar: SnackbarHostState, outcome: AutoOutcome?, onShown: () -> Unit) {
+    val count = outcome?.set ?: 0
+    val text = if (outcome?.changed == true) pluralStringResource(R.plurals.adjust_auto_done, count, count)
+        else stringResource(R.string.adjust_auto_nothing)
+    val undo = stringResource(R.string.editor_undo)
+    val context = LocalContext.current
+    // Showing runs in its own scope: clearing the outcome restarts this effect, which would otherwise cancel the snackbar.
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(outcome) {
+        if (outcome == null) return@LaunchedEffect
+        onShown()
+        snackbar.currentSnackbarData?.dismiss()
+        scope.launch {
+            if (!outcome.changed) {
+                snackbar.showSnackbar(text)
+                return@launch
+            }
+            // With TalkBack the offer stays until it is closed, like the message after replacing the original.
+            val reader = (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
+                ?.isTouchExplorationEnabled == true
+            val result = snackbar.showSnackbar(text, actionLabel = undo, withDismissAction = reader,
+                duration = if (reader) SnackbarDuration.Indefinite else SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) controller.undo()
         }
     }
 }

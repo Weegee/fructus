@@ -2,13 +2,21 @@
 package de.wg.fructus.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -62,6 +70,55 @@ class ScreenshotTest {
         val c = remember { editedController() }
         EditorScreen(c, photo, photo, onClose = {}, onDone = {})
     }
+
+    /** Right after a tap on Auto: six sliders set and the message with Undo (variant B of fkernd). */
+    @Composable
+    private fun autoEditor() {
+        val photo = remember { samplePhoto().asImageBitmap() }
+        val c = remember { EditorController() }
+        val outcome = remember {
+            c.applyAuto(mapOf(Adjustment.EXPOSURE to 18, Adjustment.BRILLIANCE to 9, Adjustment.HIGHLIGHTS to -22,
+                Adjustment.SHADOWS to 14, Adjustment.VIBRANCE to 11, Adjustment.WARMTH to -4))
+        }
+        var shown by remember { mutableStateOf<AutoOutcome?>(outcome) }
+        EditorScreen(c, photo, photo, onClose = {}, onDone = {}, autoOutcome = shown, onAutoOutcomeShown = { shown = null })
+    }
+
+    private fun shootAuto(name: String, dark: Boolean, fontScale: Float = 1f, scrollToAuto: Boolean = false) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { FructusTheme(dark = dark) { autoEditor() } }
+        compose.mainClock.advanceTimeBy(1_000)
+        // In landscape at large text the upper part of the panel scrolls; Auto must be reachable there.
+        if (scrollToAuto) {
+            compose.mainClock.autoAdvance = true
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+            compose.onNodeWithTag("auto").assertIsDisplayed()
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun autoLight448() = shootAuto("auto-light-448", dark = false)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun autoDark448() = shootAuto("auto-dark-448", dark = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun autoLight360() = shootAuto("auto-light-360", dark = false)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun autoFont200at360() = shootAuto("auto-font200-360", dark = false, fontScale = 2f)
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun autoEnglishDark360() = shootAuto("auto-en-dark-360", dark = true)
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    fun autoLandscapeFont200() = shootAuto("auto-landscape-font200-800", dark = false, fontScale = 2f)
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    fun autoLandscapeFont200Scrolled() = shootAuto("auto-landscape-font200-800-scrolled", dark = false, fontScale = 2f, scrollToAuto = true)
 
     /** The crop area as the picked variant shows it: 4:3 frame, straightened by -3.5 degrees. */
     @Composable

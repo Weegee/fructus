@@ -175,4 +175,11 @@
     <string name="filter_none_not_selected">No filter, not selected</string>
     <string name="filter_reset">Reset filter</string>
     <string name="filter_strength_reset">%1$d percent, tap to set to 100</string>
+    <string name="adjust_auto">Auto</string>
+    <string name="adjust_auto_description">Set light and colour automatically</string>
+    <plurals name="adjust_auto_done">
+        <item quantity="one">Auto set %d slider.</item>
+        <item quantity="other">Auto set %d sliders.</item>
+    </plurals>
+    <string name="adjust_auto_nothing">Auto: nothing to change.</string>
 </resources>

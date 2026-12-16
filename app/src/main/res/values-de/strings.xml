@@ -159,4 +159,11 @@
     <string name="filter_none_not_selected">Kein Filter, nicht ausgewählt</string>
     <string name="filter_reset">Filter zurücksetzen</string>
     <string name="filter_strength_reset">%1$d Prozent, tippen setzt auf 100</string>
+    <string name="adjust_auto">Auto</string>
+    <string name="adjust_auto_description">Licht und Farbe automatisch einstellen</string>
+    <plurals name="adjust_auto_done">
+        <item quantity="one">Auto hat %d Regler gesetzt.</item>
+        <item quantity="other">Auto hat %d Regler gesetzt.</item>
+    </plurals>
+    <string name="adjust_auto_nothing">Auto: nichts zu ändern.</string>
 </resources>

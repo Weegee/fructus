@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<title>Fructus Auto</title>
+<link rel="stylesheet" href="mock.css">
+<style>
+/* Auto button variants. Not app code. */
+.actions .btn.tonal { padding: 0 16px 0 12px; }
+.tools .act .ring { background: var(--secondary-container); color: var(--on-secondary-container); }
+.tools .act { color: var(--on-surface); font-weight: 500; }
+.tools .gap { flex: none; width: 12px; }
+.autorow { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 12px; flex: none; }
+.autorow .btn { flex: 1; }
+.btn[aria-disabled="true"] { opacity: .38; }
+.snack { position: absolute; left: 12px; right: 12px; bottom: 12px; min-height: 48px; border-radius: 4px; padding: 6px 8px 6px 16px;
+  background: var(--on-surface); color: var(--surface); display: flex; align-items: center; gap: 8px; font-size: .875rem; }
+.snack span { flex: 1; }
+.snack .btn.text { color: var(--primary-container); }
+</style>
+<script src="mock.js"></script>
+</head>
+<body>
+<script>
+'use strict';
+// #a: Auto in the action row. #b: Auto first in the tool row. #c: own row above the tools.
+// "-improve" shows the same place with the later Improve button ("Verbessern"), not built yet.
+const [v, later] = (location.hash || '#a').slice(1).split('-');
+const improve = later === 'improve';
+const edit = 'brightness(1.1) contrast(1.06) saturate(1.12)';
+// The state right after one tap on Auto: six sliders set, Exposure selected.
+const VALUES = { belichtung: 18, glanzlichter: -22, schatten: 31, kontrast: 8, schwarzpunkt: 6, lebendigkeit: 12 };
+const tools = TOOLS.filter(([k]) => k !== 'auto').map(([k, name]) => [k, name, VALUES[k] ?? 0]);
+const AUTO = `${ICON.auto}Auto`;
+const IMPROVE = `${ICON.auto}Verbessern`;
+
+const topBar = `<header class="topbar">
+  <button class="iconbtn" aria-label="Schließen">${ICON.close}</button>
+  <span class="spacer"></span>
+  <button class="btn filled">Fertig</button></header>`;
+const actions = (extra) => `<div class="actions">
+  <button class="iconbtn" aria-label="Rückgängig">${ICON.undo}</button>
+  <button class="iconbtn" aria-label="Wiederholen" disabled>${ICON.redo}</button>
+  ${extra}<span class="spacer"></span>
+  <button class="btn text">Vergleichen</button>
+  <button class="btn text">Zurücksetzen</button></div>`;
+const nav = `<nav class="navbar">
+  <button class="navitem on"><span class="pill">${ICON.tune}</span>Anpassen</button>
+  <button class="navitem"><span class="pill">${ICON.filter}</span>Filter</button>
+  <button class="navitem"><span class="pill">${ICON.crop}</span>Zuschneiden</button></nav>`;
+
+function toolRow(lead = '') {
+  return `<div class="tools" role="tablist">${lead}` + tools.map(([k, name, val]) => {
+    const on = k === 'belichtung', changed = val !== 0;
+    return `<button class="tool${on ? ' on' : ''}${changed ? ' changed' : ''}" role="tab" aria-selected="${on}">
+      <span class="ring">${ICON[k]}</span>${name}<span class="val">${changed ? fmt(val) : ''}</span></button>`;
+  }).join('') + `</div>`;
+}
+const actTool = (label, icon) => `<button class="tool act"><span class="ring">${icon}</span>${label}<span class="val"></span></button>`;
+
+function slider(val, min = -100) {
+  const pos = (val - min) / (100 - min) * 100, zero = min < 0 ? 50 : 0;
+  const a = Math.min(pos, zero), b = Math.max(pos, zero);
+  return `<div class="slider" role="slider" aria-valuenow="${val}">
+    <div class="track"></div><div class="fill" style="left:${a}%;width:${b - a}%"></div>
+    ${min < 0 ? '<div class="zero"></div>' : ''}<div class="thumb" style="left:${pos}%"></div></div>`;
+}
+const sliderZone = `<div class="sliderzone">
+    <div class="sliderhead"><b>Belichtung</b><button class="value" aria-label="Wert +18, tippen setzt auf 0">+18</button></div>
+    <div class="sliderrow"><button class="iconbtn" aria-label="Weniger">${ICON.remove}</button>${slider(18)}<button class="iconbtn" aria-label="Mehr">${ICON.add}</button></div>
+  </div>`;
+const snack = `<div class="snack" role="status"><span>Auto hat 6 Regler gesetzt.</span><button class="btn text">Rückgängig</button></div>`;
+const canvas = `<div class="canvas">${scene({}, 'land', edit)}${snack}</div>`;
+
+let html = topBar + canvas;
+if (v === 'a') {
+  const buttons = `<button class="btn tonal">${AUTO}</button>` + (improve ? `<button class="btn tonal">${IMPROVE}</button>` : '');
+  html += actions(buttons) + toolRow() + sliderZone;
+} else if (v === 'b') {
+  const lead = actTool('Auto', ICON.auto) + (improve ? actTool('Verbessern', ICON.auto) : '') + `<span class="gap"></span>`;
+  html += actions('') + toolRow(lead) + sliderZone;
+} else {
+  const second = improve ? `<button class="btn tonal">${IMPROVE}</button>` : '';
+  html += actions('') + `<div class="autorow"><button class="btn tonal">${AUTO}</button>${second}</div>` + toolRow() + sliderZone;
+}
+document.body.innerHTML = html + nav;
+</script>
+</body>
+</html>

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New: **Auto** on the Adjust tab sets light and colour for the photo in one tap; every slider stays adjustable and Undo takes it back.
+- Messages in the editor now appear at the foot of the photo, so they no longer cover the slider.
+
 ## 20261209.01 (2026-12-09)
 
 - A photo opened from Google Photos, for example from the Pixel Camera preview with "Edit with", now opens: Fructus asks once for access to photos. If you refuse, the message now says that the other app gives no access and offers a button to choose the photo instead.

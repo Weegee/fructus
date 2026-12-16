@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -32,13 +35,21 @@ class EditorScreenTest {
     val compose = createComposeRule()
 
     private val controller = EditorController()
+    private var autoOutcome by mutableStateOf<AutoOutcome?>(null)
+    private var autoTaps = 0
+    private var autoValues = mapOf(Adjustment.EXPOSURE to 18, Adjustment.HIGHLIGHTS to -22)
 
     @Before
     fun show() {
         val photo = samplePhoto().asImageBitmap()
         compose.setContent {
             FructusTheme(dark = false) {
-                EditorScreen(controller, photo, photo, onClose = {}, onDone = {})
+                EditorScreen(
+                    controller, photo, photo, onClose = {}, onDone = {},
+                    onAuto = { autoTaps++; autoOutcome = controller.applyAuto(autoValues) },
+                    autoOutcome = autoOutcome,
+                    onAutoOutcomeShown = { autoOutcome = null },
+                )
             }
         }
     }
@@ -115,10 +126,36 @@ class EditorScreenTest {
         assertEquals(0, controller.live[Adjustment.EXPOSURE])
     }
 
-    /** Auto never changed the picture, so the Adjust row no longer offers it. */
+    /** Auto leads the Adjust row with a spoken description; the Filter area does not offer it. */
     @Test
-    fun theAdjustRowOffersNoAutoSwitch() {
-        compose.onNodeWithText("Auto").assertDoesNotExist()
-        assertTrue(compose.onAllNodesWithText("Exposure").fetchSemanticsNodes().isNotEmpty())
+    fun autoSitsInTheAdjustRowOnly() {
+        compose.onNodeWithTag("auto").assertContentDescriptionEquals("Set light and colour automatically")
+        compose.onNodeWithText("Auto").assertExists()
+        compose.runOnIdle { controller.selectArea(Area.FILTER) }
+        compose.onNodeWithTag("auto").assertDoesNotExist()
+    }
+
+    /** A tap runs Auto once, says how many sliders it set and offers Undo, which takes it back in one step. */
+    @Test
+    fun autoTapShowsTheCountAndUndoTakesItBack() {
+        compose.onNodeWithTag("auto").performClick()
+        compose.waitForIdle()
+        assertEquals(1, autoTaps)
+        assertEquals(18, controller.live[Adjustment.EXPOSURE])
+        compose.onNodeWithText("Auto set 2 sliders.").assertExists()
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitForIdle()
+        assertTrue(controller.live.isDefault)
+        compose.onNodeWithText("Auto set 2 sliders.").assertDoesNotExist()
+    }
+
+    /** When Auto has nothing to change, the message says so and offers no Undo. */
+    @Test
+    fun autoWithoutChangeSaysSo() {
+        autoValues = emptyMap()
+        compose.onNodeWithTag("auto").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Auto: nothing to change.").assertExists()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
     }
 }
