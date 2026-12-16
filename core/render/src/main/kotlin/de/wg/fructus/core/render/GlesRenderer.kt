@@ -38,6 +38,9 @@ private const val EGL_CONTEXT_PRIORITY_LOW_IMG = 0x3103
 /** The textures the analysis leaves for the chain. */
 private val GUIDES = setOf("guide_local", "guide_definition", "guide_gym")
 
+/** The pass of the analysis whose result is the measure image of Auto. */
+private const val MEASURE = "an_tone"
+
 /** The renderer could not set up OpenGL ES or a shader failed. */
 class RenderException(message: String) : RuntimeException(message)
 
@@ -301,6 +304,31 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val space = source.colorSpace
         if (space is ColorSpace.Rgb && !space.isSrgb) output.setColorSpace(space)
         return output
+    }
+
+    /**
+     * The measure image of Auto: [source] averaged to the analysis size (512 px on the long edge) through the chunk
+     * passes, then the local and tone passes of the analysis, read as floats with row 0 at the top. Only the sliders
+     * of those passes act on it; geometry, filter and the spatial sliders do not. Nothing is cached, so the result
+     * depends on [source] and [params] alone. Call it on the thread of this renderer, like the other renders.
+     */
+    fun measure(source: Bitmap, params: RenderParams): MeasureImage {
+        val tiles = BitmapTileSource(source)
+        val measureParams = params.copy(primaries = Primaries.of(source.colorSpace), filter = FilterParams())
+        val local = sliderTables.local(measureParams.sliders, measureParams.local, tiles.size, analysis.edge)
+        val filter = filters.uniforms(measureParams.filter, tiles.size, local.analysis)
+        val spatial = sliderTables.spatial(measureParams.spatial, tiles.size)
+        val frame = Frame(measureParams, sliderTables.uniforms(measureParams.sliders, measureParams.primaries), spatial, local, filter, tiles.size, tiles.size)
+        val kept = analyse(tiles, frame, measure = true)
+        try {
+            val (aw, ah) = local.analysis.let { it.width to it.height }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, kept.getValue(MEASURE), 0)
+            // Texture row 0 is image row 0 (linearize.frag), so the rows come back top first, as in the bench.
+            return MeasureImage(aw, ah, readFloat(0, 0, aw, ah))
+        } finally {
+            kept.values.forEach { release(it) }
+        }
     }
 
     // -- the live preview: what is kept from one render to the next so that a slider drag costs only what changed ----
@@ -657,7 +685,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      * the guides. The result does not depend on the pieces, so tiles, preview and export share the same guide.
      * With the live cache on and [keys] given, what is unchanged since the last render is taken from the cache.
      */
-    private fun analyse(source: TileSource, frame: Frame, keys: MutableMap<String, Long>? = null): Map<String, Int> {
+    private fun analyse(source: TileSource, frame: Frame, keys: MutableMap<String, Long>? = null, measure: Boolean = false): Map<String, Int> {
         requireFloatTargets()
         val size = source.size
         val (aw, ah) = frame.local.analysis.let { it.width to it.height }
@@ -685,9 +713,11 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         } else {
             accumulate(source, frame, first, aw, ah, null)
         }
-        val run = analysis.passes.filter { runs(it, frame.active) }
+        // The measure image of Auto needs the tone pass of the analysis (stage `detail`) and keeps its result.
+        val active = if (measure) frame.active + "detail" else frame.active
+        val run = analysis.passes.filter { runs(it, active) }
         val textures = hashMapOf("analysis" to acc)
-        val keep = GUIDES
+        val keep = if (measure) GUIDES + MEASURE else GUIDES
         if (keys != null) {
             if (accKey != null) keys["analysis"] = accKey else keys.remove("analysis")
         }

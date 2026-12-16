@@ -37,6 +37,8 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   and `guide_definition` (RGBA32F); the passes of step 6 and 11 read the guide bilinearly from four `texelFetch`
   reads (`guide()` in `local.frag`).
   The analysis image and the guide passes need `EXT_color_buffer_float`.
+- Auto reads the measure image (`GlesRenderer.measure`, in the bench `Renderer.measure`): the analysis image
+  after `an_local_apply` and `an_tone`, read as floats with row 0 at the top. It is not cached.
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
   the source, or the crop size.
