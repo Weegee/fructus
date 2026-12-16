@@ -375,6 +375,94 @@ def calibrate(renderer, cfg: dict | None = None) -> list[list[float]]:
     return table
 
 
+# -- the check file that binds AutoAdjust.kt to this file --------------------------------------------
+
+CHECK_PATH = HERE / "reference" / "auto-check.json"
+CHECK_SIZE = (16, 24)  # height, width of the synthetic sources
+HALF_STEP_GAP = 1e-4
+
+
+def _scene(scale: float = 1.0) -> np.ndarray:
+    """The plain scene of the tests (sky ramp, grass, grey card, red and blue patches, a dark band), 240 x 320."""
+    h, w = 240, 320
+    img = np.zeros((h, w, 3))
+    t = np.linspace(0, 1, h // 2)[:, None, None]
+    img[:h // 2] = (1 - t) * np.array([0.10, 0.25, 0.70]) + t * np.array([0.55, 0.65, 0.85])
+    img[h // 2:] = (0.05, 0.15, 0.03)
+    img[150:200, 20:80] = 0.2
+    img[150:200, 120:180] = (0.45, 0.03, 0.03)
+    img[150:200, 220:280] = (0.03, 0.05, 0.40)
+    img[130:140] = 0.004
+    return img * scale
+
+
+def check_scenes() -> list[dict]:
+    """The eight cases of the check file: the pitfalls of the tests on small sources."""
+    y = np.linspace(0, 1, 240)[:, None, None]
+    sunset = np.broadcast_to((1 - y) * np.array([0.90, 0.35, 0.05]) + y * np.array([0.30, 0.08, 0.02]), (240, 320, 3))
+    low_key = np.full((240, 320, 3), 0.01)
+    low_key[:24] = 0.8
+    green = np.clip(np.array([0.05, 0.40, 0.04]) * np.random.default_rng(3).uniform(0.5, 1.5, (240, 320, 1)), 0, 1)
+    skin = _scene()
+    skin[40:220, 60:260] = (0.55, 0.32, 0.22)
+    gain = _scene(0.6)
+    gain[:24] = 0.97
+    return [
+        {"name": "sunset", "image": sunset, "current": {"warmth": 12, "tint": -3}},
+        {"name": "low key", "image": low_key, "current": {}},
+        {"name": "dominant hue", "image": green, "current": {"warmth": -8, "tint": 5}},
+        {"name": "skin", "image": skin, "current": {"vignette": 20}},
+        {"name": "underexposed", "image": _scene(0.25), "current": {"exposure": -50}},
+        {"name": "exif -1 EV", "image": _scene(1.4), "current": {}, "exposureBiasEv": -1.0},
+        {"name": "gain map", "image": gain, "current": {}, "gainMap": True},
+        {"name": "display p3", "image": _scene(), "current": {"saturation": 10}, "primaries": "p3"},
+    ]
+
+
+def _small(img: np.ndarray) -> np.ndarray:
+    h, w = CHECK_SIZE
+    rows = np.arange(h) * img.shape[0] // h
+    cols = np.arange(w) * img.shape[1] // w
+    return np.asarray(img[rows][:, cols], np.float64)
+
+
+def _seven(a: np.ndarray) -> np.ndarray:
+    """Float32 values as the check file holds them: 7 significant digits, read back as float32 (as Kotlin does)."""
+    return np.array([float(f"{x:.7g}") for x in np.asarray(a, np.float32).ravel()], np.float64).astype(np.float32).reshape(a.shape)
+
+
+def check_file(renderer, cfg: dict | None = None) -> dict:
+    """The content of bench/reference/auto-check.json: per case every call of `measure` (the requested slider
+    values and the image it gave), the values before rounding and the result."""
+    import fructus_render as fr
+    cfg = cfg or load()
+    cases = []
+    for scene in check_scenes():
+        src = _small(scene["image"])
+        h, w = src.shape[:2]
+        rgba = np.dstack([src, np.ones((h, w))]).astype(np.float32)
+        primaries = scene.get("primaries", "srgb")
+        calls = []
+
+        def measure(sliders, rgba=rgba, primaries=primaries, calls=calls):
+            m = _seven(renderer.measure(rgba, fr.Params(sliders=sliders, primaries=primaries, transfer=1)))
+            calls.append({"sliders": dict(sliders), "width": int(m.shape[1]), "height": int(m.shape[0]),
+                          "rgba": [float(f"{x:.7g}") for x in m.ravel()]})
+            return m
+
+        bias, gain_map = scene.get("exposureBiasEv", 0.0), scene.get("gainMap", False)
+        values, raw = compute_raw(measure, scene["current"], primaries, bias, gain_map, cfg)
+        for key, v in raw.items():
+            if abs((v - math.floor(v)) - 0.5) < HALF_STEP_GAP:
+                raise ValueError(f"case {scene['name']}: {key} = {v} lies on a half step; change the scene")
+        cases.append({"name": scene["name"], "current": scene["current"], "primaries": primaries,
+                      "exposureBiasEv": bias, "gainMap": gain_map, "calls": calls,
+                      "raw": {k: float(v) for k, v in raw.items()}, "values": values})
+    return {"comment": "Auto on small synthetic sources, written by `automap.py check-file --write`; AutoAdjustTest.kt "
+                       "and bench/tests/test_automap.py replay the recorded measure images and compare their values.",
+            "method": cfg["method"], "cases": cases}
+
+
 # -- the command line ----------------------------------------------------------------------------------
 
 EPILOG = f"""examples:
@@ -382,6 +470,8 @@ EPILOG = f"""examples:
     python3 bench/{PROG} run --image ~/Bilder/fructus-auto-1/images/train01_sunset_golden-hour-on-uz-campus.jpg
   The same after a manual edit outside W:
     python3 bench/{PROG} run --image PHOTO.jpg --current '{{"vignette": 20}}'
+  Write the check file that AutoAdjustTest.kt reads:
+    python3 bench/{PROG} check-file --write
   Measure the Shadows table and write it to auto.json:
     python3 bench/{PROG} calibrate --write
 
@@ -398,6 +488,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--bias", type=float, default=None, help="exposure compensation in EV (default: from EXIF)")
     r.add_argument("--gain-map", action="store_true", help="the photo carries an Ultra HDR gain map")
     r.add_argument("--method", choices=("a",), help="method to use (default: that of auto.json)")
+    k = sub.add_parser("check-file", help="record Auto on small synthetic sources for AutoAdjustTest.kt")
+    k.add_argument("--write", action="store_true", help=f"write {CHECK_PATH.name} instead of printing a summary")
     c = sub.add_parser("calibrate", help="measure the Shadows table")
     c.add_argument("--write", action="store_true", help="write the table to auto.json instead of printing it")
     return p
@@ -408,6 +500,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         import fructus_render as fr
         cfg = load()
+        if args.command == "check-file":
+            data = check_file(fr.Renderer(), cfg)
+            if args.write:
+                CHECK_PATH.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8")
+                print(f"wrote {len(data['cases'])} cases to {CHECK_PATH}")
+            else:
+                for case in data["cases"]:
+                    print(f"{case['name']:<14} {len(case['calls'])} measures  {json.dumps(case['values'])}")
+            return 0
         if args.command == "calibrate":
             table = calibrate(fr.Renderer(), cfg)
             if args.write:
