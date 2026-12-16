@@ -157,6 +157,15 @@ class DraftTest {
     }
 
     @Test
+    fun autoValuesSurviveTheRoundTrip() {
+        val s = EditState.DEFAULT.with(Adjustment.EXPOSURE, 18).with(Adjustment.HIGHLIGHTS, -22).with(Adjustment.SHADOWS, 31)
+        val d = Draft("a.jpg", "image/jpeg", 3L, History().commit(s))
+        val back = Draft.fromJson(d.toJson()).history.present
+        assertEquals(s, back)
+        assertEquals(-22, back[Adjustment.HIGHLIGHTS])
+    }
+
+    @Test
     fun noFilterWritesNoFilterNode() {
         val d = Draft("a.jpg", "image/jpeg", 3L, History().commit(EditState.DEFAULT.with(Adjustment.EXPOSURE, 5)))
         assertFalse(d.toJson().contains("filter"))

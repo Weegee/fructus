@@ -67,3 +67,7 @@ fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): R
         )
     },
 )
+
+/** The same edit with the sliders of [keys] (keys of [Adjustment]) at 0: what Auto measures. Other keys are ignored. */
+fun EditState.withZeroed(keys: Collection<String>): EditState =
+    keys.mapNotNull { Adjustment.ofKey(it) }.fold(this) { state, tool -> state.with(tool, 0) }

@@ -85,4 +85,15 @@ class RenderMappingTest {
         assertNull(g.crop)
         assertEquals(0.0, g.angle, 0.0)
     }
+
+    @Test
+    fun withZeroedSetsOnlyTheNamedSlidersToZero() {
+        val s = EditState().with(Adjustment.EXPOSURE, 30).with(Adjustment.TINT, -8).with(Adjustment.VIGNETTE, 20).withFilter("sunny")
+        val z = s.withZeroed(listOf("exposure", "tint", "no_such_slider"))
+        assertEquals(0, z[Adjustment.EXPOSURE])
+        assertEquals(0, z[Adjustment.TINT])
+        assertEquals(20, z[Adjustment.VIGNETTE])
+        assertEquals("sunny", z.filter)
+        assertEquals(s, s.withZeroed(emptyList()))
+    }
 }

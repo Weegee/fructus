@@ -26,10 +26,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import de.wg.fructus.core.codec.Codec
+import de.wg.fructus.core.codec.exposureBiasEv
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.codec.ImageLimits
 import de.wg.fructus.core.codec.ImageTooLargeException
+import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.edit.History
@@ -48,6 +50,8 @@ import de.wg.fructus.core.io.TargetPolicy
 import de.wg.fructus.core.io.TrimAction
 import de.wg.fructus.core.io.TrimPlan
 import de.wg.fructus.core.io.Via
+import de.wg.fructus.core.render.AutoAdjust
+import de.wg.fructus.core.render.AutoInput
 import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
@@ -58,6 +62,7 @@ import de.wg.fructus.ui.PERF_TAG
 import de.wg.fructus.ui.PreviewSurfaceHost
 import de.wg.fructus.ui.SurfaceHandoff
 import de.wg.fructus.ui.perfLogEnabled
+import de.wg.fructus.core.render.Primaries
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
 import de.wg.fructus.io.ExportOptions
@@ -71,6 +76,7 @@ import de.wg.fructus.io.Exporter
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.io.Targets
 import de.wg.fructus.ui.Area
+import de.wg.fructus.ui.AutoOutcome
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
 import de.wg.fructus.ui.FilterThumbnails
@@ -627,6 +633,74 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** When the edit last changed, for the latency in the log under [PERF_TAG]. */
     private var changedAt = 0L
+
+    /** What the last tap on Auto did, for the message in the Adjust area; null again once shown ([autoOutcomeShown]). */
+    var autoOutcome by mutableStateOf<AutoOutcome?>(null)
+        private set
+
+    /** True while Auto measures; further taps are dropped meanwhile. */
+    private var autoRunning = false
+
+    /** Auto's slider set and constants (`shader/auto.json`), read on first use on the preview thread. */
+    private val autoAdjust by lazy {
+        val assets = getApplication<Application>().assets
+        fun read(name: String) = assets.open("shader/$name").bufferedReader().use { it.readText() }
+        AutoAdjust(read("auto.json"), read("sliders.json"))
+    }
+
+    /**
+     * Auto: measures the photo as it is now, with the sliders Auto sets at 0 and every other one as set, and sets
+     * those sliders to absolute values as one undo step. Does nothing without a source or while a tap still measures.
+     */
+    fun auto() {
+        val source = originalBitmap ?: return
+        if (autoRunning) return
+        autoRunning = true
+        controller.commitPending()
+        val state = controller.live
+        val sourceFile = store.sourceFile
+        viewModelScope.launch {
+            try {
+                val bias = withContext(io) { exposureBiasEv(sourceFile) }
+                val values = withContext(gl) {
+                    val rules = autoAdjust
+                    val zeroed = state.withZeroed(rules.sliders)
+                    val size = ImageSize(source.width, source.height)
+                    val renderer = glRenderer()
+                    val input = AutoInput(
+                        current = Adjustment.entries.associate { it.key to state[it] },
+                        primaries = Primaries.of(source.colorSpace),
+                        exposureBiasEv = bias,
+                        gainMap = source.hasGainmap(),
+                    )
+                    val start = System.nanoTime()
+                    var measureNs = 0L
+                    val result = rules.compute(input) { requested ->
+                        val t = System.nanoTime()
+                        val asked = requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
+                        renderer.measure(source, asked.toRenderParams(size, angleAndCrop = false)).also { measureNs += System.nanoTime() - t }
+                    }
+                    if (perfLog) {
+                        val totalNs = System.nanoTime() - start
+                        Log.d(PERF_TAG, "auto measure=%.1f ms compute=%.1f ms".format(measureNs / 1e6, (totalNs - measureNs) / 1e6))
+                    }
+                    result.values
+                }
+                // Another photo was opened meanwhile: these values belong to the old one.
+                if (originalBitmap !== source) return@launch
+                autoOutcome = controller.applyAuto(values.entries.mapNotNull { (key, v) -> Adjustment.ofKey(key)?.let { it to v } }.toMap())
+            } catch (e: RenderException) {
+                Log.e(TAG, "auto measure failed; the edit stays as it was", e)
+            } finally {
+                autoRunning = false
+            }
+        }
+    }
+
+    /** The outcome of Auto was shown. */
+    fun autoOutcomeShown() {
+        autoOutcome = null
+    }
 
     /** How a render reached the screen. */
     private sealed interface Shown {

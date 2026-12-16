@@ -16,6 +16,9 @@ import de.wg.fructus.core.edit.SliderMath
 /** Areas of the bottom navigation bar. */
 enum class Area { ADJUST, FILTER, CROP }
 
+/** What one tap on Auto did: [changed] the picture, and [set] that many sliders to a value other than 0. */
+data class AutoOutcome(val changed: Boolean, val set: Int)
+
 /**
  * State and actions of the editor without Android dependencies, so Compose tests drive it
  * directly. [live] is what the screen shows; during a drag it runs ahead of [history] and is
@@ -80,6 +83,17 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
     fun step(tool: Adjustment, delta: Int) = commit(live.with(tool, SliderMath.step(tool, live[tool], delta)))
 
     fun zero(tool: Adjustment) = commit(live.with(tool, 0))
+
+    /**
+     * Auto: sets every slider of [values] to its absolute value as one undo step. A running drag is committed first;
+     * values equal to the current ones add no step. Sliders not in [values], the filter and the crop stay.
+     */
+    fun applyAuto(values: Map<Adjustment, Int>): AutoOutcome {
+        commitPending()
+        val before = history
+        commit(values.entries.fold(live) { state, (tool, value) -> state.with(tool, value) })
+        return AutoOutcome(changed = history != before, set = values.values.count { it != 0 })
+    }
 
     fun undo() {
         commitPending()
