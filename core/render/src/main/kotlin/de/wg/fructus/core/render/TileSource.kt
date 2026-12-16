@@ -42,6 +42,14 @@ class BitmapTileSource(internal val bitmap: Bitmap) : TileSource {
     }
 
     /**
+     * The bitmap whose stored bytes are, row after row, what [readRgba8] hands out, so that a texture can take
+     * them straight from it: ARGB_8888 without alpha (nothing to unpremultiply) and rows without padding. Null for
+     * any other bitmap.
+     */
+    internal val whole: Bitmap?
+        get() = readable.takeIf { it.config == Bitmap.Config.ARGB_8888 && !it.hasAlpha() && it.rowBytes == it.width * 4 }
+
+    /**
      * Only for unpremultiplied bitmaps with alpha, which [Bitmap.createBitmap] cannot cut a region
      * from: all stored bytes at once, sliced per region.
      */

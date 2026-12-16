@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.PerformanceHintManager
+import android.os.Process
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
 import android.text.format.Formatter
@@ -638,6 +640,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     var autoOutcome by mutableStateOf<AutoOutcome?>(null)
         private set
 
+    /**
+     * Tells the system how the GL thread fares with Auto, so that it clocks the cores up for a tap: made on that
+     * thread at the first tap, null where the device has no such hints.
+     */
+    private var autoPace: PerformanceHintManager.Session? = null
+    private var autoPaceAsked = false
+
+    /** How long the last Auto tap worked; before the first one, longer than any goal. */
+    private var lastAutoNs = 10 * AUTO_GOAL_NS
+
     /** True while Auto measures; further taps are dropped meanwhile. */
     private var autoRunning = false
 
@@ -663,6 +675,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             try {
                 val bias = withContext(io) { exposureBiasEv(sourceFile) }
                 val values = withContext(gl) {
+                    // The system raises the clock only after work it is told ran late, and a tap is over before a
+                    // report of its own could help: so each tap opens with how long the last one took, against a
+                    // goal no tap meets. The boost ends by itself when no further report follows.
+                    if (!autoPaceAsked) {
+                        autoPaceAsked = true
+                        autoPace = runCatching {
+                            getApplication<Application>().getSystemService(PerformanceHintManager::class.java)
+                                ?.createHintSession(intArrayOf(Process.myTid()), AUTO_GOAL_NS)
+                        }.getOrNull()
+                    }
+                    autoPace?.reportActualWorkDuration(lastAutoNs)
                     val rules = autoAdjust
                     val zeroed = state.withZeroed(rules.sliders)
                     val size = ImageSize(source.width, source.height)
@@ -675,16 +698,28 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     )
                     val start = System.nanoTime()
                     var measureNs = 0L
-                    // One measuring session: the photo is uploaded once for all the measure images of this tap.
+                    // One measuring session: the photo is uploaded once for all the measure images of this tap, and
+                    // the GPU starts on the second one as soon as the rules know the values its first passes need.
                     val result = renderer.measuring(source) { measure ->
-                        rules.compute(input) { requested ->
-                            val t = System.nanoTime()
-                            val asked = requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
-                            measure(asked.toRenderParams(size, angleAndCrop = false)).also { measureNs += System.nanoTime() - t }
-                        }
+                        fun params(requested: Map<String, Int>) =
+                            requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
+                                .toRenderParams(size, angleAndCrop = false)
+                        rules.compute(
+                            input,
+                            prepare = { requested ->
+                                val t = System.nanoTime()
+                                measure.prepare(params(requested))
+                                measureNs += System.nanoTime() - t
+                            },
+                            measure = { requested ->
+                                val t = System.nanoTime()
+                                measure(params(requested)).also { measureNs += System.nanoTime() - t }
+                            },
+                        )
                     }
+                    val totalNs = System.nanoTime() - start
+                    lastAutoNs = maxOf(totalNs, AUTO_GOAL_NS + 1)
                     if (perfLog) {
-                        val totalNs = System.nanoTime() - start
                         Log.d(PERF_TAG, "auto measure=%.1f ms compute=%.1f ms".format(measureNs / 1e6, (totalNs - measureNs) / 1e6))
                     }
                     result.values
@@ -1123,7 +1158,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     }
 
     override fun onCleared() {
-        glThread.execute { renderer?.close() }
+        glThread.execute {
+            renderer?.close()
+            autoPace?.close()
+        }
         glThread.shutdown()
     }
 
@@ -1133,6 +1171,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
 
         const val KEY_EDITOR = "editor_open"
+
+        /** What the system is told an Auto tap should take: less than any tap does, so it always asks for speed. */
+        const val AUTO_GOAL_NS = 20_000_000L
 
         /** The application the housekeeping ran for; it runs once per process. */
         val startedFor = java.util.concurrent.atomic.AtomicReference<Application?>(null)

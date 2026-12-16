@@ -117,6 +117,53 @@ class AutoMeasureDeviceTest {
         }
     }
 
+    /**
+     * What a session does to be quick changes no value: one upload of the whole photo, the kept linear chunks, the
+     * left-out Exposure pass that would change nothing, the kept sum and the hint (right, wrong or missing) give
+     * the images of the plain way bit for bit. The sets differ in the sliders of the chunk passes and in those
+     * after them.
+     */
+    private fun quickAndPlainAgree(width: Int, height: Int, sets: List<Map<String, Int>>) {
+        val source = synthetic(width, height)
+        GlesRenderer(assets).use { renderer ->
+            renderer.measureShortcuts = false
+            val plain = renderer.measuring(source) { measure -> sets.map { measure(params(it)).rgba } }
+            renderer.measureShortcuts = true
+            val quick = renderer.measuring(source) { measure ->
+                sets.mapIndexed { i, set ->
+                    if (i % 3 == 1) measure.prepare(params(set))
+                    if (i % 3 == 2) measure.prepare(params(mapOf("exposure" to 5, "tint" to 3)))
+                    measure(params(set)).rgba
+                }
+            }
+            for (i in sets.indices) assertTrue("set $i of $width x $height: ${sets[i]}", plain[i].contentEquals(quick[i]))
+        }
+    }
+
+    @Test
+    fun theShortcutsOfASessionChangeNoImage() {
+        quickAndPlainAgree(
+            2500, 1800,
+            listOf(
+                emptyMap(),
+                mapOf("exposure" to 37),
+                mapOf("exposure" to 37, "vibrance" to 20, "saturation" to -15, "brilliance" to 30),
+                mapOf("exposure" to 37, "brightness" to 12),
+                mapOf("black_point" to 12),
+                mapOf("warmth" to 40, "tint" to -25),
+                mapOf("exposure" to -20, "black_point" to 8, "tint" to 10, "brightness" to 15, "brilliance" to -20),
+                mapOf("brilliance" to 45),
+                emptyMap(),
+            ),
+        )
+    }
+
+    /** A photo too large for the kept linear chunks still comes from one upload. */
+    @Test
+    fun theShortcutsChangeNoImageOfALargePhoto() {
+        quickAndPlainAgree(4800, 3600, listOf(emptyMap(), mapOf("exposure" to 24, "tint" to 9), mapOf("exposure" to 24, "tint" to 9, "vibrance" to 30)))
+    }
+
     @Test
     fun measuringA12MpPhotoIsTimed() {
         val source = synthetic(4000, 3000)
@@ -156,10 +203,18 @@ class AutoMeasureDeviceTest {
                 var calls = 0
                 val start = System.nanoTime()
                 renderer.measuring(source) { measure ->
-                    rules.compute(input) { requested ->
-                        val t = System.nanoTime()
-                        measure(params(requested)).also { measureNs += System.nanoTime() - t; calls++ }
-                    }
+                    rules.compute(
+                        input,
+                        prepare = { requested ->
+                            val t = System.nanoTime()
+                            measure.prepare(params(requested))
+                            measureNs += System.nanoTime() - t
+                        },
+                        measure = { requested ->
+                            val t = System.nanoTime()
+                            measure(params(requested)).also { measureNs += System.nanoTime() - t; calls++ }
+                        },
+                    )
                 }
                 Triple((System.nanoTime() - start) / 1e6, measureNs / 1e6, calls)
             }

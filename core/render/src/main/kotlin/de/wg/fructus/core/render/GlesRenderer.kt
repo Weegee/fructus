@@ -11,6 +11,7 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -20,6 +21,9 @@ import java.nio.FloatBuffer
 /** Bytes the live preview may keep as results of passes, and as freed textures waiting for the next render. */
 private const val LIVE_CACHE_BYTES = 200L shl 20
 private const val POOL_BYTES = 96L shl 20
+
+/** Up to this many bytes of linear chunks a measuring session keeps (12 MP are 96 MB); a larger photo keeps its uploads. */
+private const val MEASURE_LINEAR_BYTES = 128L shl 20
 
 /** Bitmaps of the live preview ring; one is on screen, the Compose pipeline may still hold the one before. */
 private const val RING_SIZE = 4
@@ -315,36 +319,124 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     fun measure(source: Bitmap, params: RenderParams): MeasureImage = measuring(source) { it(params) }
 
     /**
-     * Several measure images of one [source], as Auto takes them in one tap: [block] gets a function that gives
-     * the measure image for a set of render parameters, the same as [measure]. The chunks of [source] are uploaded
-     * once and kept until [block] returns (12 MB of texture per 3 MP), so each further measure image only runs the
-     * passes. Call it on the thread of this renderer.
+     * Several measure images of one [source], as Auto takes them in one tap: [block] gets a [Measurer], which gives
+     * the measure image for a set of render parameters, the same as [measure], bit for bit. What does not depend on
+     * the parameters is done once and kept until [block] returns:
+     * - The source is uploaded once, an opaque ARGB_8888 bitmap in one piece straight from its pixels.
+     * - A photo of up to 16 MP keeps its chunks in linear light (24 MB of texture per 3 MP), so a further measure
+     *   image starts after the first chunk pass; a larger photo keeps the upload (12 MB per 3 MP).
+     * - A chunk pass that changes nothing for the parameters asked is not drawn.
+     * - The sum of the chunks is kept, so a measure image that differs from the one before only in sliders of the
+     *   analysis passes runs just those.
+     * Call it on the thread of this renderer.
      */
-    fun <T> measuring(source: Bitmap, block: (measure: (RenderParams) -> MeasureImage) -> T): T {
+    fun <T> measuring(source: Bitmap, block: (measure: Measurer) -> T): T {
         val tiles = BitmapTileSource(source)
-        val chunks = HashMap<PixelRect, Int>()
+        val linear = measureShortcuts && tiles.size.width.toLong() * tiles.size.height * 8 <= MEASURE_LINEAR_BYTES
+        val session = MeasureSession(linear)
         try {
-            return block { params -> measureTiles(tiles, params, chunks) }
+            return block(Measurer(tiles, session))
         } finally {
-            for (texture in chunks.values) {
+            val kept = session.uploads.values + session.linear.values.map { it.texture } + listOf(session.whole, session.sum)
+            for (texture in kept) {
+                if (texture == 0) continue
                 measureChunks -= texture
                 delete(texture)
             }
         }
     }
 
-    /** The uploaded chunks a [measuring] block keeps: no pass may free them before the block ends. */
+    /** What the block of [measuring] measures with: call it like a function for a measure image. */
+    inner class Measurer internal constructor(private val tiles: BitmapTileSource, private val session: MeasureSession) {
+        /** The measure image for [params], as [measure] gives it. */
+        operator fun invoke(params: RenderParams): MeasureImage = measureTiles(tiles, params, session)
+
+        /**
+         * A hint that a measure image will be asked for whose Exposure, Black Point, Warmth and Tint are those of
+         * [params], whatever its other sliders: the GPU starts on the chunk passes and their sum now, and the call
+         * returns without waiting for it. Changes no measure image; without the call, or with other values, the
+         * work is simply done when the image is asked for.
+         */
+        fun prepare(params: RenderParams) {
+            if (!measureShortcuts || !sumKeyKnown) return
+            requireFloatTargets()
+            val frame = measureFrame(tiles, params)
+            val (aw, ah) = frame.local.analysis.let { it.width to it.height }
+            sessionSum(tiles, frame, passes.filter { it.name in analysis.chunkPasses }, aw, ah, session)
+            checkError("prepared sum")
+            GLES30.glFlush()
+        }
+    }
+
+    /**
+     * Test hook: false makes a measuring session upload chunk by chunk and draw every chunk pass and the sum for
+     * every measure image, the plain way that the shortcuts of [measuring] must match bit for bit.
+     */
+    internal var measureShortcuts = true
+
+    /** The result of the first chunk pass for one chunk, and the key of the uniforms it was drawn with. */
+    internal class LinearChunk(val key: Long, val texture: Int)
+
+    /**
+     * What a [measuring] block keeps: per chunk its linear form ([keepLinear]) or else the upload; [whole], the
+     * source in one texture that the first chunk pass reads its chunks from; and [sum], the last sum of the chunks
+     * with what it was made from ([sumKey]). A texture is 0 while it is not there.
+     */
+    internal class MeasureSession(val keepLinear: Boolean) {
+        val uploads = HashMap<PixelRect, Int>()
+        val linear = HashMap<PixelRect, LinearChunk>()
+        var whole = 0
+
+        /** False once the source turned out not to go into one texture. */
+        var wholeFits = true
+        var sum = 0
+        var sumKey: List<Any> = emptyList()
+    }
+
+    /** The textures a [measuring] block keeps: no pass may free them before the block ends. */
     private val measureChunks = HashSet<Int>()
 
-    private fun measureTiles(tiles: BitmapTileSource, params: RenderParams, chunks: MutableMap<PixelRect, Int>): MeasureImage {
+    /**
+     * Whether [sumKey] names everything the sum of the chunks depends on: it knows the chunk passes `linearize`
+     * and `exposure`. With other chunk passes in `chain.json` no sum is kept.
+     */
+    private val sumKeyKnown: Boolean get() = analysis.chunkPasses == listOf("linearize", "exposure")
+
+    /** What the chunk passes read of [frame]: two sums of the same source are the same when these are. */
+    private fun sumKey(frame: Frame): List<Any> =
+        listOf<Any>(frame.params.transfer.uniform) + sliderTables.exposurePassInputs(frame.tone)
+
+    /** The sum of the chunks for [frame] in a measuring session: the kept one when it was made from the same values. */
+    private fun sessionSum(source: TileSource, frame: Frame, first: List<PassDef>, aw: Int, ah: Int, session: MeasureSession): Int {
+        if (!measureShortcuts || !sumKeyKnown) return accumulate(source, frame, first, aw, ah, null, session)
+        val key = sumKey(frame)
+        if (session.sum != 0 && session.sumKey == key) return session.sum
+        if (session.sum != 0) {
+            measureChunks -= session.sum
+            delete(session.sum)
+            session.sum = 0
+        }
+        val sum = accumulate(source, frame, first, aw, ah, null, session)
+        measureChunks += sum
+        session.sum = sum
+        session.sumKey = key
+        return sum
+    }
+
+    /** The frame of a measure image: only the sliders of the chunk and analysis passes act on it. */
+    private fun measureFrame(tiles: BitmapTileSource, params: RenderParams): Frame {
         val measureParams = params.copy(primaries = Primaries.of(tiles.bitmap.colorSpace), filter = FilterParams())
         val local = sliderTables.local(measureParams.sliders, measureParams.local, tiles.size, analysis.edge)
         val filter = filters.uniforms(measureParams.filter, tiles.size, local.analysis)
         val spatial = sliderTables.spatial(measureParams.spatial, tiles.size)
-        val frame = Frame(measureParams, sliderTables.uniforms(measureParams.sliders, measureParams.primaries), spatial, local, filter, tiles.size, tiles.size)
+        return Frame(measureParams, sliderTables.uniforms(measureParams.sliders, measureParams.primaries), spatial, local, filter, tiles.size, tiles.size)
+    }
+
+    private fun measureTiles(tiles: BitmapTileSource, params: RenderParams, chunks: MeasureSession): MeasureImage {
+        val frame = measureFrame(tiles, params)
         val kept = analyse(tiles, frame, measure = true, chunks = chunks)
         try {
-            val (aw, ah) = local.analysis.let { it.width to it.height }
+            val (aw, ah) = frame.local.analysis.let { it.width to it.height }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
             GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, kept.getValue(MEASURE), 0)
             // Texture row 0 is image row 0 (linearize.frag), so the rows come back top first, as in the bench.
@@ -617,6 +709,8 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val params = frame.params
         val spatial = frame.spatial
         uniform1i(program, "u_transfer", params.transfer.uniform)
+        // Only a measuring session reads a pass's chunk out of a larger texture; it sets this after the common ones.
+        uniform2i(program, "u_fetch", 0, 0)
         uploadTone(program, frame.tone)
         uniform1f(program, "u_ditherAmount", params.dither)
         uniform3fv(program, "u_luma", params.primaries.lumaWeights)
@@ -713,7 +807,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         frame: Frame,
         keys: MutableMap<String, Long>? = null,
         measure: Boolean = false,
-        chunks: MutableMap<PixelRect, Int>? = null,
+        chunks: MeasureSession? = null,
     ): Map<String, Int> {
         requireFloatTargets()
         val size = source.size
@@ -740,7 +834,7 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 accumulate(source, frame, first, aw, ah, live)
             }
         } else {
-            accumulate(source, frame, first, aw, ah, null, chunks)
+            if (chunks != null) sessionSum(source, frame, first, aw, ah, chunks) else accumulate(source, frame, first, aw, ah, null)
         }
         // The measure image of Auto needs the tone pass of the analysis (stage `detail`) and keeps its result.
         val active = if (measure) frame.active + "detail" else frame.active
@@ -803,39 +897,139 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
      */
     private fun accumulate(
         source: TileSource, frame: Frame, first: List<PassDef>, aw: Int, ah: Int, live: PassCache?,
-        chunks: MutableMap<PixelRect, Int>? = null,
+        session: MeasureSession? = null,
     ): Int {
         val size = source.size
         var acc = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, zeroes(aw * ah * 16))
         for (rect in chunks(size)) {
             val x0 = rect.left
             val y0 = rect.top
-            val piece = if (live != null && source.identity != 0L) {
-                live.reuseOrDraw(chunkName(x0, y0), regionKey(source.identity, rect), force = true, free = ::delete, bytesOf = ::textureBytes) { upload(source, rect) }
-            } else if (chunks != null) {
-                chunks.getOrPut(rect) { upload(source, rect).also { measureChunks += it } }
+            val origin = { program: Int -> uniform2i(program, "u_srcOrigin", x0, y0) }
+            // With the source in one texture, the first chunk pass reads its chunk from there.
+            val head = first.first()
+            val fromWhole = { program: Int ->
+                origin(program)
+                if (program == head.program) uniform2i(program, "u_fetch", x0, y0)
+            }
+            // The chunk after the chunk passes, and whether it is only this sum's (else the session keeps it).
+            val result: Int
+            val own: Boolean
+            if (session != null && session.keepLinear) {
+                val linear = linearChunk(source, frame, head, rect, session, origin, fromWhole)
+                val rest = first.drop(1).filterNot { changesNothing(it, frame) }
+                if (rest.isEmpty()) {
+                    result = linear
+                    own = false
+                } else {
+                    val textures = hashMapOf(first.first().name to linear)
+                    runChain(rest, textures, setOf(rest.last().name), rect.width, rect.height, first.first().name, frame, extra = origin)
+                    result = textures.remove(rest.last().name)!!
+                    textures.values.forEach { release(it) }
+                    own = true
+                }
             } else {
-                upload(source, rect)
+                val whole = if (session != null) wholeSource(source, session) else 0
+                val piece = if (live != null && source.identity != 0L) {
+                    live.reuseOrDraw(chunkName(x0, y0), regionKey(source.identity, rect), force = true, free = ::delete, bytesOf = ::textureBytes) { upload(source, rect) }
+                } else if (whole != 0) {
+                    whole
+                } else if (session != null) {
+                    session.uploads.getOrPut(rect) { upload(source, rect).also { measureChunks += it } }
+                } else {
+                    upload(source, rect)
+                }
+                val textures = hashMapOf("source" to piece)
+                runChain(first, textures, setOf(first.last().name), rect.width, rect.height, "source", frame, extra = if (whole != 0) fromWhole else origin)
+                result = textures.remove(first.last().name)!!
+                textures.values.forEach { release(it) }
+                own = true
             }
-            val textures = hashMapOf("source" to piece)
-            runChain(first, textures, setOf(first.last().name), rect.width, rect.height, "source", frame) { program ->
-                uniform2i(program, "u_srcOrigin", x0, y0)
-            }
-            val result = textures.remove(first.last().name)!!
             val next = texture(aw, ah, GLES30.GL_RGBA32F, GLES30.GL_FLOAT, null)
             draw(analysis.accumulate, listOf("u_src" to result, "u_acc" to acc), next, aw, ah) {
                 uniform2i(analysis.accumulate, "u_chunk", x0, y0)
                 uniform2i(analysis.accumulate, "u_srcSize", size.width, size.height)
             }
             trace?.invoke("an:acc_${x0}_$y0", aw, ah, readFloat(0, 0, aw, ah))
-            delete(result)
+            if (own) delete(result)
             delete(acc)
-            textures.values.forEach { release(it) }
             acc = next
+        }
+        // Every chunk is kept in its linear form now: the source texture has done its work.
+        if (session != null && session.keepLinear && session.whole != 0) {
+            measureChunks -= session.whole
+            delete(session.whole)
+            session.whole = 0
         }
         drawnCount++
         return acc
     }
+
+    /**
+     * The whole source of a measuring session in one texture, uploaded straight from the bitmap on first use; 0 when
+     * the source cannot be read that way (see [BitmapTileSource.whole]) or is larger than a texture may be.
+     */
+    private fun wholeSource(source: TileSource, session: MeasureSession): Int {
+        if (session.whole != 0 || !session.wholeFits) return session.whole
+        val bitmap = (source as? BitmapTileSource)?.whole
+        if (!measureShortcuts || bitmap == null || maxOf(bitmap.width, bitmap.height) > maxTextureSize) {
+            session.wholeFits = false
+            return 0
+        }
+        sourceUploads++
+        val tex = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, bitmap.width, bitmap.height)
+        // The stored bytes of an opaque ARGB_8888 bitmap are R, G, B, A: the driver copies them without a detour.
+        GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, bitmap)
+        textureInfo[tex] = TexInfo(bitmap.width, bitmap.height, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
+        scope?.opened(tex)
+        checkError("upload of the whole source")
+        measureChunks += tex
+        session.whole = tex
+        return tex
+    }
+
+    /**
+     * The chunk [rect] after [head], the first chunk pass, which a measuring session keeps: drawn from the upload
+     * the first time, and again only if a measure image comes with other uniforms for that pass.
+     */
+    private fun linearChunk(
+        source: TileSource, frame: Frame, head: PassDef, rect: PixelRect, session: MeasureSession,
+        origin: (Int) -> Unit, fromWhole: (Int) -> Unit,
+    ): Int {
+        val key = passKey(KeyHash()) {
+            commonUniforms(head.program, frame)
+            passUniforms(head, frame)
+            origin(head.program)
+        }
+        session.linear[rect]?.let { kept ->
+            if (kept.key == key) return kept.texture
+            session.linear.remove(rect)
+            measureChunks -= kept.texture
+            delete(kept.texture)
+        }
+        val whole = wholeSource(source, session)
+        val textures = hashMapOf("source" to if (whole != 0) whole else upload(source, rect))
+        runChain(listOf(head), textures, setOf(head.name), rect.width, rect.height, "source", frame, extra = if (whole != 0) fromWhole else origin)
+        val texture = textures.remove(head.name)!!
+        textures.values.forEach { release(it) }
+        measureChunks += texture
+        session.linear[rect] = LinearChunk(key, texture)
+        return texture
+    }
+
+    /**
+     * True when the chunk pass [pass] hands on its input bit for bit with the uniforms of [frame], so a measuring
+     * session need not draw it: the exposure pass without Exposure, Black Point, Warmth and Tint reads half floats
+     * and writes the same half floats. Never while a [trace] wants to see every pass.
+     */
+    private fun changesNothing(pass: PassDef, frame: Frame): Boolean =
+        trace == null && pass.name == "exposure" && sliderTables.exposurePassIsIdle(frame.tone)
 
     /**
      * Draws the tile [t]. With [live] (a direct buffer of the tile's size) the result is read into it, premultiplied,

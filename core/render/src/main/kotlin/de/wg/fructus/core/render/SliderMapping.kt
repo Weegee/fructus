@@ -140,6 +140,20 @@ class SliderTables(json: String) {
         return blend(v, list(t, "values"), rows(t, key).map { r -> r.map { it / scale } }, neutral)
     }
 
+    /**
+     * True when exposure.frag changes no value with [t]: no Black Point, no Exposure and the stage of Warmth and
+     * Tint off. Its input then passes through unchanged (rounding a half float to a half float gives it back).
+     */
+    fun exposurePassIsIdle(t: ToneUniforms): Boolean = t.blackPoint == 0f && t.ev == 0f && (t.stages and bit("warmthTint")) == 0
+
+    /**
+     * Everything exposure.frag reads of [t]: Black Point, Exposure, whether the stage of Warmth and Tint is on (the
+     * only stage it looks at), their shift and the matrix that tells it the primaries. Two results of that pass
+     * on the same input are the same when these are.
+     */
+    fun exposurePassInputs(t: ToneUniforms): List<Any> =
+        listOf<Any>(t.blackPoint, t.ev, t.stages and bit("warmthTint"), t.wbGain.toList(), t.clipTo.toList())
+
     fun uniforms(p: PointSliders, primaries: Primaries = Primaries.SRGB): ToneUniforms {
         val curve = FloatArray(curveKnots * 4)
         val chroma = FloatArray(chromaKnots * 4) { 1f }

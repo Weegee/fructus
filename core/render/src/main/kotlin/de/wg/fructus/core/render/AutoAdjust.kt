@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.core.render
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -58,16 +63,80 @@ class AutoAdjust(json: String, slidersJson: String) {
 
     private fun guard(key: String) = (protect[key] as Number).toDouble()
 
+    /**
+     * A few threads beside the caller's for the loops that work out one value per pixel; they end after two idle
+     * seconds. Only such loops are shared out: every pixel's value is computed as on one thread, and whatever
+     * adds values up does so afterwards on the caller's thread in the order of the image, so no result depends
+     * on the threads.
+     */
+    private val helpers = ThreadPoolExecutor(HELPERS, HELPERS, 2L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+        Thread(task, "FructusAuto").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+
+    /**
+     * A loop over [n] pixels cut into slices that [body] (from, until) works through: [start] lets the helpers
+     * begin, [finish] has the caller take slices too and returns when all are done. The caller alone would
+     * finish them all, so slow or busy helpers only cost their help.
+     */
+    private inner class Slices(private val n: Int, private val body: (Int, Int) -> Unit) {
+        private val count = min(SLICES, max(1, n / SLICE_MIN))
+        private val next = AtomicInteger(0)
+        private val open = CountDownLatch(count)
+
+        @Volatile
+        private var failure: Throwable? = null
+
+        private fun work() {
+            while (true) {
+                val slice = next.getAndIncrement()
+                if (slice >= count) return
+                try {
+                    body((n.toLong() * slice / count).toInt(), (n.toLong() * (slice + 1) / count).toInt())
+                } catch (e: Throwable) {
+                    failure = e
+                } finally {
+                    open.countDown()
+                }
+            }
+        }
+
+        fun start(): Slices {
+            repeat(min(HELPERS, count - 1)) { helpers.execute(::work) }
+            return this
+        }
+
+        fun finish() {
+            work()
+            open.await()
+            failure?.let { throw it }
+        }
+    }
+
+    /** [body] over the slices of [n] pixels, on the helpers and this thread; returns when all are done. */
+    private fun slices(n: Int, body: (Int, Int) -> Unit) = Slices(n, body).start().finish()
+
     /** The values of W for [input]; [measure] gives the measure image for a set of slider values (zeros left out). */
-    fun compute(input: AutoInput, measure: (Map<String, Int>) -> MeasureImage): AutoResult {
+    fun compute(input: AutoInput, measure: (Map<String, Int>) -> MeasureImage): AutoResult = compute(input, {}, measure)
+
+    /**
+     * [compute] with a hint: [prepare] is called with the slider values of [EARLY] as soon as the rules know them,
+     * before the measure image with all the values is asked for, so that work which depends only on those can
+     * start meanwhile. It changes no value.
+     */
+    fun compute(input: AutoInput, prepare: (Map<String, Int>) -> Unit, measure: (Map<String, Int>) -> MeasureImage): AutoResult {
         val cached = HashMap<Map<String, Int>, MeasureImage>()
         val cachedMeasure = { s: Map<String, Int> ->
             val key = s.filterValues { it != 0 }.toSortedMap()
             cached.getOrPut(key) { measure(key) }
         }
         val zeroed = input.current.filter { (k, v) -> k !in sliders && v != 0 }
-        var raw = rulesA(Pixels(cachedMeasure(zeroed)), input)
-        raw = protectClipping(cachedMeasure, zeroed, raw, input.primaries)
+        val first = Pixels(cachedMeasure(zeroed))
+        var raw = rulesA(first, input) { early ->
+            val values = early.filter { (k, v) -> k in sliders && rnd(v) != 0 }.mapValues { rnd(it.value) }
+            val key = (zeroed + values).filterValues { it != 0 }.toSortedMap()
+            if (key !in cached) prepare(key)
+        }
+        raw = protectClipping(cachedMeasure, zeroed, first, raw, input.primaries)
         val values = LinkedHashMap<String, Int>()
         val rawW = LinkedHashMap<String, Double>()
         for (key in sliders) {
@@ -79,7 +148,7 @@ class AutoAdjust(json: String, slidersJson: String) {
 
     // -- method A ---------------------------------------------------------------------------------------
 
-    private fun rulesA(m: Pixels, input: AutoInput): LinkedHashMap<String, Double> {
+    private fun rulesA(m: Pixels, input: AutoInput, early: (Map<String, Double>) -> Unit): LinkedHashMap<String, Double> {
         val raw = LinkedHashMap<String, Double>()
         val luma = luma(input.primaries)
         val y = m.luminance(luma)
@@ -91,13 +160,29 @@ class AutoAdjust(json: String, slidersJson: String) {
         ev = protectExposure(ev, m, ys)
         raw["exposure"] = 50.0 * ev
         val gain = 2.0.pow(ev)
-        val ye = DoubleArray(y.size) { y[it] * gain }
-        // A positive gain keeps the order (rounding is monotonic), so the percentiles of ye are those of y times gain.
+        // A positive gain keeps the order (rounding is monotonic), so the percentiles of the exposed luminance
+        // (y times gain) are those of y, times gain.
 
         // b. Black Point: the darkest blackClip share of the pixels to blackTarget.
         val low = ys.percentile(100.0 * num("blackClip"), gain)
         val blackTarget = num("blackTarget")
         raw["black_point"] = if (low > blackTarget) clamp(2000.0 * (low - blackTarget) / (1.0 - blackTarget), 0.0, num("maxBlack")) else 0.0
+
+        // f, started here: the helpers work out the chroma of the mid tones while h and the hint below run.
+        val lo = ys.percentile(5.0, gain)
+        val hi = ys.percentile(95.0, gain)
+        val p3 = input.primaries == Primaries.DISPLAY_P3
+        val chromas = DoubleArray(y.size)
+        val midChroma = Slices(y.size) { from, until -> chromaInto(chromas, from, until, m, y, gain, lo, hi, p3) }.start()
+
+        // h, worked out here because its values are among those of the hint: Warmth and Tint by shades of grey,
+        // unless the cast is small or one hue fills the frame. It stays on this thread, the one the app asks the
+        // system to speed up; on a helper it ran slower than it saved.
+        val balance = LinkedHashMap<String, Double>()
+        balance["warmth"] = (input.current["warmth"] ?: 0).toDouble()
+        balance["tint"] = (input.current["tint"] ?: 0).toDouble()
+        if ("warmth" in sliders || "tint" in sliders) whiteBalance(m, input.primaries, balance)
+        early(EARLY.associateWith { raw[it] ?: balance.getValue(it) })
 
         // c. Contrast: the spread between the quartiles, in stops, to spreadTarget.
         val q1 = max(ys.percentile(25.0, gain), 1e-6)
@@ -114,34 +199,21 @@ class AutoAdjust(json: String, slidersJson: String) {
         }
 
         // e. Shadows: the gain an exposure fusion of three exposures gives the darkest pixels, through the table.
+        // Only worked out when Auto sets Shadows: no other value depends on it, and the fusion is costly.
         val table = (a["shadowsTable"] as List<*>?).orEmpty().map { r -> (r as List<*>).map { (it as Number).toDouble() } }
-        raw["shadows"] = if (table.isNotEmpty()) {
+        raw["shadows"] = if ("shadows" in sliders && table.isNotEmpty()) {
             clamp(interp(fusionGain(y, m.width, m.height, ev), table.map { it[0] }, table.map { it[1] }), 0.0, num("maxShadows"))
         } else {
             0.0
         }
 
         // f. Vibrance and Saturation: the mean Oklab chroma of the mid tones to chromaTarget.
-        val lo = ys.percentile(5.0, gain)
-        val hi = ys.percentile(95.0, gain)
-        val p3 = input.primaries == Primaries.DISPLAY_P3
-        val lab = DoubleArray(3)
+        midChroma.finish()
         var chromaSum = 0.0
         var chromaCount = 0
-        for (i in ye.indices) {
-            if (ye[i] >= lo && ye[i] <= hi) {
-                var r = m.rgb[i * 3] * gain
-                var g = m.rgb[i * 3 + 1] * gain
-                var b = m.rgb[i * 3 + 2] * gain
-                if (p3) {
-                    val m3 = P3_TO_SRGB
-                    val sr = m3[0][0] * r + m3[0][1] * g + m3[0][2] * b
-                    val sg = m3[1][0] * r + m3[1][1] * g + m3[1][2] * b
-                    val sb = m3[2][0] * r + m3[2][1] * g + m3[2][2] * b
-                    r = sr; g = sg; b = sb
-                }
-                oklabInto(clamp(r, 0.0, 1.0), clamp(g, 0.0, 1.0), clamp(b, 0.0, 1.0), lab)
-                chromaSum += norm(lab[1], lab[2])
+        for (c in chromas) {
+            if (c != NO_CHROMA) {
+                chromaSum += c
                 chromaCount++
             }
         }
@@ -154,16 +226,45 @@ class AutoAdjust(json: String, slidersJson: String) {
         raw["brilliance"] = clamp(num("brilGain") * max(0.0, d - num("brilSpread")), 0.0, num("maxBrilliance"))
         raw["brightness"] = 0.0
 
-        // h. Warmth and Tint: shades of grey, unless the cast is small or one hue fills the frame.
-        raw["warmth"] = (input.current["warmth"] ?: 0).toDouble()
-        raw["tint"] = (input.current["tint"] ?: 0).toDouble()
-        if ("warmth" in sliders || "tint" in sliders) whiteBalance(m, input.primaries, raw)
+        // h. Warmth and Tint, as worked out above.
+        raw["warmth"] = balance.getValue("warmth")
+        raw["tint"] = balance.getValue("tint")
         return raw
+    }
+
+    /**
+     * The Oklab chroma of the pixels [from] until [until] into [out]: of those whose exposed luminance ([y] times
+     * [gain]) lies in [lo]..[hi]; the others get [NO_CHROMA].
+     */
+    private fun chromaInto(
+        out: DoubleArray, from: Int, until: Int, m: Pixels, y: DoubleArray, gain: Double, lo: Double, hi: Double, p3: Boolean,
+    ) {
+        val lab = DoubleArray(3)
+        val rgba = m.rgba
+        for (i in from until until) {
+            val ye = y[i] * gain
+            if (ye >= lo && ye <= hi) {
+                var r = rgba[i * 4].toDouble() * gain
+                var g = rgba[i * 4 + 1].toDouble() * gain
+                var b = rgba[i * 4 + 2].toDouble() * gain
+                if (p3) {
+                    val m3 = P3_TO_SRGB
+                    val sr = m3[0][0] * r + m3[0][1] * g + m3[0][2] * b
+                    val sg = m3[1][0] * r + m3[1][1] * g + m3[1][2] * b
+                    val sb = m3[2][0] * r + m3[2][1] * g + m3[2][2] * b
+                    r = sr; g = sg; b = sb
+                }
+                oklabInto(clamp(r, 0.0, 1.0), clamp(g, 0.0, 1.0), clamp(b, 0.0, 1.0), lab)
+                out[i] = norm(lab[1], lab[2])
+            } else {
+                out[i] = NO_CHROMA
+            }
+        }
     }
 
     private fun whiteBalance(m: Pixels, primaries: Primaries, raw: MutableMap<String, Double>) {
         val luma = luma(primaries)
-        val small = blockMean(m.rgb, m.width, m.height, 3, WB_EDGE)
+        val small = blockMeanRgb(m.rgba, m.width, m.height, WB_EDGE)
         var n = 0
         val sel = DoubleArray(small.size)
         for (i in 0 until small.size / 3) {
@@ -244,7 +345,7 @@ class AutoAdjust(json: String, slidersJson: String) {
         val p99 = ys.percentile(99.0)
         ev = min(ev, if (p99 > 0) max(0.0, log2(guard("p99Limit") / p99)) else ev)
         val code = guard("clipCode")
-        val base = clippedShare(m.top, 1.0, code)
+        val base = m.clipped(code)
         repeat(12) {
             if (clippedShare(m.top, 2.0.pow(ev), code) - base <= guard("maxClipIncrease")) return ev
             ev /= 2.0
@@ -258,18 +359,21 @@ class AutoAdjust(json: String, slidersJson: String) {
     private fun protectClipping(
         measure: (Map<String, Int>) -> MeasureImage,
         base: Map<String, Int>,
+        first: Pixels,
         start: LinkedHashMap<String, Double>,
         primaries: Primaries,
     ): LinkedHashMap<String, Double> {
         val code = guard("clipCode")
         val luma = luma(primaries)
-        val before = clippedShare(Pixels(measure(base)).top, 1.0, code)
+        // [first] is the measure image of [base]: the one the rules were computed from.
+        val before = first.clipped(code)
         val raw = LinkedHashMap(start)
         for (step in 0..CLIP_STEPS) {
             val values = raw.filter { (k, v) -> k in sliders && rnd(v) != 0 }.mapValues { rnd(it.value) }
-            val px = Pixels(measure(base + values))
+            // No value left: this is the image of [base] again.
+            val px = if (values.isEmpty()) first else Pixels(measure(base + values))
             val tooBright = (values["exposure"] ?: 0) > 0 && percentile(px.luminance(luma), 99.0) > guard("p99Limit")
-            if (clippedShare(px.top, 1.0, code) - before <= guard("maxClipIncrease") && !tooBright) break
+            if (px.clipped(code) - before <= guard("maxClipIncrease") && !tooBright) break
             for (key in raw.keys.toList()) {
                 val v = raw.getValue(key)
                 if (!(key in DARKENING && v < 0)) raw[key] = if (step == CLIP_STEPS - 1) 0.0 else v * CLIP_SHRINK
@@ -366,6 +470,19 @@ class AutoAdjust(json: String, slidersJson: String) {
         const val WB_STEPS = 6
         const val CLIP_STEPS = 8
         const val CLIP_SHRINK = 0.7
+
+        /** The sliders whose values the rules know first and hand to the hint of [compute]: those the renderer
+         *  applies before it averages the photo to the measure image. */
+        val EARLY = listOf("exposure", "black_point", "warmth", "tint")
+
+        /** How many threads help the caller's with the loops per pixel, into how many slices such a loop is cut at
+         *  most, and how few pixels are not worth a slice of their own. */
+        val HELPERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
+        const val SLICES = 12
+        const val SLICE_MIN = 8192
+
+        /** In the place of a chroma: the pixel is not a mid tone. A chroma is a length and never negative. */
+        const val NO_CHROMA = -1.0
 
         /** Values that only darken the bright end, when negative: the protection leaves them as they are. */
         val DARKENING = setOf("exposure", "brightness", "highlights")
@@ -484,6 +601,40 @@ class AutoAdjust(json: String, slidersJson: String) {
                     count++
                 }
                 for (ch in 0 until channels) out[(by * ow + bx) * channels + ch] /= count.toDouble()
+            }
+            return out
+        }
+
+        /**
+         * [blockMean] of the three colour channels of [rgba] (four floats per pixel), three values per block: the
+         * same sums in the same order as on the colours in double precision, without making that copy first.
+         */
+        fun blockMeanRgb(rgba: FloatArray, width: Int, height: Int, edge: Int): DoubleArray {
+            val f = max(1, ceil(max(width, height).toDouble() / edge).toInt())
+            val ow = (width + f - 1) / f
+            val oh = (height + f - 1) / f
+            val out = DoubleArray(ow * oh * 3)
+            for (by in 0 until oh) for (bx in 0 until ow) {
+                var s0 = 0.0
+                var s1 = 0.0
+                var s2 = 0.0
+                var count = 0
+                val xEnd = min(width, bx * f + f)
+                for (yy in by * f until min(height, by * f + f)) {
+                    var i = (yy * width + bx * f) * 4
+                    for (xx in bx * f until xEnd) {
+                        s0 += rgba[i].toDouble()
+                        s1 += rgba[i + 1].toDouble()
+                        s2 += rgba[i + 2].toDouble()
+                        i += 4
+                        count++
+                    }
+                }
+                // With a factor of 1 the count is 1 and the division changes nothing, as in blockMean.
+                val o = (by * ow + bx) * 3
+                out[o] = s0 / count.toDouble()
+                out[o + 1] = s1 / count.toDouble()
+                out[o + 2] = s2 / count.toDouble()
             }
             return out
         }
@@ -610,7 +761,9 @@ class AutoAdjust(json: String, slidersJson: String) {
 
     /**
      * The percentiles [qs] of [values] with linear interpolation between the sorted neighbours, as numpy.percentile,
-     * without sorting everything: a quickselect finds just the ranks they need (the same values a sort puts there).
+     * without sorting everything. The values are counted into buckets of equal width first (a larger value never
+     * lands in a lower bucket), so only the few buckets that hold a wanted rank are searched, by a quickselect.
+     * Either way the result is the value a full sort puts at that rank.
      */
     private class Ranks(values: DoubleArray, qs: DoubleArray) {
         private val n = values.size
@@ -618,9 +771,65 @@ class AutoAdjust(json: String, slidersJson: String) {
 
         init {
             val ranks = qs.flatMap { q -> neighbours(q).toList() }.distinct().sorted().toIntArray()
-            val a = values.copyOf()
-            select(a, 0, n - 1, ranks, 0, ranks.size)
-            for (k in ranks) at[k] = a[k]
+            if (n < BUCKET_MIN || !viaBuckets(values, ranks)) {
+                val a = values.copyOf()
+                select(a, 0, n - 1, ranks, 0, ranks.size)
+                for (k in ranks) at[k] = a[k]
+            }
+        }
+
+        /** Fills [at] for [ranks] (ascending) through the buckets; false when the values do not span a finite range. */
+        private fun viaBuckets(values: DoubleArray, ranks: IntArray): Boolean {
+            var lo = Double.POSITIVE_INFINITY
+            var hi = Double.NEGATIVE_INFINITY
+            for (v in values) {
+                if (v != v) return false // NaN has no place in an order
+                if (v < lo) lo = v
+                if (v > hi) hi = v
+            }
+            val scale = BUCKETS / (hi - lo)
+            if (!(hi > lo) || scale.isInfinite() || scale.isNaN() || scale == 0.0) return false
+            // Subtracting lo, scaling and cutting off the fraction keep the order, so bucket b holds only values
+            // that are at least as large as every value of the buckets below it.
+            val counts = IntArray(BUCKETS + 1)
+            for (v in values) counts[min(BUCKETS - 1, ((v - lo) * scale).toInt()) + 1]++
+            for (b in 0 until BUCKETS) counts[b + 1] += counts[b] // counts[b]: how many values lie below bucket b
+            // The buckets of the ranks, each with a piece of `found` to collect its values in.
+            val cursor = IntArray(BUCKETS) { -1 }
+            val start = IntArray(ranks.size)
+            val end = IntArray(ranks.size)
+            val position = IntArray(ranks.size)
+            var size = 0
+            var b = 0
+            for (r in ranks.indices) {
+                while (counts[b + 1] <= ranks[r]) b++
+                if (cursor[b] < 0) {
+                    cursor[b] = size
+                    size += counts[b + 1] - counts[b]
+                }
+                start[r] = cursor[b]
+                end[r] = start[r] + counts[b + 1] - counts[b]
+                position[r] = start[r] + ranks[r] - counts[b]
+            }
+            val found = DoubleArray(size)
+            for (v in values) {
+                val bucket = min(BUCKETS - 1, ((v - lo) * scale).toInt())
+                val c = cursor[bucket]
+                if (c >= 0) {
+                    found[c] = v
+                    cursor[bucket] = c + 1
+                }
+            }
+            // Each piece on its own: the ranks of one bucket are neighbours.
+            var r0 = 0
+            while (r0 < ranks.size) {
+                var r1 = r0 + 1
+                while (r1 < ranks.size && start[r1] == start[r0]) r1++
+                select(found, start[r0], end[r0] - 1, position, r0, r1)
+                for (r in r0 until r1) at[ranks[r]] = found[position[r]]
+                r0 = r1
+            }
+            return true
         }
 
         private fun neighbours(q: Double): Pair<Int, Int> {
@@ -641,6 +850,10 @@ class AutoAdjust(json: String, slidersJson: String) {
         }
 
         private companion object {
+            /** How many buckets the values are counted into, and below how many values a plain quickselect is used. */
+            const val BUCKETS = 2048
+            const val BUCKET_MIN = 4096
+
             /**
              * Moves the k-th smallest of a[lo..hi] to a[k] for every k of ranks[rFrom until rTo] (ascending, all
              * within lo..hi): one partition serves every rank, and only the parts that hold a rank are split further.
@@ -693,32 +906,54 @@ class AutoAdjust(json: String, slidersJson: String) {
     }
 
     /**
-     * The RGB of a measure image in double precision, three values per pixel (made on first use: the clip
-     * protection only needs [top] and the luminance), and the largest channel per pixel.
+     * A measure image as the rules read it: the colours stay the floats of [rgba] (four per pixel) and are widened
+     * where they are used; the largest channel per pixel ([top]) and the share of clipped pixels are made on first
+     * use and kept, because the rules and the clip protection both ask for them. Use it from one thread.
      */
-    private class Pixels(private val image: MeasureImage) {
+    private inner class Pixels(image: MeasureImage) {
         val width = image.width
         val height = image.height
-        val top = DoubleArray(width * height)
+        val rgba: FloatArray = image.rgba
 
-        init {
-            val src = image.rgba
-            for (i in 0 until width * height) {
-                top[i] = max(src[i * 4].toDouble(), max(src[i * 4 + 1].toDouble(), src[i * 4 + 2].toDouble()))
+        val top: DoubleArray by lazy(LazyThreadSafetyMode.NONE) {
+            val src = rgba
+            val out = DoubleArray(width * height)
+            slices(out.size) { from, until ->
+                var j = from * 4
+                for (i in from until until) {
+                    out[i] = max(src[j].toDouble(), max(src[j + 1].toDouble(), src[j + 2].toDouble()))
+                    j += 4
+                }
             }
+            out
         }
 
-        val rgb: DoubleArray by lazy {
-            val src = image.rgba
-            DoubleArray(width * height * 3) { src[(it / 3) * 4 + it % 3].toDouble() }
+        private var clippedCode = Double.NaN
+        private var share = 0.0
+
+        /** [clippedShare] of this image as it is (gain 1) for [code]; computed once per code. */
+        fun clipped(code: Double): Double {
+            if (clippedCode != code) {
+                share = clippedShare(top, 1.0, code)
+                clippedCode = code
+            }
+            return share
         }
 
         fun luminance(luma: DoubleArray): DoubleArray {
-            val src = image.rgba
+            val src = rgba
             val l0 = luma[0]
             val l1 = luma[1]
             val l2 = luma[2]
-            return DoubleArray(width * height) { src[it * 4].toDouble() * l0 + src[it * 4 + 1].toDouble() * l1 + src[it * 4 + 2].toDouble() * l2 }
+            val out = DoubleArray(width * height)
+            slices(out.size) { from, until ->
+                var j = from * 4
+                for (i in from until until) {
+                    out[i] = src[j].toDouble() * l0 + src[j + 1].toDouble() * l1 + src[j + 2].toDouble() * l2
+                    j += 4
+                }
+            }
+            return out
         }
     }
 }

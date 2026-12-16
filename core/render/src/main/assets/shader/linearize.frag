@@ -5,6 +5,7 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D u_src;
 uniform int u_transfer; // 0: sRGB curve (sRGB, Display P3), 1: already linear
+uniform ivec2 u_fetch;  // texel of u_src under the target's first texel; (0, 0) unless u_src is a larger image
 out vec4 o_color;
 
 // Round to the nearest half float, ties to even, before the RGBA16F target stores the value.
@@ -25,6 +26,6 @@ vec3 srgbToLinear(vec3 c) {
 }
 
 void main() {
-    vec4 c = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0);
+    vec4 c = texelFetch(u_src, ivec2(gl_FragCoord.xy) + u_fetch, 0);
     o_color = roundToHalf(vec4(u_transfer == 0 ? srgbToLinear(c.rgb) : c.rgb, c.a));
 }

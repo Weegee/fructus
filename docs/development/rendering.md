@@ -38,9 +38,12 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   reads (`guide()` in `local.frag`).
   The analysis image and the guide passes need `EXT_color_buffer_float`.
 - Auto reads the measure image (`GlesRenderer.measure`, in the bench `Renderer.measure`): the analysis image
-  after `an_local_apply` and `an_tone`, read as floats with row 0 at the top. It is not cached between taps;
-  within one tap `GlesRenderer.measuring` uploads the photo's chunks once for all its measure images. A tap may
-  take 150 ms on voyager (measure plus compute, `auto measure=` in `adb logcat -s FructusPerf`).
+  after `an_local_apply` and `an_tone`, read as floats with row 0 at the top. It is not cached between taps.
+  Within one tap `GlesRenderer.measuring` uploads the photo once (`u_fetch` in `linearize.frag`), keeps the
+  chunks in linear light up to 16 MP (96 MB of texture for 12 MP, only during the tap) and starts the second
+  measure image while `AutoAdjust` still computes (`prepare`). The GL thread asks for higher clocks through a
+  performance hint session. A tap may take 150 ms on voyager; it takes about 60 ms (measure plus compute,
+  `auto measure=` in `adb logcat -s FructusPerf`).
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
   the source, or the crop size.
