@@ -2,7 +2,8 @@
 
 ## 0.3.0 (unreleased)
 
-- Changed: **Auto** now brightens the mid tones and strengthens the colours a little. Before, it often made photos darker.
+- Changed: **Auto** now brightens the mid tones and strengthens the colours a little. Before, it often made photos darker. It also sets Contrast and Warmth, so it replaces values you set there by hand.
+- In a blind test on 24 photos the new **Auto** was a favourite 6 times and the old one never, but the untouched photo 10 times. If you prefer your photo as it was, tap **Undo**.
 - Version numbers are now MAJOR.MINOR.PATCH: 20261130.01 to 20261209.01 count as the 0.1.x series, 20261216.01 as 0.2.0.
 - Obtainium does not offer this update by itself, because it takes 0.3.0 for an older version: open Fructus in Obtainium and tap **Update** once.
 

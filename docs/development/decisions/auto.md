@@ -1,7 +1,7 @@
 # Auto decision
 
-Status 2026-12-22: **the app uses method C**. A blind comparison with the iPhone result and with method A decides
-whether it stays; until then nothing is released, and `"method": "a"` in `auto.json` brings method A back.
+Status 2026-12-22: **the app uses method C**. In the blind comparison it beat method A but missed the rule set
+beforehand; the owner chose to release it all the same. `"method": "a"` in `auto.json` brings method A back.
 
 Pick: c
 
@@ -39,6 +39,22 @@ C wins when all three hold:
 If only the first and the third hold, C beats A but not the iPhone, and the owner decides. Otherwise there is no
 release. The commands are in [auto-measurements.md](../auto-measurements.md).
 
+## Blind comparison: the result
+
+2026-12-22, 24 sheets; several favourites per sheet were allowed.
+
+| Version | Favourite | Too bright |
+| --- | --- | --- |
+| original | 10 | 0 |
+| iPhone result | 7 | 4 |
+| C | 6 | 2 |
+| A | 0 | 1 |
+| none | 6 | |
+
+C missed the first condition by one sheet and the second as well; the third holds. By the rule that meant no release.
+The owner overruled it, as A was never a favourite. The untouched photo won most often: the next version of Auto has
+to hold back more.
+
 ## Blind check of 2026-12-16
 
 19 test pictures, methods A and B (a chain of stages with ridge regressions, since removed): favourite on 9 sheets was
@@ -54,8 +70,8 @@ photo without Auto.
 Method C:
 
 - `maxClipIncrease` 0.002: 0.2 % of the pixels. The limit of A takes the recipe back on 5 of the 33 training pictures
-  and does not tell the too bright iPhone results from the others. An assumption until the owner confirms it; the
-  blind comparison tests it.
+  and does not tell the too bright iPhone results from the others. The blind
+  comparison kept the results called too bright within its rule (2 of 24).
 - `p99Limit` 0.9468, as for A.
 
 Method A:
