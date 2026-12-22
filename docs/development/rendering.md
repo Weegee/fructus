@@ -42,7 +42,7 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   Within one tap `GlesRenderer.measuring` uploads the photo once (`u_fetch` in `linearize.frag`), keeps the
   chunks in linear light up to 16 MP (96 MB of texture for 12 MP, only during the tap) and starts the second
   measure image while `AutoAdjust` still computes (`prepare`). The GL thread asks for higher clocks through a
-  performance hint session. A tap may take 150 ms on voyager; with method C it takes
+  performance hint session. A tap may take 150 ms on a Pixel 8 Pro; with method C it takes
   87 ms in the median and about 100 ms at most (measure plus compute, ten taps on 12.5 MP, benchmark build,
   2026-12-22; `auto measure=` in `adb logcat -s FructusPerf`).
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
