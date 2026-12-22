@@ -8,6 +8,10 @@ Lean Android photo editor in Kotlin and Jetpack Compose, package `de.wg.fructus`
 - Versions: `YYYYMMDD.NN` in `gradle.properties` (`fructus.versionName`); versionCode is the same digits without the dot; tags `vYYYYMMDD.NN`.
 - Never commit `reference-video.mp4`, `frames/`, `screenshots/`, `contact-sheet.jpg`, the owner's working papers or photos from a device.
 - Device work on voyager (Pixel 8 Pro): only when it is unlocked; `adb shell svc power stayon usb` before, `adb shell svc power stayon false` after, also on abort.
+- PyTorch on the GPU (ROCm, `~/.local/share/venvs/torch-rocm`) is allowed, but must not crash the desktop. On 2026-12-22 a neural network run froze the PC after three minutes (`amdgpu: device lost from bus!`) with the card undervolted by 30 mV; the undervolt is the suspected cause, not a proven one.
+  - Before each run read `OD_VDDGFX_OFFSET` in `/sys/class/drm/card*/device/pp_od_clk_voltage`. Use ROCm only at an offset that passed a stability test. Passed: none yet. On trial with the approval of the owner since 2026-12-22: -25 mV, allowed under the rules below; note here how it went. Failed: -30 mV. At any other offset compute on the CPU. Never change the offset yourself.
+  - One ROCm process at a time and no other GPU job beside it. Work in chunks of at most 60 seconds under `timeout`, write the results to disk after each chunk, and stop for good at the first new `amdgpu` error in `journalctl -k`.
+  - Before the first run save open work outside the scratchpad, which a reboot clears.
 - p94-hig: parts mobile (app screens), text (script and Makefile output) and doku (README, CHANGELOG, docs/) apply.
 
 claude-post: lokal startet es von selbst; ohne Hook-Ausgabe `claude-post start`. In der Cloud zuerst `add_repo Weegee/claude-post` und
