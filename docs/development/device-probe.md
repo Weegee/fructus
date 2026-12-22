@@ -1,6 +1,6 @@
 # Device probe results
 
-Result: 19 of 22 points verified, 1 refuted, 2 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-12-01.
+Result: 21 of 22 points verified, 1 refuted, 0 open. Measured on Pixel 8 Pro, API 37, build CP4A.261105.040.A1, 2026-12-01.
 
 | Point | Claim | Result | Evidence |
 | --- | --- | --- | --- |
@@ -11,7 +11,7 @@ Result: 19 of 22 points verified, 1 refuted, 2 open. Measured on Pixel 8 Pro, AP
 | M1-GAINMAP | ImageDecoder exposes the gainmap of a camera Ultra HDR JPEG | VERIFIED | width=3840 height=2160 has_gainmap=true gainmap_width=960 gainmap_height=540 xmp_markers=hdrgm: mpf=true |
 | 10.4-1a | Bitmap.compress(JPEG) writes the gainmap | VERIFIED | source=camera decoded_has_gainmap=true xmp_markers=hdrgm: mpf=true |
 | M1-CROP | Cropping and scaling keep the gainmap | VERIFIED | source=camera crop_has_gainmap=true crop_gainmap_width=480 scaled_has_gainmap=true after_compress_has_gainmap=true |
-| 10.4-1b | libultrahdr: license, state and NDK build | UNVERIFIED (SKIP: measured in M4b) |  |
+| 10.4-1b | libultrahdr: license text, state and NDK build | VERIFIED (measured in M4b: see hdr-gainmap.md) |  |
 | 10.4-2 | GL_MAX_TEXTURE_SIZE is known and RGBA16F rendering works on the Mali driver | VERIFIED | gl_version=OpenGL ES 3.2 v1.r54p3-00eac0.3b2383583c05a191e2a44038212e020d renderer=Mali-G715 max_texture_size=65536 m... |
 | 10.4-3 | Platform encoders embed the ICC profile in JPEG, PNG and WebP | VERIFIED | jpeg_icc=true jpeg_p3=true png_icc=true png_p3=true webp_icc=true webp_p3=true |
 | M1-CLIP | The app can put an image URI on the clipboard and read it back | VERIFIED | focused=true uri_equal=true mime_png=true |
@@ -22,7 +22,7 @@ Result: 19 of 22 points verified, 1 refuted, 2 open. Measured on Pixel 8 Pro, AP
 | M1-REPLACE | Replacing an Aves image works after one system prompt | VERIFIED | write_ok=true sha_equal=true error=null prompts=1 |
 | 10.4-7 | Which apps accept an image from the clipboard | VERIFIED (per app: see Acceptance test) |  |
 | 10.4-8 | Photo picker and SAF work with Storage Scopes | VERIFIED | action=android.intent.action.VIEW intent_type=null flags_hex=0x0 authority=media uri_kind=picker resolver_type=image/... |
-| 10.4-9 | jpegli builds with the NDK; encode times on ARM | UNVERIFIED (SKIP: measured in M4) |  |
+| 10.4-9 | jpegli builds with the NDK; encode times on ARM | VERIFIED (measured in M4: see decisions/encoder.md) |  |
 | 10.4-10 | Curves, order and working space of the iOS sliders | VERIFIED (measured in M3: see measurements-results.md) |  |
 | 10.4-11 | The same GLSL files give the same images on Mesa and Mali | VERIFIED | renderer=Mali-G715 renders=129 worst_output8=1 worst_linear_f16_ulp=12 |
 | 10.4-12 | Legal assessment of the binary analysis | VERIFIED (measured in M3b: see legal-assessment.md) |  |
@@ -70,8 +70,7 @@ Pasting the clipboard image (T-CLIP-2), with HeliBoard:
 
 ## Open points
 
-- 10.4-1b: SKIP: measured in M4b
-- 10.4-9: SKIP: measured in M4
+None.
 
 ## Repeat
 

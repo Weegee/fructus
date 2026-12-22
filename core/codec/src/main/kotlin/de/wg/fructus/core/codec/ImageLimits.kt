@@ -17,9 +17,9 @@ class ImageTooLargeException(
  * What a full-size export of a photo costs and what the phone can give (PLAN 6.8, T-MEM-1). The export decodes
  * the session copy once at full size, renders into a second bitmap tile by tile, frees the decoded source and
  * encodes from the output. The peak is the largest of three phases, each counted in bytes per pixel from reading
- * the code (UNVERIFIED on the device: `LargeImageDeviceTest` shows whether a 50 MP photo still fits; the Java
- * heap limit, which a PNG repack can hit before the phone runs out of memory, is not counted). Pure arithmetic,
- * so it runs as a JVM test.
+ * the code. `LargeImageDeviceTest` exported a 50 MP photo on a Pixel 8 Pro (2026-12-22), so that size fits; the
+ * peak itself was not measured, and the Java heap limit, which a PNG repack can hit before the phone runs out of
+ * memory, is not counted. Pure arithmetic, so it runs as a JVM test.
  */
 object ImageLimits {
     /** Largest accepted image in pixels; guards against decompression bombs (T-SEC-1). */
