@@ -189,5 +189,5 @@
     <string name="auto_style_bright" translatable="false">Bright</string>
     <string name="auto_style_bright_line">Light and clear</string>
     <string name="auto_style_rich" translatable="false">Rich</string>
-    <string name="auto_style_rich_line">Full, warm colours, natural brightness</string>
+    <string name="auto_style_rich_line">Full, warm colours</string>
 </resources>

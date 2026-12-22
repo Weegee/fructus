@@ -23,7 +23,7 @@ Auto has two styles, and the name under **Auto** says which one is in use. The c
 
 | Style | Look |
 | --- | --- |
-| **Rich** (preset) | Full, warm colours, natural brightness |
+| **Rich** (preset) | Full, warm colours |
 | **Bright** | Light and clear |
 
 - To choose a style and apply it at once, long-press **Auto** and tap the style.
