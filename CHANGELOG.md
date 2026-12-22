@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: **Auto** has two styles, **Rich** (preset) and **Bright**. Long-press **Auto** or tap the gear at the top to choose; the choice holds for every photo.
 - Changed: **Auto** now brightens the mid tones and strengthens the colours a little. Before, it often made photos darker.
 
 ## 20261216.01 (2026-12-16)

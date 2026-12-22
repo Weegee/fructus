@@ -1,13 +1,21 @@
 # Auto decision
 
-Status 2026-12-22: **the app uses method C**. A blind comparison with the iPhone result and with method A decides
-whether it stays; until then nothing is released, and `"method": "a"` in `auto.json` brings method A back.
+Status 2026-12-22: **the app uses the rules of method C**, in two styles (below). A blind comparison with the iPhone
+result and with method A decides whether C stays; until then nothing is released.
 
 Pick: c
 
 Method C multiplies one recipe of slider values by two strengths per photo: one for the light sliders, read from the
 L* percentiles 25, 50 and 75 of the measure image, and one for Saturation and Vibrance, read from its median L* and
 its mean chroma. Warmth and Tint are fixed, Exposure goes to 0. Every value lands on its slider and stays adjustable.
+
+## Two styles
+
+The owner picked on 2026-12-22 to offer two looks, chosen in the menu on a long press of Auto or on the settings
+page behind the gear (variant B of three rendered ones). **Bright** is block `c` of `auto.json`, **Rich** is block
+`rich`, computed by the same rules from its own numbers; Rich is preset. `rich` holds a copy of `c` until its
+values are set. The app names the block itself; `"method"` in `auto.json` only picks the one the bench and
+`auto-check.json` use. A tap sets the sliders of both styles, so a change of style leaves no value of the other.
 
 ## Distance to the iPhone result
 

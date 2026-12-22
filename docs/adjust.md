@@ -19,6 +19,16 @@ The **Adjust** tab holds 15 sliders. Each one shows its value; the preview follo
 
 Tap **Auto**, first in the row, to set light and colour for the photo in one step. The sliders it set get a ring, and you can move each of them afterwards. **Undo**, in the message or along the top, takes Auto back in one step. Auto leaves Sharpness, Clarity, Noise and Vignette as they are. A second tap that would change nothing says so and changes nothing.
 
+Auto has two styles, and the name under **Auto** says which one is in use. The choice holds for every photo.
+
+| Style | Look |
+| --- | --- |
+| **Rich** (preset) | Full, warm colours, natural brightness |
+| **Bright** | Light and clear |
+
+- To choose a style and apply it at once, long-press **Auto** and tap the style.
+- To choose without touching the open photo, tap the gear at the top and pick under **Auto style**.
+
 Along the top: **Undo** and **Redo** step through every change. Hold **Compare** to see the original. **Reset** puts all sliders back to 0. A ring around a slider name means it is changed.
 
 Sharpness and Vignette follow the size of the finished photo, so the saved photo looks like the preview.
