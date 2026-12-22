@@ -228,8 +228,9 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
 - Frame rate: `HighFrameRate` asks for `REQUESTED_FRAME_RATE_CATEGORY_HIGH`. Nothing else sets a rate.
 - Measure on the phone: `adb logcat -s FructusPerf` prints per update `render`, `copy`, passes drawn and cached and the
   latency to the new preview, and once a second the frame count, median, p90 and janky frames. In a release build
-  the lines appear only after `adb shell setprop log.tag.FructusPerf DEBUG` and a restart of the app; debug builds
-  always print them. UNVERIFIED until run.
+  the timing lines appear only after `adb shell setprop log.tag.FructusPerf DEBUG` and a restart of the app; without it
+  only `surface path on` or `off` is logged (checked on a Pixel 8 Pro with release 20261216.01, 2026-12-22). Debug builds always
+  print them.
   Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, the surface equals the bitmap,
   export unchanged, a draft step keeps the guides, median at most 33 ms on 12 MP, both paths timed) and the
   frame-time gate (`make test-frames`, see [building.md](building.md): slider drag, turns and straighten on the
