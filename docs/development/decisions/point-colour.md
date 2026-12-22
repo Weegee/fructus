@@ -62,7 +62,13 @@ v is the slider divided by 100. The mean error of Brightness and Contrast on col
 - The largest errors are on saturated primaries near the clip (Vibrance +50 8.6, Warmth +100 7.6,
   Brightness −50 14.6).
 - Whether the ramps of Warmth and Tint run exactly 0.5·v and v: fits gave 0.496 to 0.501 and 0.99 to 1.0.
-- Warmth before Black Point is assumed; only Exposure was tested.
+- The order of Warmth and Black Point is not measured. The series pairs each of them with Exposure
+  only (B03, B08), which puts both before it and says nothing about their order; the chain runs
+  Warmth first. One export settles it: the series image A39 with Warmth −100 and Black Point +100, where
+  the two orders differ by 8.4 code steps on average on the 42 patches (103 at most; at +50 and +50
+  it is 2.4). The script (outside the repository, run from its root) prints this table and, with
+  `--export FILE --warmth -100 --black 100`, which order the export fits:
+  `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/warmth_black_order.py .`
 - No value between the measured ones (±25, ±75) was measured.
 
 Evidence and commands: [point-measurement.md](point-measurement.md).

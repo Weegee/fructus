@@ -5,7 +5,7 @@ Lean Android photo editor in Kotlin and Jetpack Compose, package `de.wg.fructus`
 - Gates: `make build`, `make test`, `make lint`; `make check` runs all. JDK 17 and `~/Android/Sdk` come from `tools/setup-android-sdk.sh`.
 - Language: code, docs, messages and commit subjects in English. App texts only in `res/values*/strings.xml`: English default plus German (`values-de`).
 - Commit subjects: English, imperative, at most 72 characters, for example `Add EGL probe test`.
-- Versions: `YYYYMMDD.NN` in `gradle.properties` (`fructus.versionName`); versionCode is the same digits without the dot; tags `vYYYYMMDD.NN`.
+- Versions: SemVer `MAJOR.MINOR.PATCH` in `gradle.properties` (`fructus.versionName`); versionCode is `2_030_000_000 + MAJOR*1_000_000 + MINOR*1_000 + PATCH`; tags `vMAJOR.MINOR.PATCH`.
 - Never commit `reference-video.mp4`, `frames/`, `screenshots/`, `contact-sheet.jpg`, the owner's working papers or photos from a device.
 - Device work on voyager (Pixel 8 Pro): only when it is unlocked; `adb shell svc power stayon usb` before, `adb shell svc power stayon false` after, also on abort.
 - PyTorch on the GPU (ROCm, `~/.local/share/venvs/torch-rocm`) is allowed, but must not crash the desktop. On 2026-12-22 a neural network run froze the PC after three minutes (`amdgpu: device lost from bus!`) with the card undervolted by 30 mV. The cause is not established (the kernel log shows only that the card left the PCIe bus), so the rules below hold whatever it was.

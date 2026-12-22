@@ -42,8 +42,9 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   Within one tap `GlesRenderer.measuring` uploads the photo once (`u_fetch` in `linearize.frag`), keeps the
   chunks in linear light up to 16 MP (96 MB of texture for 12 MP, only during the tap) and starts the second
   measure image while `AutoAdjust` still computes (`prepare`). The GL thread asks for higher clocks through a
-  performance hint session. A tap may take 150 ms on voyager; it takes about 60 ms (measure plus compute,
-  `auto measure=` in `adb logcat -s FructusPerf`).
+  performance hint session. A tap may take 150 ms on a Pixel 8 Pro; with method C it takes
+  87 ms in the median and about 100 ms at most (measure plus compute, ten taps on 12.5 MP, benchmark build,
+  2026-12-22; `auto measure=` in `adb logcat -s FructusPerf`).
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
   the source, or the crop size.
@@ -228,8 +229,9 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
 - Frame rate: `HighFrameRate` asks for `REQUESTED_FRAME_RATE_CATEGORY_HIGH`. Nothing else sets a rate.
 - Measure on the phone: `adb logcat -s FructusPerf` prints per update `render`, `copy`, passes drawn and cached and the
   latency to the new preview, and once a second the frame count, median, p90 and janky frames. In a release build
-  the lines appear only after `adb shell setprop log.tag.FructusPerf DEBUG` and a restart of the app; debug builds
-  always print them. UNVERIFIED until run.
+  the timing lines appear only after `adb shell setprop log.tag.FructusPerf DEBUG` and a restart of the app; without it
+  only `surface path on` or `off` is logged (checked on a Pixel 8 Pro with release 20261216.01, 2026-12-22). Debug builds always
+  print them.
   Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, the surface equals the bitmap,
   export unchanged, a draft step keeps the guides, median at most 33 ms on 12 MP, both paths timed) and the
   frame-time gate (`make test-frames`, see [building.md](building.md): slider drag, turns and straighten on the

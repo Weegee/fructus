@@ -48,7 +48,12 @@ is 4 to 10 codes.
   1 px lines and the 15/240 edge every candidate is 11 to 30 codes off: the iPhone removes 1 px
   dark lines at v 50 and above (Michelson 0.99 to 0.07), softens the 15/240 edge and shows no
   bright halo at steps up to 64 codes. It looks like an edge-adaptive smoothing before the
-  mask. Whether that matters on photos is not known (UNVERIFIED); own photos are not evaluated.
+  mask. All of this is measured on the synthetic targets. Whether it matters on photos cannot be
+  told from the series: none of its own-photo exports has Sharpness set (detail gain 0.93 to 1.18
+  against the untouched photo; a rendered Sharpness 25 gives 1.63 to 1.67). It needs two more
+  iPhone exports, at Sharpness 50 and 100, of the one of the two own photos with more fine structure
+  (6 % of its pixels have detail above 21 codes, 2 % for the other). Check of the existing exports (script outside the repository,
+  run from its root): `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/own_photos_sharpness.py .`
 - Between v 0 and 25 and between the measured points the amount is interpolated.
 - The cut of 21 codes is fitted by eye on one slanted edge (contrast 130); the halo at other
   contrasts follows from `amount × 21`, which the iPhone does not do at 225 (no halo).
