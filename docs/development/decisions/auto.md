@@ -65,6 +65,16 @@ Rich does not win: it is a favourite less often than the original and than Brigh
 No result was too bright. The counts are small, and between the two comparisons the original went from 10 to 6 and
 Bright from 6 to 8 on the same photos, so differences of a few sheets say little.
 
+The owner added that many versions differed only in nuances and that they decided by gut feeling within 5 to 10 seconds.
+Measured at 512 px, the median CIEDE2000 to the original is 1.1 for Rich, 2.5 for Bright, 3.1 for the owner's own edits
+and 3.5 for the iPhone. This Rich hardly changes the photo, so the comparison rejects its strength, not its direction.
+
+## Third blind comparison: the target itself
+
+Set on 2026-12-22, before any result. The original against the owner's own edit of the same 24 photos, in random order,
+with "no difference" as a third answer. The own edits win when a one-sided sign test over the sheets with a preference
+gives p < 0.05 (17 of 24, 14 of 19). Then a stronger Rich is worth fitting; otherwise the target does not carry it.
+
 ## Distance to the iPhone result
 
 Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.
