@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-22)
 
 - Changed: **Auto** now brightens the mid tones and strengthens the colours a little. Before, it often made photos darker. It also sets Contrast and Warmth, so it replaces values you set there by hand.
 - In a blind test on 24 photos the new **Auto** was a favourite 6 times and the old one never, but the untouched photo 10 times. If you prefer your photo as it was, tap **Undo**.
