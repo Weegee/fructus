@@ -37,6 +37,20 @@ A recipe with two strengths as in C stayed at 3.10 (unedited 3.36, both at 512 p
 clipped pixels and a P99 of 0.98: the owner's edits add up to 4 % and reach 0.99, and with the limits of C the values
 shrank to almost nothing (3.04). Both limits were chosen on the same 24 photos; a blind comparison has to confirm Rich.
 
+## Second blind comparison: the rule
+
+Set on 2026-12-22, before any result. The same 24 photos; each sheet shows the original, the iPhone result, Bright and
+Rich in random order. Rich is computed per photo by a model fitted without that photo. Questions as in the first one.
+
+Rich wins, and is released as the preset, when all three hold:
+
+- Rich is a favourite at least as often as the original.
+- Rich is a favourite more often than Bright.
+- At most 2 results of Rich are too bright.
+
+Otherwise Rich is not released in this form. The owner has seen these photos before, in the first comparison and while
+editing them, which the random order does not undo.
+
 ## Distance to the iPhone result
 
 Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.
