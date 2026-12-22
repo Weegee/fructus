@@ -74,13 +74,16 @@ The badge in the README adds the app with these settings through an Obtainium ap
 `author`, `name` and `additionalSettings` as a JSON string). By hand: add the source
 `https://github.com/Weegee/fructus`, then set in the app's settings:
 
-- **Include pre-releases**: on for test builds, off for the full release. The badge link sets
+- **Include prereleases**: on for test builds, off for the full release. The badge link sets
   `"includePrereleases":true`; set it to `false` in the README link with the first full release.
-- **Filter APKs by regular expression**: `fructus-.*\.apk$` (`apkFilterRegEx`), so the checksum file is ignored.
+- **Filter links by regex**: `fructus-.*\.apk$` (`apkFilterRegEx`), so the checksum file is ignored.
 - The version comes from the tag; no extra pattern is set.
 
-UNVERIFIED: the exact names of these Obtainium settings and that it accepts the tag format as
-is; check on the first test release and correct this section.
+Checked in the source of Obtainium 1.7.6 (`lib/app_sources/github.dart`, `assets/translations/en.json`): both setting
+names and keys. Its version comparison (`compareVersionsNumerically` in `lib/services/version_service.dart`) reads a tag
+`vYYYYMMDD.NN` as is and shows a higher one as an update. A lower number counts as a downgrade, and
+"Hide downgrades as updates" is on by default: a change to a scheme with smaller numbers stays hidden until that switch
+is off or the new version was installed once by hand.
 
 ## When the release build breaks
 
