@@ -1,6 +1,6 @@
 # Auto style: design variants
 
-Status: **waiting for the pick.** Nothing is built. Mock-up: `../draft/auto-style.html` (states `#a-rest`, `#a-menu`, `#b-settings`, `#c-sheet` and so on). App texts are German; the style names are the same in every language.
+Status: **B picked, not built yet.** Mock-up: `../draft/auto-style.html` (states `#a-rest`, `#a-menu`, `#b-settings`, `#c-sheet` and so on). App texts are German; the style names are the same in every language.
 
 ## Brief
 
@@ -25,4 +25,4 @@ Changed against the plain idea:
 
 ## Pick
 
-(open)
+**B**, picked on 2026-12-22: a gear in the top bar and a settings page, plus the long press on Auto. No reason was given.
