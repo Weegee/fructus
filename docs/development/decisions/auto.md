@@ -75,6 +75,9 @@ Set on 2026-12-22, before any result. The original against the owner's own edit 
 with "no difference" as a third answer. The own edits win when a one-sided sign test over the sheets with a preference
 gives p < 0.05 (17 of 24, 14 of 19). Then a stronger Rich is worth fitting; otherwise the target does not carry it.
 
+Result, 2026-12-22: the own edit was better on 18 sheets, the original on 1, no difference on 5 (p < 0.0001). The
+owner's taste carries as the target; what failed is how far Rich follows it. Rich is fitted again, stronger.
+
 ## Distance to the iPhone result
 
 Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.

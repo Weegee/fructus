@@ -127,11 +127,11 @@ class AutoAdjustTest {
         assertEquals(rich.sliders, rich.compute(plain, grey).values.keys.toList())
     }
 
-    /** The grey has L* 51.8 at every percentile, 0.18 above the mean in units of std: 7 + 3 * 10 * 0.18 is 12. */
+    /** The grey has L* 51.8 at every percentile, 0.184 above the mean in units of std: 6.5 + 3 * 10 * 0.184 is 12.0. */
     @Test
     fun richComputesEachSliderFromItsOwnModel() {
         val json = withRich(
-            "{\"warmth\": {\"weights\": [10.0, 10.0, 10.0], \"intercept\": 7.0, \"range\": [-5, 40]}, " +
+            "{\"warmth\": {\"weights\": [10.0, 10.0, 10.0], \"intercept\": 6.5, \"range\": [-5, 40]}, " +
                 "\"exposure\": {\"weights\": [0.0, 0.0, 0.0], \"intercept\": 30.0, \"range\": [-9, 9]}}",
         )
         val rich = AutoAdjust(json, slidersJson, "rich").compute(plain, grey).values
