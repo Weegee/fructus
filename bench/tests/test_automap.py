@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Candidate A of Auto on synthetic scenes: the pitfalls of the brief, idempotence and the Shadows table."""
+"""Methods A and C of Auto on synthetic scenes: the pitfalls of the brief, idempotence and the Shadows table."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class CandidateATest(unittest.TestCase):
         cls.w = cls.cfg["sliders"]
 
     def compute(self, lin, current=None, primaries="srgb", bias=0.0, gain_map=False, cfg=None):
-        return automap.compute(measure_of(lin, primaries), current or {}, primaries, bias, gain_map, cfg or self.cfg)
+        return automap.compute(measure_of(lin, primaries), current or {}, primaries, bias, gain_map, cfg or self.cfg, "a")
 
     def assert_in_range(self, values: dict):
         self.assertEqual(set(values), set(self.w))
@@ -133,6 +133,52 @@ class CandidateATest(unittest.TestCase):
 
     def test_never_sets_the_spatial_sliders(self):
         self.assertFalse(set(self.w) & set(automap.NEVER))
+
+
+class MethodCTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = automap.load()
+        cls.w = cls.cfg["c"]["sliders"]
+
+    def compute(self, lin, current=None, primaries="srgb"):
+        return automap.compute(measure_of(lin, primaries), current or {}, primaries, 0.0, False, self.cfg, "c")
+
+    def assert_in_range(self, values: dict):
+        self.assertEqual(list(values), self.w)
+        for key, value in values.items():
+            self.assertIsInstance(value, int)
+            lo, hi = automap.RANGES[key]
+            self.assertTrue(lo <= value <= hi, (key, value))
+
+    def test_the_values_are_whole_and_in_range(self):
+        self.assert_in_range(self.compute(everyday()))
+        self.assert_in_range(self.compute(everyday(), primaries="p3"))
+
+    def test_exposure_is_always_zero(self):
+        self.assertEqual(self.compute(everyday())["exposure"], 0)
+        self.assertEqual(self.compute(everyday(), {"exposure": -50}), self.compute(everyday()))
+
+    def test_a_dark_scene_gets_at_least_the_brightness_of_the_plain_one(self):
+        self.assertGreaterEqual(self.compute(everyday(0.25))["brightness"], self.compute(everyday())["brightness"])
+
+    def test_a_second_auto_changes_nothing(self):
+        img = everyday(0.6)
+        first = self.compute(img, {"vignette": 20, "exposure": 30})
+        self.assertNotIn("vignette", first)
+        self.assertEqual(self.compute(img, {**first, "vignette": 20}), first)
+
+    def test_only_a_result_brighter_than_the_bright_original_shrinks(self):
+        def flat(level: float):
+            """The start has level 0.955, above p99Limit; every image with values has `level`."""
+            return lambda sliders: np.full((8, 8, 4), level if sliders else 0.955, np.float32)
+        cfg = {**self.cfg, "c": {**self.cfg["c"], "protect": {**self.cfg["c"]["protect"], "maxClipIncrease": 1.0}}}
+        raw = automap._rules_c(flat(0.955)({}), "srgb", cfg)
+        want = {k: automap.rnd(raw.get(k, 0.0)) for k in self.w}
+        self.assertTrue(any(want.values()))
+        self.assertEqual(automap.compute(flat(0.95), {}, "srgb", 0.0, False, cfg, "c"), want)
+        shrunk = automap.compute(flat(0.97), {}, "srgb", 0.0, False, cfg, "c")
+        self.assertLess(sum(map(abs, shrunk.values())), sum(map(abs, want.values())))
 
 
 class ShadowsTableTest(unittest.TestCase):

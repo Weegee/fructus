@@ -32,7 +32,7 @@ def fake_run(folder: Path, n_test: int = 16) -> dict:
         for k, name in enumerate(auto_ab.VERSIONS):
             Image.fromarray(np.full((48, 64, 3), 40 * k + 20, np.uint8)).save(render / f"{name}.png")
         pairs[pid] = {"id": pid, "split": "test", "group": "normal",
-                      "values": {"a": {"exposure": 10}},
+                      "values": {"a": {"exposure": 10}, "c": {"exposure": 0}},
                       "measures": {name: measures() for name in auto_ab.VERSIONS}}
     (folder / "metrics.json").write_text(json.dumps({"pairs": pairs}), encoding="utf-8")
     return pairs
@@ -102,6 +102,14 @@ class CheckTest(unittest.TestCase):
             third["measures"]["a"]["p99"] = 0.95  # exposure not raised: no limit
             self.assertEqual(len(auto_ab.broken_limits(run, self.PROTECT, "a")), 2)
 
+    def test_the_p99_limit_of_c_compares_with_the_original(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = fake_run(Path(tmp))
+            first, second = (run[pid]["measures"] for pid in sorted(run)[:2])
+            first["c"]["p99"] = 0.95  # brighter than the original, above the limit
+            second["c"]["p99"] = second["original"]["p99"] = 0.95  # was as bright before
+            self.assertEqual(len(auto_ab.broken_limits(run, self.PROTECT, "c")), 1)
+
     def test_check_exit_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -120,7 +128,7 @@ class CheckTest(unittest.TestCase):
 
 class CliTest(unittest.TestCase):
     def test_usage_errors_exit_2(self):
-        for argv in ([], ["--bogus"], ["check", "--method", "c"]):
+        for argv in ([], ["--bogus"], ["check", "--method", "b"]):
             with self.assertRaises(SystemExit) as cm:
                 auto_ab.main(argv)
             self.assertEqual(cm.exception.code, 2)

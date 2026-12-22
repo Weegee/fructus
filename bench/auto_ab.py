@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Measures the Auto method against the iPhone results, sets the highlight limit and writes blind sheets of the
-test pictures for the owner's pick. Candidate B was dropped after the blind check of 2026-12-16
+"""Measures the Auto methods A and C against the iPhone results, sets the highlight limit of A and writes blind sheets
+of the test pictures for the owner's pick. Candidate B was dropped after the blind check of 2026-12-16
 (docs/development/decisions/auto.md); the run of that check is kept with the data."""
 
 from __future__ import annotations
@@ -27,20 +27,20 @@ MEASURE_EDGE = 512  # long edge of the measure image (analysis image of the chai
 CELL_EDGE = 1400  # long edge of one version on a sheet
 OVERVIEW_BYTES = 1 << 20
 LABELS = ("W", "X", "Y", "Z")
-CANDIDATES = ("a",)
+CANDIDATES = ("a", "c")
 VERSIONS = ("original", "ios", *CANDIDATES)
 # The iPhone results the owner called too bright (claude-post e1d-2wv, 2026-12-16), as named in results/pairs.json.
 TOO_BRIGHT = ("IMG_3985.jpg", "IMG_3979.jpg", "IMG_3946.jpg", "IMG_3949.jpg")
 EPILOG = f"""examples:
-  Measure method A on every pair:
+  Measure methods A and C on every pair:
     python3 bench/{PROG} run --data ~/Bilder/fructus-auto-1 --out ~/Bilder/fructus-auto-1/analysis/ab
-  Set the highlight limit from that run and write it to auto.json:
+  Set the highlight limit of A from that run and write it to auto.json:
     python3 bench/{PROG} limit --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --write
   Write the blind sheets, the key into another folder:
     python3 bench/{PROG} sheet --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab \\
         --out ~/Bilder/fructus-auto-1/blind --key-dir ~/Bilder/fructus-auto-1/blind-key
   Check the highlight limit of the picked method:
-    python3 bench/{PROG} check --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --method a
+    python3 bench/{PROG} check --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --method c
 
 exit status: 0 done, 1 error or a limit broken (check), 2 wrong call"""
 
@@ -74,7 +74,7 @@ def from_png_codes(codes: np.ndarray) -> np.ndarray:
 
 
 def run_pair(pair, cfg: dict) -> dict:
-    """Method A for one pair: values, renders at RENDER_EDGE and measures against the iPhone result."""
+    """Methods A and C for one pair: values, renders at RENDER_EDGE and measures against the iPhone result."""
     import automap
     import fructus_render as fr
     from PIL import Image
@@ -92,9 +92,11 @@ def run_pair(pair, cfg: dict) -> dict:
     lin = data.downscale(data.SRGB_LUT[rgba[..., :3]], RENDER_EDGE)
     h, w = lin.shape[:2]
     source = np.dstack([lin, np.ones((h, w), np.float32)]).astype(np.float32)
-    # Auto replaces the values of W, so the original keeps only the manual values outside W.
-    kept = {k: v for k, v in current.items() if k not in cfg["sliders"]}
-    sliders = {"original": kept, **{m: {**kept, **values[m]} for m in CANDIDATES}}
+    # Auto replaces the values of W, so only the manual values outside W stay; every method has its own W.
+    def kept(w_set):
+        return {k: v for k, v in current.items() if k not in w_set}
+    sliders = {"original": kept(cfg["sliders"]),
+               **{m: {**kept(automap.method_settings(cfg, m)[0]), **values[m]} for m in CANDIDATES}}
     ios_rgba, ios_prim = data.load_rgba(pair.result)
     ios_lin = data.downscale(data.SRGB_LUT[ios_rgba[..., :3]], RENDER_EDGE)
     if ios_lin.shape[:2] != (h, w):
@@ -185,8 +187,9 @@ def cmd_run(args) -> int:
                 print(f"\r{i}/{len(pairs)} pairs measured", end="", file=sys.stderr, flush=True)
     if tty:
         print(file=sys.stderr)
-    (args.out / "metrics.json").write_text(json.dumps({"protect": cfg["protect"], "pairs": results}, indent=1) + "\n",
-                                           encoding="utf-8")
+    (args.out / "metrics.json").write_text(json.dumps(
+        {"protect": cfg["protect"], "protect_c": automap.method_settings(cfg, "c")[1], "pairs": results}, indent=1) + "\n",
+        encoding="utf-8")
     (args.out / "values.json").write_text(json.dumps({k: r["values"] for k, r in results.items()}, indent=1) + "\n",
                                           encoding="utf-8")
     print(table(results))
@@ -333,7 +336,10 @@ def broken_limits(run: dict, protect: dict, method: str) -> list[str]:
         m = r["measures"][method]
         if m["clip_increase"] > protect["maxClipIncrease"] + 0.0001:
             found.append(f"{pid}: clipped share grows by {m['clip_increase']:.4f}, limit {protect['maxClipIncrease']:.4f}")
-        if r["values"][method].get("exposure", 0) > 0 and m["p99"] > protect["p99Limit"] + 0.01:
+        if method == "c":  # the limit holds whatever the exposure, but only for a result brighter than the original
+            if m["p99"] > protect["p99Limit"] + 0.01 and m["p99"] > r["measures"]["original"]["p99"] + 0.001:
+                found.append(f"{pid}: P99 {m['p99']:.4f} above the original, limit {protect['p99Limit']:.4f}")
+        elif r["values"][method].get("exposure", 0) > 0 and m["p99"] > protect["p99Limit"] + 0.01:
             found.append(f"{pid}: P99 {m['p99']:.4f} after a raised exposure, limit {protect['p99Limit']:.4f}")
     return found
 
@@ -344,7 +350,7 @@ def cmd_check(args) -> int:
     run = load_run(args.run)["pairs"]
     cfg = automap.load()
     method = args.method or cfg["method"]
-    found = broken_limits(run, cfg["protect"], method)
+    found = broken_limits(run, automap.method_settings(cfg, method)[1], method)
     for line in found:
         print(line)
     tests = sum(r["split"] == "test" for r in run.values())
@@ -360,11 +366,11 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=PROG, description=__doc__, epilog=EPILOG,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    r = sub.add_parser("run", help="measure method A on every pair; writes metrics.json and the renders")
+    r = sub.add_parser("run", help="measure methods A and C on every pair; writes metrics.json and the renders")
     r.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     r.add_argument("--out", type=Path, required=True, help="folder for metrics.json, values.json and render/")
     r.add_argument("--jobs", type=int, help="parallel GPU processes (default: claude-jobs, at most 4)")
-    li = sub.add_parser("limit", help="set the highlight limit from a run")
+    li = sub.add_parser("limit", help="set the highlight limit of A from a run")
     li.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     li.add_argument("--run", type=Path, required=True, help="folder of a run")
     li.add_argument("--write", action="store_true", help="write the limit to auto.json")

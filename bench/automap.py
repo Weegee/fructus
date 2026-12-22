@@ -11,6 +11,10 @@ second Auto in a row gives the same values.
 Method "a" computes every value in one pass from statistics of that one image. The rules below are written so
 that the app can repeat them exactly: float64, percentiles with linear interpolation (numpy.percentile),
 rounding as floor(x + 0.5), block means with a whole factor.
+
+Method "c" multiplies one recipe of slider values, fitted to iPhone results by `auto_fit.py recipe`, by two
+strengths per photo, one for light and one for colour. Two linear models read the strengths from L* percentiles
+and the mean chroma of the measure image; the block "c" of auto.json holds all of its numbers.
 """
 
 from __future__ import annotations
@@ -281,6 +285,24 @@ def strength(model: dict, features: list[float], top: float) -> float:
     return clamp(x, 0.0, top)
 
 
+def _rules_c(m: np.ndarray, primaries: str, cfg: dict) -> dict[str, float]:
+    """One recipe of slider values, its light and its colour part each scaled by a strength read from the picture."""
+    c = cfg["c"]
+    s = lab_statistics(np.asarray(m[..., :3], np.float64), primaries)
+    light = strength(c["light"], [s["L25"], s["L50"], s["L75"]], c["maxStrength"])
+    colour = strength(c["colour"], [s["L50"], s["chroma"]], c["maxStrength"])
+    factor = {**dict.fromkeys(LIGHT_KEYS, light), **dict.fromkeys(COLOUR_KEYS, colour)}
+    return {k: clamp(v * factor.get(k, 1.0), *RANGES[k]) for k, v in c["recipe"].items()}
+
+
+def method_settings(cfg: dict, method: str) -> tuple[list[str], dict]:
+    """The sliders a method sets (W) and its highlight limits: its own, or the ones at the top of auto.json."""
+    if method not in ("a", "c"):
+        raise ValueError(f"unknown method {method!r} in auto.json")
+    own = cfg[method]
+    return own.get("sliders", cfg["sliders"]), own.get("protect", cfg["protect"])
+
+
 def fusion_gain(y: np.ndarray, ev: float, a: dict) -> float:
     """Mean gain an exposure fusion (exposures −1, 0, +1 stop around ev; weight a Gauss around 0.5 in the
     encoded value) gives the darkest darkShare of the pixels, on the luminance at SHADOW_EDGE px."""
@@ -361,15 +383,15 @@ def compute_raw(measure: Measure, current: dict, primaries: str, exposure_bias_e
                 cfg: dict, method: str | None = None) -> tuple[dict[str, int], dict[str, float]]:
     """The values of W (whole numbers in range) and the same values before rounding. `method` overrides
     cfg["method"], for comparing the candidates."""
-    w_set = cfg["sliders"]
     method = method or cfg["method"]
+    w_set, protect = method_settings(cfg, method)
     measure = _cached(measure)
     zeroed = {k: v for k, v in current.items() if k not in w_set and v}
     if method == "a":
         raw = _rules_a(measure(zeroed), current, primaries, exposure_bias_ev, gain_map, cfg)
     else:
-        raise ValueError(f"unknown method {method!r} in auto.json")
-    raw = _protect_clipping(measure, zeroed, raw, w_set, cfg["protect"], primaries)
+        raw = _rules_c(measure(zeroed), primaries, cfg)
+    raw = _protect_clipping(measure, zeroed, raw, w_set, protect, primaries, against_start=method == "c")
     values = {}
     for key in w_set:
         lo, hi = RANGES[key]
@@ -517,7 +539,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--current", default="{}", help="slider values already set, as JSON")
     r.add_argument("--bias", type=float, default=None, help="exposure compensation in EV (default: from EXIF)")
     r.add_argument("--gain-map", action="store_true", help="the photo carries an Ultra HDR gain map")
-    r.add_argument("--method", choices=("a",), help="method to use (default: that of auto.json)")
+    r.add_argument("--method", choices=("a", "c"), help="method to use (default: that of auto.json)")
     k = sub.add_parser("check-file", help="record Auto on small synthetic sources for AutoAdjustTest.kt")
     k.add_argument("--write", action="store_true", help=f"write {CHECK_PATH.name} instead of printing a summary")
     c = sub.add_parser("calibrate", help="measure the Shadows table")
