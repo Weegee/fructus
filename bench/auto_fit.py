@@ -4,7 +4,7 @@
 
 iOS hands back only the rendered result, no slider values. For every pair this script searches the whole
 slider values that bring the fructus render of the original closest to the iOS result (mean CIEDE2000 at
-512 px), then summarises which sliders Auto moves.
+512 px), then summarises which sliders Auto moves. `recipe` fits method C of Auto (auto/recipe.py) to the pairs.
 """
 
 from __future__ import annotations
@@ -14,7 +14,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import time
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +34,7 @@ MIN_GAIN = 0.01  # a round that lowers the distance by less ends the search
 ADD_GAIN = 0.05  # a slider joins the fit only when it alone lowers the mean ΔE2000 by this much
 MOVED = 3  # a slider counts as moved by Auto from this many steps
 W_SHARE = 0.30  # a slider belongs to W when Auto moves it in at least this share of the pairs
+MIN_PAIRS = 10  # fewer pairs carry no 5-fold cross-validation of a recipe
 HAND_SLIDERS = {"Belichtung": "exposure", "Wärme": "warmth", "Kontrast": "contrast", "Sättigung": "saturation"}
 
 EPILOG = f"""examples:
@@ -40,6 +44,8 @@ EPILOG = f"""examples:
     python3 bench/{PROG} fit --data ~/Bilder/fructus-auto-1 --out ~/Temp/fit --only ID,ID
   Show which sliders Auto moves:
     python3 bench/{PROG} summary --fit ~/Bilder/fructus-auto-1/analysis/fit
+  Fit method C of Auto (about 25 minutes):
+    python3 bench/{PROG} recipe --data ~/Bilder/fructus-auto-1 --out ~/Bilder/fructus-auto-1/analysis/recipe
 
 exit status: 0 done, 1 data missing or unreadable, 2 wrong call"""
 
@@ -180,12 +186,16 @@ def default_jobs() -> int:
         return 2
 
 
-def cmd_fit(args) -> int:
+def load_series(folder: Path):
     from auto import data
-    if not (args.data / "manifest.json").is_file() or not (args.data / "results" / "pairs.json").is_file():
-        raise DataError(f"{args.data} holds no manifest.json and results/pairs.json; "
+    if not (folder / "manifest.json").is_file() or not (folder / "results" / "pairs.json").is_file():
+        raise DataError(f"{folder} holds no manifest.json and results/pairs.json; "
                         "give the folder of the measurement series with --data")
-    pairs = data.load_pairs(args.data)
+    return data.load_pairs(folder)
+
+
+def cmd_fit(args) -> int:
+    pairs = load_series(args.data)
     if args.only:
         wanted = set(args.only.split(","))
         unknown = wanted - {p.id for p in pairs}
@@ -264,6 +274,70 @@ def cmd_summary(args) -> int:
     return 0
 
 
+# -- method C ------------------------------------------------------------------------------------------
+
+def recipe_pairs(pairs, targets: Path | None) -> list:
+    """The training pairs without a hand edit; with `targets` those that have an image named ID.* there, as target."""
+    chosen = [p for p in pairs if p.split == "train" and not p.hand_edit]
+    if targets is not None:
+        if not targets.is_dir():
+            raise DataError(f"{targets} is no folder; give the folder of the target images with --targets")
+        files = {f.stem: f for f in sorted(targets.iterdir()) if f.suffix.lower() in (".jpg", ".jpeg", ".png")}
+        chosen = [replace(p, result=files[p.id]) for p in chosen if p.id in files]
+    if len(chosen) < MIN_PAIRS:
+        raise DataError(f"{len(chosen)} training pairs found, the fit needs at least {MIN_PAIRS}")
+    return chosen
+
+
+def cmd_recipe(args) -> int:
+    import automap
+    from auto import recipe
+    pairs = recipe_pairs(load_series(args.data), args.targets)
+    protect = automap.load()["c"]["protect"]
+    jobs = args.jobs or default_jobs()
+    args.out.mkdir(parents=True, exist_ok=True)
+    began = time.monotonic()
+
+    def say(text: str) -> None:
+        print(f"{time.monotonic() - began:5.0f} s  {text}", file=sys.stderr, flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="auto-recipe-") as tmp:
+        folder = Path(tmp)
+        # Files instead of images in every process: those would take 1.6 GB each.
+        with ProcessPoolExecutor(jobs, max_tasks_per_child=2) as pool:
+            primaries = dict(pool.map(recipe.prepare, [(p.id, p.original, p.result, p.primaries, folder) for p in pairs]))
+        say(f"{len(pairs)} pairs prepared, {jobs} renderers")
+        with ProcessPoolExecutor(jobs, initializer=recipe.start_worker, initargs=(folder, primaries)) as pool:
+            feats = dict(zip(primaries, pool.map(recipe.features, primaries)))
+            score = recipe.Scorer(pool)
+            result = recipe.fit(score, feats, {p.id: p.group for p in pairs}, say)
+            c = result["c"]
+            tasks = []
+            for pid in primaries:
+                light, colour = recipe.predict((c["light"], c["colour"]), feats[pid])
+                factor = {**dict.fromkeys(automap.LIGHT_KEYS, light), **dict.fromkeys(automap.COLOUR_KEYS, colour)}
+                raw = {k: automap.clamp(v * factor.get(k, 1.0), *automap.RANGES[k]) for k, v in c["recipe"].items()}
+                tasks.append((pid, raw, protect))
+            kept = list(pool.map(recipe.protected, tasks))
+            distances = score([(pid, v) for pid, (v, _) in zip(primaries, kept)], recipe.SCORE_EDGE)
+    result["protected"] = {"de_mean": float(np.mean(distances)), "shrunk": sum(shrunk for _, shrunk in kept)}
+    result["pairs"] = len(pairs)
+    out = args.out / "recipe.json"
+    out.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    cv = result["cv"]
+    print(f"{len(pairs)} pairs, mean ΔE2000 to the target")
+    print(f"{'fixed recipe':<26} {cv['fixed']:>6.3f}  cross-validated")
+    print(f"{'method C, all sliders':<26} {cv['c_all_sliders']:>6.3f}  cross-validated")
+    print(f"{'method C':<26} {cv['c']:>6.3f}  cross-validated")
+    print(f"{'after the highlight limit':<26} {result['protected']['de_mean']:>6.3f}  on the fitted pictures")
+    print(f"{'shrunk pictures':<26} {result['protected']['shrunk']:>6d}")
+    print()
+    print("recipe: " + ", ".join(f"{k} {v:+g}" for k, v in c["recipe"].items()))
+    print("left out: " + (", ".join(result["dropped"]) or "(none)"))
+    print(f"wrote {out}")
+    return 0
+
+
 # -- the command line ----------------------------------------------------------------------------------
 
 def parser() -> argparse.ArgumentParser:
@@ -278,13 +352,18 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("summary", help="show which sliders Auto moves, and the set W")
     s.add_argument("--fit", type=Path, required=True, help="folder holding fit.json")
     s.add_argument("--json", action="store_true", help="print the summary as JSON")
+    r = sub.add_parser("recipe", help="fit method C of Auto to the training pairs, write OUT/recipe.json")
+    r.add_argument("--data", type=Path, required=True, help="folder of the measurement series (manifest.json, results/)")
+    r.add_argument("--out", type=Path, required=True, help="folder for recipe.json")
+    r.add_argument("--targets", type=Path, help="folder of other target images, named ID.jpg (default: the iOS results)")
+    r.add_argument("--jobs", type=int, default=0, help="renderers side by side (default: claude-jobs --profile gpu, at most 4)")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
-        return cmd_fit(args) if args.command == "fit" else cmd_summary(args)
+        return {"fit": cmd_fit, "summary": cmd_summary, "recipe": cmd_recipe}[args.command](args)
     except (DataError, OSError, ValueError, KeyError) as error:
         print(f"{PROG}: error: {error}", file=sys.stderr)
         return 1

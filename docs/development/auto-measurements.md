@@ -43,11 +43,17 @@ python3 bench/auto_fit.py summary --fit ~/Bilder/fructus-auto-1/analysis/fit
 
 `fit` searches, per pair, the whole slider values that bring the fructus render of the original closest to the iOS result (mean CIEDE2000 at 512 px) and writes `fit.json`. `summary` shows per slider how often Auto moves it, and the set W of sliders Auto moves in at least 30 % of the pairs.
 
+```
+python3 bench/auto_fit.py recipe --data ~/Bilder/fructus-auto-1 --out ~/Bilder/fructus-auto-1/analysis/recipe
+```
+
+`recipe` fits method C of Auto to the training pairs without a hand edit: one recipe of slider values, and two linear models that scale its light and its colour part per photo. It leaves out every slider the 5-fold cross-validation does not need and writes `recipe.json` with the distances. A run takes about 25 minutes. `--targets DIR` fits to other target images, named `ID.jpg` after the ids in `manifest.json`; at least ten pairs are needed.
+
 ## Known gaps
 
 - **Ultra HDR:** only 2 CC0 files with a gain map turned up on Commons (searched in the Pixel 8 to 10 categories). If the regression needs more, stage 2 needs another source.
 - **Display P3:** the `p3` files come from iPhone categories and carry a Display P3 profile (checked in `manifest.json`, field `icc`). Other images carry sRGB, Adobe RGB or no profile; that is the mix real photos bring.
-- **Resolution:** most photos are 1920 to 3840 px wide thumbnails, not the 4032 px of the iPhone. Auto works on image statistics, so this should not matter (ASSUMED).
+- **Resolution:** most photos are 1920 to 3840 px wide thumbnails, not the 4032 px of the iPhone. This matters little: measured on 2026-12-22 on 37 training pairs, half the edge length changes at least one value of method A on 18 of them, a visible difference of 0.14 CIEDE2000 on average and 1.28 at most.
 - **Matching the results:** Photos may rename imported files. Match the returned originals to `manifest.json` by content, not by name (NOT VERIFIED on the phone).
 - **Stage 2:** up to 90 more images, only if the regression error per slider is too high.
 

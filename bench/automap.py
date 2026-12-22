@@ -259,6 +259,28 @@ def _rules_a(m: np.ndarray, current: dict, primaries: str, exposure_bias_ev: flo
     return raw
 
 
+# -- method C -----------------------------------------------------------------------------------------
+
+LIGHT_KEYS = ("brilliance", "brightness", "contrast", "highlights", "shadows", "black_point")
+COLOUR_KEYS = ("saturation", "vibrance")
+
+
+def lab_statistics(rgb: np.ndarray, primaries: str) -> dict[str, float]:
+    """What method C reads from the measure image: L* at the percentiles 25, 50 and 75, and the mean chroma."""
+    from auto.colour import lin_to_xyz, xyz_to_lab
+    lab = xyz_to_lab(lin_to_xyz(np.maximum(rgb, 0.0), primaries))
+    return {**{f"L{q}": percentile(lab[..., 0], q) for q in (25, 50, 75)},
+            "chroma": float(np.hypot(lab[..., 1], lab[..., 2]).mean())}
+
+
+def strength(model: dict, features: list[float], top: float) -> float:
+    """The linear model `model` (mean and std of the features, weights, intercept), held to 0..top."""
+    x = model["intercept"]
+    for value, mean, std, weight in zip(features, model["mean"], model["std"], model["weights"]):
+        x += weight * ((value - mean) / std)
+    return clamp(x, 0.0, top)
+
+
 def fusion_gain(y: np.ndarray, ev: float, a: dict) -> float:
     """Mean gain an exposure fusion (exposures −1, 0, +1 stop around ev; weight a Gauss around 0.5 in the
     encoded value) gives the darkest darkShare of the pixels, on the luminance at SHADOW_EDGE px."""
@@ -306,19 +328,27 @@ def _cached(measure: Measure) -> Measure:
 
 
 def _protect_clipping(measure: Measure, base: dict, raw: dict[str, float], w_set: list[str],
-                      protect: dict, primaries: str) -> dict[str, float]:
+                      protect: dict, primaries: str, against_start: bool = False) -> dict[str, float]:
     """Highlight protection of the whole result: while the values let the share of clipped pixels of the measure
     image grow by more than maxClipIncrease, or a raised exposure ends with the 99th percentile of the luminance
     above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK (brilliance and black point can
-    brighten the highlights in either direction); after CLIP_STEPS rounds those values are 0."""
+    brighten the highlights in either direction); after CLIP_STEPS rounds those values are 0.
+
+    With `against_start` (method C) p99Limit holds whatever the exposure: the result is too bright when its 99th
+    percentile lies above the limit and above that of the image without Auto."""
     code, limit = protect["clipCode"], protect["maxClipIncrease"]
-    before = clipped_share(np.asarray(measure(base)[..., :3], np.float64), code)
+    start = np.asarray(measure(base)[..., :3], np.float64)
+    before = clipped_share(start, code)
+    start_p99 = percentile(start @ np.array(LUMA[primaries]), 99) if against_start else None
     raw = dict(raw)
     for step in range(CLIP_STEPS + 1):
         values = {k: rnd(v) for k, v in raw.items() if k in w_set and rnd(v)}
         rgb = np.asarray(measure({**base, **values})[..., :3], np.float64)
         y = rgb @ np.array(LUMA[primaries])
-        too_bright = values.get("exposure", 0) > 0 and percentile(y, 99) > protect["p99Limit"]
+        if start_p99 is None:
+            too_bright = values.get("exposure", 0) > 0 and percentile(y, 99) > protect["p99Limit"]
+        else:
+            too_bright = percentile(y, 99) > max(protect["p99Limit"], start_p99)
         if clipped_share(rgb, code) - before <= limit and not too_bright:
             break
         for key, v in raw.items():

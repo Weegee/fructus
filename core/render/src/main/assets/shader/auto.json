@@ -35,5 +35,8 @@
     "domChroma": 0.08,
     "domDeg": 30,
     "domShare": 0.4
+  },
+  "c": {
+    "protect": {"clipCode": 250, "maxClipIncrease": 0.002, "p99Limit": 0.9468}
   }
 }

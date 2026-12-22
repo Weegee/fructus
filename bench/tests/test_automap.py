@@ -155,6 +155,24 @@ class RulesTest(unittest.TestCase):
         np.testing.assert_allclose(out, [[img[:, :3].mean(), img[:, 3:].mean()]])
 
 
+class ProtectClippingTest(unittest.TestCase):
+    """The limit for the brightest percent as method C applies it, on a `measure` that gives flat images."""
+
+    PROTECT = {"clipCode": 250, "maxClipIncrease": 1.0, "p99Limit": 0.9}
+
+    def protect(self, start: float, per_step: float) -> dict:
+        def measure(sliders):
+            return np.full((4, 4, 4), start + per_step * sliders.get("brightness", 0), np.float32)
+        return automap._protect_clipping(measure, {}, {"brightness": 20.0}, ["brightness"], self.PROTECT, "srgb",
+                                         against_start=True)
+
+    def test_a_result_no_brighter_than_the_start_stays(self):
+        self.assertEqual(self.protect(0.95, -0.001), {"brightness": 20.0})
+
+    def test_a_brighter_result_above_the_limit_shrinks(self):
+        self.assertLess(self.protect(0.89, 0.002)["brightness"], 20.0)
+
+
 class CheckFileTest(unittest.TestCase):
     """bench/reference/auto-check.json, replayed without rendering: the same requests, the same values."""
 
