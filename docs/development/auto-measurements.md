@@ -49,6 +49,21 @@ python3 bench/auto_fit.py recipe --data ~/Bilder/fructus-auto-1 --out ~/Bilder/f
 
 `recipe` fits method C of Auto to the training pairs without a hand edit: one recipe of slider values, and two linear models that scale its light and its colour part per photo. It leaves out every slider the 5-fold cross-validation does not need and writes `recipe.json` with the distances. A run takes about 25 minutes. `--targets DIR` fits to other target images, named `ID.jpg` after the ids in `manifest.json`; at least ten pairs are needed.
 
+## Compare blind on new pictures
+
+Use pictures nobody has tuned Auto on, edited with **Auto** on the iPhone. `OWN` and `FREE` hold the originals as JPEG or PNG (`free`: freely licensed), `RESULTS` the edited copies, `SERIES` is a new folder outside the repository.
+
+```
+python3 -I bench/measurements/autoimages.py SERIES --own OWN --free FREE --results RESULTS
+python3 bench/auto_ab.py run --data SERIES --out SERIES/run
+python3 bench/auto_ab.py sheet --data SERIES --run SERIES/run --out SERIES/blind --key-dir SERIES/blind-key
+python3 bench/auto_ab.py score --form SERIES/blind/antworten.txt --key-dir SERIES/blind-key
+```
+
+Fill in the form with `claude-form SERIES/blind/antworten.txt` before the last command. `score` counts favourites and too bright pictures and applies the rule in [auto.md](decisions/auto.md); it needs 24 sheets. Instead of two folders, `--source FILE` takes a `source.json` that lists `file`, `origin` and `motif`.
+
+Private pictures stay on the machine: keep them out of the repository, logs and entries, and never open them or their sheets in an assistant session. Their file names appear only in `SERIES/unmatched.txt`.
+
 ## Known gaps
 
 - **Ultra HDR:** only 2 CC0 files with a gain map turned up on Commons (searched in the Pixel 8 to 10 categories). If the regression needs more, stage 2 needs another source.

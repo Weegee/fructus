@@ -8,6 +8,9 @@ real, freely licensed pictures from Wikimedia Commons (CC0 or public domain), pi
 title below, so every run loads the same selection. Nothing is stored in the repository: the
 script downloads them into OUTDIR. See docs/development/auto-measurements.md.
 
+With --own, --free or --source it builds a series from local pictures instead, for the blind comparison.
+Those can be private: their file names appear in no output and in no manifest, only in OUTDIR/unmatched.txt.
+
 The script is one file on purpose: it runs as `python3 -I`, which cannot import siblings.
 """
 
@@ -17,6 +20,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -29,6 +33,11 @@ from pathlib import Path
 PROG = "autoimages.py"
 VERSION = 1
 STAGE = 1
+LOCAL_STAGE = 2
+LOCAL_FORMATS = (".jpg", ".jpeg", ".png")
+MATCH_EDGE = 32  # pictures are compared as grey images of this edge
+MATCH_MIN, MATCH_GAP = 0.9, 0.05  # least agreement with a picture, and least lead over the second best
+MATCH_ASPECT = 0.02  # aspect ratios may differ by this share
 API = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "fructus-autoimages/1 (open-source photo editor measurement series)"
 ALLOWED_LICENSES = {"CC0", "CC0 1.0", "Public domain"}
@@ -40,12 +49,14 @@ ZIP_ROOT = f"fructus-auto-{STAGE}"
 GUIDE = Path(__file__).with_name("auto-anleitung.de.md")
 
 HELP = f"""Usage: {PROG} OUTDIR [--zip FILE]
+       {PROG} OUTDIR [--own DIR] [--free DIR] [--source FILE] [--results DIR]
        {PROG} --check FILE
        {PROG} --list
 
 Downloads the pinned photos of stage {STAGE} into OUTDIR, writes manifest.json there and
 builds the zip for the iPhone (images, hand-edit images and ANLEITUNG.md). Files already in
 OUTDIR with an entry in manifest.json are kept, so an interrupted run resumes.
+With local pictures it builds a test series from them and matches the results by content.
 
 Examples:
   Build the stage 1 zip into Peergos Temp:
@@ -55,11 +66,17 @@ Examples:
     python3 -I bench/measurements/autoimages.py --check fructus-auto-{STAGE}.zip
   Print the selection without downloading:
     python3 -I bench/measurements/autoimages.py --list
+  Build a test series from local pictures and their iPhone results:
+    python3 -I bench/measurements/autoimages.py OUTDIR --own OWN --free FREE --results RESULTS
 
 Options:
   --zip FILE    also build the zip (stored, JPEG does not compress)
   --check FILE  verify a zip built by this script and exit
   --list        print the selection and exit
+  --own DIR     take the JPEG and PNG files in DIR as own pictures
+  --free DIR    take the JPEG and PNG files in DIR as freely licensed pictures
+  --source FILE take the pictures listed in a source.json (file, origin, motif)
+  --results DIR match the edited pictures in DIR to them
   -h, --help    show this help
 
 Exit status: 0 done, 1 error, 2 usage error.
@@ -376,6 +393,135 @@ def print_list(stream) -> None:
     print(f"{len(rows)} images: {train} train, {len(rows) - train} test", file=stream)
 
 
+# --- Local pictures ----------------------------------------------------------------------------
+
+def local_files(folder: Path, option: str) -> list[Path]:
+    """The pictures in `folder` by name; other image formats are an error, other files are ignored."""
+    files = sorted(f for f in folder.iterdir() if f.is_file() and not f.name.startswith("."))
+    other = [f for f in files if f.suffix.lower() in (".heic", ".heif", ".avif", ".webp", ".tif", ".tiff", ".dng", ".gif", ".bmp")]
+    if other:
+        raise OSError(f"{len(other)} files in {option} are no JPEG or PNG; convert them first")
+    return [f for f in files if f.suffix.lower() in LOCAL_FORMATS]
+
+
+def listed_files(source: Path) -> list[tuple[Path, str, str]]:
+    """Path, origin and motif of every picture in a source.json; the files lie beside it or in its folder `send`."""
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+        rows = data["images"] if isinstance(data, dict) else data
+        found = [(row["file"], row["origin"], row.get("motif") or "") for row in rows]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise OSError("--source holds no list of pictures with file and origin") from None
+    out = []
+    for number, (name, origin, motif) in enumerate(found, 1):
+        if origin not in ("own", "free"):
+            raise OSError(f"picture {number} in --source has another origin than own or free")
+        path = next((p for p in (source.parent / name, source.parent / "send" / name) if p.is_file()), None)
+        if path is None or path.suffix.lower() not in LOCAL_FORMATS:
+            raise OSError(f"picture {number} in --source is missing or no JPEG or PNG")
+        out.append((path, origin, motif))
+    return sorted(out, key=lambda row: row[1] != "own")
+
+
+def signature(path: Path):
+    """The upright picture as a grey 32 x 32 vector of mean 0 and length 1, and its aspect ratio."""
+    import numpy as np
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(path) as image:
+            upright = ImageOps.exif_transpose(image).convert("L")
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise OSError("a picture cannot be read; check that every file opens") from None
+    grey = np.asarray(upright.resize((MATCH_EDGE, MATCH_EDGE), Image.Resampling.BOX), np.float64).ravel()
+    grey -= grey.mean()
+    return grey / (np.linalg.norm(grey) or 1.0), upright.width / upright.height
+
+
+def match_results(pictures: dict, results: list[Path]) -> tuple[dict, dict]:
+    """By content: picture id -> (result, agreement, second best), and result name -> why it fits none."""
+    matched, unmatched, claims = {}, {}, {}
+    for path in results:
+        try:
+            vector, aspect = signature(path)
+        except OSError:
+            unmatched[path.name] = "cannot be read"
+            continue
+        scores = sorted(((float(vector @ v), pid) for pid, (v, a) in pictures.items()
+                         if abs(aspect / a - 1) <= MATCH_ASPECT), reverse=True)
+        best, pid = scores[0] if scores else (0.0, "")
+        second = scores[1][0] if len(scores) > 1 else 0.0
+        if best < MATCH_MIN:
+            unmatched[path.name] = f"no picture agrees, best {best:.2f}"
+        elif best - second < MATCH_GAP:
+            unmatched[path.name] = f"two pictures agree, {best:.2f} and {second:.2f}"
+        else:
+            claims.setdefault(pid, []).append((path, best, second))
+    for pid, rows in claims.items():
+        if len(rows) == 1:
+            matched[pid] = rows[0]
+        else:
+            unmatched.update({path.name: f"{len(rows)} results fit {pid}" for path, _, _ in rows})
+    return matched, unmatched
+
+
+def build_local(out: Path, own: Path | None, free: Path | None, source: Path | None, results: Path | None) -> str:
+    """Writes images/, manifest.json and, with results, results/ as bench/auto/data.py reads them; the summary."""
+    manifest_path = out / "manifest.json"
+    if manifest_path.is_file() and json.loads(manifest_path.read_text(encoding="utf-8")).get("stage") != LOCAL_STAGE:
+        raise OSError(f"{out} holds another measurement series; choose another output directory")
+    files = listed_files(source) if source else []
+    for folder, origin in ((own, "own"), (free, "free")):
+        if folder:
+            files += [(f, origin, f.name.split("-")[0]) for f in local_files(folder, f"--{origin}")]
+    if not files:
+        raise OSError("no JPEG or PNG found; check the folders")
+    edited = local_files(results, "--results") if results else []
+    images = out / "images"
+    for path in [f for f, _, _ in files] + edited:
+        if path.resolve().parent in (images.resolve(), (out / "results" / "auto").resolve()):
+            raise OSError("the pictures lie in the output directory itself; choose another one")
+    images.mkdir(parents=True, exist_ok=True)
+    rows, signatures, keep = [], {}, set()
+    for number, (path, origin, motif) in enumerate(files, 1):
+        pid = f"test{number:02d}_{origin}"
+        target = images / f"{pid}{'.png' if path.suffix.lower() == '.png' else '.jpg'}"
+        signatures[pid] = signature(path)
+        shutil.copyfile(path, target)
+        keep.add(target.name)
+        rows.append({"id": pid, "origin": origin, "group": motif if motif in GROUPS else "", "split": "test",
+                     "hand_edit": None, "file": f"images/{target.name}", **describe(target.read_bytes())})
+    for old in images.glob("test*_*"):
+        if old.name not in keep:
+            old.unlink()
+    manifest_path.write_text(json.dumps({"tool": PROG, "manifest_version": VERSION, "stage": LOCAL_STAGE, "images": rows},
+                                        indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    count = {o: sum(r["origin"] == o for r in rows) for o in ("own", "free")}
+    summary = f"Wrote {len(rows)} images ({count['own']} own, {count['free']} free)"
+    pairs_path, log = out / "results" / "pairs.json", out / "unmatched.txt"
+    pairs_path.unlink(missing_ok=True)  # pairs of an earlier run may belong to other pictures
+    log.unlink(missing_ok=True)
+    if not results:
+        return f"{summary} to {out}"
+    matched, unmatched = match_results(signatures, edited)
+    if unmatched:
+        log.write_text("".join(f"{name}: {why}\n" for name, why in sorted(unmatched.items())), encoding="utf-8")
+        raise OSError(f"{len(unmatched)} of {len(edited)} results fit no picture; see {log}")
+    folder = out / "results" / "auto"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("test*_*"):
+        old.unlink()
+    pairs = {}
+    for pid, (path, best, second) in sorted(matched.items()):
+        name = f"{pid}{'.png' if path.suffix.lower() == '.png' else '.jpg'}"
+        shutil.copyfile(path, folder / name)
+        pairs[name] = {"kind": "auto", "id": pid, "corr": round(best, 3), "second": round(second, 3)}
+    pairs_path.write_text(json.dumps(pairs, indent=1) + "\n", encoding="utf-8")
+    missing = [r["id"] for r in rows if r["id"] not in matched]
+    if missing:
+        raise OSError(f"{len(missing)} of {len(rows)} pictures have no result: {', '.join(missing)}")
+    return f"{summary}, {len(pairs)} results matched, to {out}"
+
+
 def main(argv: list[str]) -> int:
     if any(a in ("-h", "--help") for a in argv):
         print(HELP, end="")
@@ -383,6 +529,7 @@ def main(argv: list[str]) -> int:
     out: Path | None = None
     zip_path = check = None
     list_only = False
+    local: dict[str, Path] = {}
     args = list(argv)
     try:
         while args:
@@ -391,6 +538,8 @@ def main(argv: list[str]) -> int:
                 zip_path = Path(args.pop(0)).expanduser()
             elif a == "--check":
                 check = Path(args.pop(0)).expanduser()
+            elif a in ("--own", "--free", "--source", "--results"):
+                local[a[2:]] = Path(args.pop(0)).expanduser()
             elif a == "--list":
                 list_only = True
             elif a.startswith("-"):
@@ -401,6 +550,13 @@ def main(argv: list[str]) -> int:
                 raise ValueError("only one output directory is allowed")
         if not (list_only or check or out):
             raise ValueError("an output directory is required")
+        if local:
+            if zip_path or check or list_only:
+                raise ValueError("local pictures go without --zip, --check and --list")
+            if not {"own", "free", "source"} & local.keys():
+                raise ValueError("--results needs the pictures: --own, --free or --source")
+            if "source" in local and {"own", "free"} & local.keys():
+                raise ValueError("--source goes without --own and --free")
     except (ValueError, IndexError) as error:
         print(f"{PROG}: error: {error if isinstance(error, ValueError) else 'missing value'}",
               file=sys.stderr)
@@ -418,6 +574,12 @@ def main(argv: list[str]) -> int:
                 print(f"{check}: ok, {len(ITEMS)} images")
             return 1 if problems else 0
         assert out is not None
+        if local:
+            for name, path in local.items():
+                if not (path.is_file() if name == "source" else path.is_dir()):
+                    raise OSError(f"--{name} {path} does not exist")
+            print(build_local(out, local.get("own"), local.get("free"), local.get("source"), local.get("results")))
+            return 0
         out.mkdir(parents=True, exist_ok=True)
         manifest = generate(out, lambda line, **kw: print(line, **kw))
         if zip_path:

@@ -32,6 +32,7 @@ class Pair:
     primaries: str  # "srgb" or "p3", of the original
     exposure_bias_ev: float
     gain_map: bool
+    origin: str = ""  # "own" or "free" in a series of local pictures
 
 
 class Pairs(list):
@@ -107,7 +108,7 @@ def load_pairs(data: Path) -> Pairs:
             pairs.skipped[rec["id"]] = f"profile {description!r} is no working space of fructus"
             continue
         pairs.append(Pair(rec["id"], rec.get("group", ""), rec.get("split", ""), rec.get("hand_edit"), original, result,
-                          primaries, bias, bool(rec.get("gain_map", False))))
+                          primaries, bias, bool(rec.get("gain_map", False)), rec.get("origin", "")))
     return pairs
 
 

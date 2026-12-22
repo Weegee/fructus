@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Measures the Auto methods A and C against the iPhone results, sets the highlight limit of A and writes blind sheets
-of the test pictures for the owner's pick. Candidate B was dropped after the blind check of 2026-12-16
+"""Measures the Auto methods A and C against the iPhone results, sets the highlight limit of A, writes blind sheets of
+the test pictures with a form for the owner's pick and scores the filled-in form. Candidate B was dropped after the blind check of 2026-12-16
 (docs/development/decisions/auto.md); the run of that check is kept with the data."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -29,6 +30,12 @@ OVERVIEW_BYTES = 1 << 20
 LABELS = ("W", "X", "Y", "Z")
 CANDIDATES = ("a", "c")
 VERSIONS = ("original", "ios", *CANDIDATES)
+FORM = "antworten.txt"  # German like the sheets: only the owner fills it in
+NONE = "keines"
+# The rule of the blind check, set on 2026-12-22 before any result (docs/development/decisions/auto.md).
+RULE_SHEETS = 24
+RULE_WINS = 7  # C is a favourite on at least this many sheets, and at least as often as the iPhone
+RULE_TOO_BRIGHT = 2  # at most this many results of C are too bright
 # The iPhone results the owner called too bright (claude-post e1d-2wv, 2026-12-16), as named in results/pairs.json.
 TOO_BRIGHT = ("IMG_3985.jpg", "IMG_3979.jpg", "IMG_3946.jpg", "IMG_3949.jpg")
 EPILOG = f"""examples:
@@ -39,6 +46,8 @@ EPILOG = f"""examples:
   Write the blind sheets, the key into another folder:
     python3 bench/{PROG} sheet --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab \\
         --out ~/Bilder/fructus-auto-1/blind --key-dir ~/Bilder/fructus-auto-1/blind-key
+  Score the filled-in form of the sheets:
+    python3 bench/{PROG} score --form ~/Bilder/fructus-auto-1/blind/antworten.txt --key-dir ~/Bilder/fructus-auto-1/blind-key
   Check the highlight limit of the picked method:
     python3 bench/{PROG} check --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --method c
 
@@ -116,7 +125,8 @@ def run_pair(pair, cfg: dict) -> dict:
     small = {name: (data.downscale(img, MEASURE_EDGE), prim) for name, (img, prim) in lins.items()}
     clip_orig = metrics.clipped_share(*small["original"])
     clip_orig_full = metrics.clipped_share(*lins["original"])
-    result = {"id": pair.id, "split": pair.split, "group": pair.group, "values": values, "measures": {}}
+    result = {"id": pair.id, "split": pair.split, "group": pair.group, "origin": pair.origin, "values": values,
+              "measures": {}}
     for name in ("original", *CANDIDATES, "ios"):
         de = metrics.delta_e(*lins[name], *lins["ios"])
         clip = metrics.clipped_share(*small[name])
@@ -301,6 +311,16 @@ def overview(sheets: list, path: Path) -> None:
     grid.resize((grid.width // 2, grid.height // 2), Image.Resampling.LANCZOS).save(path, quality=60)
 
 
+def form_text(count: int) -> str:
+    """The questions of all sheets for claude-form: the favourites and the versions that are too bright."""
+    boxes = "\n".join(f"[ ] {name}" for name in (*LABELS[:len(VERSIONS)], NONE))
+    parts = [f"# Auto im Blindvergleich\n\n{count} Bögen, je Bogen zwei Fragen."]
+    for n in range(1, count + 1):
+        parts.append(f"### Bild {n}\n! bild-{n:02d}.jpg\nWelches Bild gefällt dir am besten? Bei Gleichstand mehrere.\n{boxes}")
+        parts.append(f"### Bild {n}: zu hell\nWelche Bilder sind dir zu hell?\n{boxes}")
+    return "\n\n".join(parts) + "\n"
+
+
 def cmd_sheet(args) -> int:
     from PIL import Image
     run = load_run(args.run)["pairs"]
@@ -309,6 +329,9 @@ def cmd_sheet(args) -> int:
         raise DataError(f"only {len(tests)} test pictures in the run; the blind check needs at least 15")
     if args.out.resolve() == args.key_dir.resolve():
         raise DataError("--out and --key-dir must differ: the key never lies next to the sheets")
+    form = args.out / FORM
+    if form.exists():
+        raise DataError(f"{form} exists and may hold answers; rename it first")
     args.out.mkdir(parents=True, exist_ok=True)
     args.key_dir.mkdir(parents=True, exist_ok=True)
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1 << 30)
@@ -319,10 +342,67 @@ def cmd_sheet(args) -> int:
         sheet = build_sheet(number, cells)
         sheet.save(args.out / f"bild-{number:02d}.jpg", quality=90)
         sheets.append(sheet)
-        key["sheets"][str(number)] = {"id": pid, "labels": labels}
+        key["sheets"][str(number)] = {"id": pid, "origin": run[pid].get("origin", ""), "labels": labels}
     overview(sheets, args.out / "uebersicht.jpg")
     (args.key_dir / "key.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")
-    print(f"wrote {len(tests)} sheets and uebersicht.jpg to {args.out}; key in {args.key_dir / 'key.json'}")
+    form.write_text(form_text(len(tests)), encoding="utf-8")
+    print(f"wrote {len(tests)} sheets, uebersicht.jpg and {FORM} to {args.out}; key in {args.key_dir / 'key.json'}")
+    return 0
+
+
+# -- score ---------------------------------------------------------------------------------------------
+
+def read_form(text: str) -> dict[tuple[str, bool], set[str]]:
+    """The crosses of every question: (sheet number, whether it asks for too bright) -> the crossed names."""
+    answers, current = {}, None
+    for line in text.splitlines():
+        if line.startswith("#"):
+            head = re.fullmatch(r"### Bild (\d+)(: zu hell)?", line.strip())
+            current = answers.setdefault((head[1], bool(head[2])), set()) if head else None
+        elif current is not None and (box := re.fullmatch(r"\[[xX]\] (\S+)", line.strip())):
+            current.add(box[1])
+    return answers
+
+
+def verdict(favourites: dict[str, int], bright: dict[str, int]) -> str:
+    if favourites["c"] >= RULE_WINS and bright["c"] <= RULE_TOO_BRIGHT:
+        return "C wins" if favourites["c"] >= favourites["ios"] else "C beats A but not the iPhone; the owner decides"
+    return "C does not win; no release"
+
+
+def cmd_score(args) -> int:
+    path = args.key_dir / "key.json"
+    if not path.is_file():
+        raise DataError(f"{path} is missing; give the key folder of `{PROG} sheet` with --key-dir")
+    sheets = json.loads(path.read_text(encoding="utf-8"))["sheets"]
+    answers = read_form(args.form.read_text(encoding="utf-8"))
+    if {n for n, _ in answers} != set(sheets):
+        raise DataError(f"{args.form} and {path} hold different sheets; give the form that belongs to the key")
+    parts = ["all"] + [o for o in ("own", "free") if any(s.get("origin") == o for s in sheets.values())]
+    names = (*VERSIONS, "none")
+    count = {(part, bright, name): 0 for part in parts for bright in (False, True) for name in names}
+    still_open = []
+    for number, sheet in sheets.items():
+        for bright in (False, True):
+            marks = answers.get((number, bright), set())
+            if not marks or (NONE in marks and len(marks) > 1) or not marks <= {*sheet["labels"], NONE}:
+                still_open.append(number + (" (too bright)" if bright else ""))
+                continue
+            for mark in marks:
+                name = "none" if mark == NONE else sheet["labels"][mark]
+                for part in {"all", sheet.get("origin", "")} & set(parts):
+                    count[part, bright, name] += 1
+    if still_open:
+        raise DataError(f"{len(still_open)} questions are open: {', '.join(still_open)}")
+    print(f"{'':<14}" + "".join(f"{part + ' favourite':>16}{'too bright':>12}" for part in parts))
+    for name in names:
+        label = "no favourite" if name == "none" else name
+        cells = (f"{count[part, False, name]:>16}{'' if name == 'none' else count[part, True, name]:>12}" for part in parts)
+        print(f"{label:<14}{''.join(cells)}".rstrip())
+    if len(sheets) != RULE_SHEETS:
+        raise DataError(f"the rule needs {RULE_SHEETS} sheets, this form has {len(sheets)}")
+    print()
+    print(verdict(*({name: count["all", bright, name] for name in names} for bright in (False, True))))
     return 0
 
 
@@ -374,12 +454,15 @@ def parser() -> argparse.ArgumentParser:
     li.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     li.add_argument("--run", type=Path, required=True, help="folder of a run")
     li.add_argument("--write", action="store_true", help="write the limit to auto.json")
-    s = sub.add_parser("sheet", help="write the blind sheets of the test pictures")
+    s = sub.add_parser("sheet", help="write the blind sheets of the test pictures and their form")
     s.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     s.add_argument("--run", type=Path, required=True, help="folder of a run")
     s.add_argument("--out", type=Path, required=True, help="folder for the sheets")
     s.add_argument("--key-dir", type=Path, required=True, help="folder for key.json, not the sheet folder")
     s.add_argument("--seed", type=int, help="seed of the shuffled order (default: random)")
+    o = sub.add_parser("score", help="count the answers of a filled-in form and apply the rule of the blind check")
+    o.add_argument("--form", type=Path, required=True, help=f"the filled-in {FORM}")
+    o.add_argument("--key-dir", type=Path, required=True, help="folder of key.json")
     c = sub.add_parser("check", help="check the highlight limit of a method on the test pictures")
     c.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     c.add_argument("--run", type=Path, required=True, help="folder of a run")
@@ -389,11 +472,11 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    for name in ("data", "out", "run", "key_dir"):
+    for name in ("data", "out", "run", "key_dir", "form"):
         if getattr(args, name, None) is not None:
             setattr(args, name, getattr(args, name).expanduser())
     try:
-        return {"run": cmd_run, "limit": cmd_limit, "sheet": cmd_sheet, "check": cmd_check}[args.command](args)
+        return {"run": cmd_run, "limit": cmd_limit, "sheet": cmd_sheet, "score": cmd_score, "check": cmd_check}[args.command](args)
     except (DataError, OSError) as e:
         print(f"{PROG}: error: {e}", file=sys.stderr)
         return 1

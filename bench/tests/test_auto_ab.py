@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -31,7 +33,7 @@ def fake_run(folder: Path, n_test: int = 16) -> dict:
         render.mkdir(parents=True)
         for k, name in enumerate(auto_ab.VERSIONS):
             Image.fromarray(np.full((48, 64, 3), 40 * k + 20, np.uint8)).save(render / f"{name}.png")
-        pairs[pid] = {"id": pid, "split": "test", "group": "normal",
+        pairs[pid] = {"id": pid, "split": "test", "group": "normal", "origin": "own" if i < 11 else "free",
                       "values": {"a": {"exposure": 10}, "c": {"exposure": 0}},
                       "measures": {name: measures() for name in auto_ab.VERSIONS}}
     (folder / "metrics.json").write_text(json.dumps({"pairs": pairs}), encoding="utf-8")
@@ -70,12 +72,17 @@ class SheetTest(unittest.TestCase):
             sheets = sorted(p.name for p in (tmp / "blind").iterdir())
             self.assertEqual(len([s for s in sheets if s.startswith("bild-")]), 16)
             self.assertIn("uebersicht.jpg", sheets)
+            form = (tmp / "blind" / "antworten.txt").read_text(encoding="utf-8")
+            self.assertEqual(len(auto_ab.read_form(form)), 32)
+            self.assertEqual(form.count("[ ] keines"), 32)
+            self.assertEqual(auto_ab.main(argv), 1)  # never over a form that may hold answers
             self.assertFalse(any("key" in s or s.endswith(".json") for s in sheets))
             self.assertLessEqual((tmp / "blind" / "uebersicht.jpg").stat().st_size, auto_ab.OVERVIEW_BYTES)
             key = json.loads((tmp / "key" / "key.json").read_text(encoding="utf-8"))
             for entry in key["sheets"].values():
                 self.assertEqual(sorted(entry["labels"]), list(auto_ab.LABELS[:len(auto_ab.VERSIONS)]))
                 self.assertEqual(sorted(entry["labels"].values()), sorted(auto_ab.VERSIONS))
+                self.assertIn(entry["origin"], ("own", "free"))
             self.assertEqual(auto_ab.main(argv[:-4] + ["--key-dir", str(tmp / "blind")]), 1)
 
     def test_too_few_test_pictures(self):
@@ -85,6 +92,59 @@ class SheetTest(unittest.TestCase):
             argv = ["sheet", "--data", str(tmp), "--run", str(tmp / "run"), "--out", str(tmp / "blind"),
                     "--key-dir", str(tmp / "key")]
             self.assertEqual(auto_ab.main(argv), 1)
+
+
+class ScoreTest(unittest.TestCase):
+    LABELS = {"W": "a", "X": "c", "Y": "original", "Z": "ios"}
+
+    def score(self, favourites: list[str], bright: list[str]) -> tuple[int, str, str]:
+        """One sheet per entry, each a version, "none", "" (open) or a mark in the words of the form."""
+        letters = {name: lab for lab, name in self.LABELS.items()} | {"none": "keines"}
+        text = auto_ab.form_text(len(favourites))
+        head, *questions = text.split("### ")
+        wanted = [m for pair in zip(favourites, bright) for m in pair]
+        for i, names in enumerate(wanted):
+            for name in names.split():
+                questions[i] = questions[i].replace(f"[ ] {letters[name]}", f"[x] {letters[name]}")
+        with tempfile.TemporaryDirectory() as tmp:
+            form = Path(tmp) / "antworten.txt"
+            form.write_text("### ".join([head, *questions]), encoding="utf-8")
+            sheets = {str(n): {"id": f"t{n}", "origin": "own" if n <= 11 else "free", "labels": self.LABELS}
+                      for n in range(1, len(favourites) + 1)}
+            (Path(tmp) / "key.json").write_text(json.dumps({"seed": 1, "sheets": sheets}), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = auto_ab.main(["score", "--form", str(form), "--key-dir", tmp])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_three_verdicts(self):
+        dim = ["none"] * 24
+        for favourites, bright, want in (
+                (["c"] * 7 + ["ios"] * 7 + ["none"] * 10, ["c"] * 2 + ["none"] * 22, "C wins"),
+                (["c ios"] * 7 + ["none"] * 17, dim, "C wins"),
+                (["c"] * 7 + ["ios"] * 8 + ["none"] * 9, dim, "C beats A but not the iPhone; the owner decides"),
+                (["c"] * 6 + ["none"] * 18, dim, "C does not win; no release"),
+                (["c"] * 20 + ["none"] * 4, ["c"] * 3 + ["none"] * 21, "C does not win; no release")):
+            code, out, err = self.score(favourites, bright)
+            self.assertEqual((code, out.splitlines()[-1], err), (0, want, ""))
+
+    def test_the_counts_are_split_by_origin(self):
+        _, out, _ = self.score(["c"] * 12 + ["none"] * 12, ["ios"] * 10 + ["none"] * 14)
+        rows = {line.split()[0]: line.split()[1:] for line in out.splitlines() if line and line[0] != " "}
+        self.assertEqual(rows["c"], ["12", "0", "11", "0", "1", "0"])
+        self.assertEqual(rows["ios"], ["0", "10", "0", "10", "0", "0"])
+        self.assertEqual(rows["no"], ["favourite", "12", "0", "12"])
+
+    def test_an_open_question_gives_no_verdict(self):
+        code, out, err = self.score(["c"] * 22 + ["", "c none"], [""] + ["none"] * 23)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("3 questions are open: 1 (too bright), 23, 24", err)
+
+    def test_another_number_of_sheets_gives_the_table_only(self):
+        code, out, err = self.score(["c"] * 16, ["none"] * 16)
+        self.assertEqual(code, 1)
+        self.assertNotIn("C wins", out)
+        self.assertIn("the rule needs 24 sheets, this form has 16", err)
 
 
 class CheckTest(unittest.TestCase):
