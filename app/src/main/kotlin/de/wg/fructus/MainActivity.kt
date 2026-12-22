@@ -38,6 +38,7 @@ import de.wg.fructus.ui.EXTRA_PREVIEW_PATH
 import de.wg.fructus.ui.FructusTheme
 import de.wg.fructus.ui.PreviewPath
 import de.wg.fructus.ui.StartScreen
+import de.wg.fructus.ui.WithSettings
 
 /** The only activity: start view and editor. */
 class MainActivity : ComponentActivity() {
@@ -210,20 +211,25 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
         )
         Screen.EDITOR -> {
             BackHandler(onBack = onLeaveEditor)
-            EditorScreen(
-                controller = model.controller,
-                original = model.original,
-                preview = model.preview,
-                previewOrientation = model.previewOrientation,
-                previewSurface = model,
-                onAuto = model::auto,
-                autoOutcome = model.autoOutcome,
-                onAutoOutcomeShown = model::autoOutcomeShown,
-                onClose = onLeaveEditor,
-                onDone = model::openExport,
-                snackbar = snackbar,
-                filterThumbnails = model.filterThumbnails.collectAsState().value,
-            )
+            WithSettings(model.settingsOpen, model.autoStyle, model::chooseAutoStyle, model::closeSettings) {
+                EditorScreen(
+                    controller = model.controller,
+                    original = model.original,
+                    preview = model.preview,
+                    previewOrientation = model.previewOrientation,
+                    previewSurface = model,
+                    onAuto = model::auto,
+                    autoOutcome = model.autoOutcome,
+                    onAutoOutcomeShown = model::autoOutcomeShown,
+                    autoStyle = model.autoStyle,
+                    onAutoStyle = model::applyAutoStyle,
+                    onSettings = model::openSettings,
+                    onClose = onLeaveEditor,
+                    onDone = model::openExport,
+                    snackbar = snackbar,
+                    filterThumbnails = model.filterThumbnails.collectAsState().value,
+                )
+            }
             model.exportSheet?.let { sheet ->
                 ExportSheet(
                     sheet,

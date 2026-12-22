@@ -182,4 +182,12 @@
         <item quantity="other">Auto set %d sliders.</item>
     </plurals>
     <string name="adjust_auto_nothing">Auto: nothing to change.</string>
+    <string name="settings_title">Settings</string>
+    <string name="auto_style">Auto style</string>
+    <string name="auto_style_choose">Choose Auto style</string>
+    <string name="auto_style_state">Style %1$s</string>
+    <string name="auto_style_bright" translatable="false">Bright</string>
+    <string name="auto_style_bright_line">Light and clear</string>
+    <string name="auto_style_rich" translatable="false">Rich</string>
+    <string name="auto_style_rich_line">Full, warm colours, natural brightness</string>
 </resources>

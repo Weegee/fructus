@@ -52,8 +52,6 @@ import de.wg.fructus.core.io.TargetPolicy
 import de.wg.fructus.core.io.TrimAction
 import de.wg.fructus.core.io.TrimPlan
 import de.wg.fructus.core.io.Via
-import de.wg.fructus.core.render.AutoAdjust
-import de.wg.fructus.core.render.AutoInput
 import de.wg.fructus.core.render.BitmapTileSource
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
@@ -75,10 +73,12 @@ import de.wg.fructus.io.IoSlots
 import de.wg.fructus.io.MemoryInfo
 import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
+import de.wg.fructus.io.Settings
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.io.Targets
 import de.wg.fructus.ui.Area
 import de.wg.fructus.ui.AutoOutcome
+import de.wg.fructus.ui.AutoStyle
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
 import de.wg.fructus.ui.FilterThumbnails
@@ -153,6 +153,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     val filterThumbnails: StateFlow<Map<String?, Bitmap>> get() = thumbnails.thumbnails
 
     var screen by mutableStateOf(Screen.START)
+        private set
+
+    private val settings = Settings(app)
+
+    /** The style Auto uses, for every photo; kept across starts. */
+    var autoStyle by mutableStateOf(settings.autoStyle)
+        private set
+
+    /** True while the settings page lies over the editor; kept across rotation and process death. */
+    var settingsOpen by mutableStateOf(saved.get<Boolean>(KEY_SETTINGS) == true)
         private set
     var draftCard by mutableStateOf<DraftCard?>(null)
         private set
@@ -254,7 +264,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             // loading: that load is stale, and its draft is gone or about to be replaced.
             if (opens > 0) return@launch
             draft = found
-            if (found != null && saved.get<Boolean>(KEY_EDITOR) == true) openDraft() else refreshCard()
+            if (found != null && saved.get<Boolean>(KEY_EDITOR) == true) {
+                openDraft()
+            } else {
+                showSettings(false)
+                refreshCard()
+            }
         }
         viewModelScope.launch {
             // The crop area shows the whole upright image, so leaving or entering it renders again.
@@ -329,6 +344,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         trimmed = false
         controller.replace(History())
         show(Screen.EDITOR)
+        showSettings(false)
         original = null
         preview = null
         originalBitmap = null
@@ -550,6 +566,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun show(next: Screen) {
         screen = next
         saved[KEY_EDITOR] = next == Screen.EDITOR
+        if (next == Screen.START) showSettings(false)
+    }
+
+    fun openSettings() = showSettings(true)
+
+    fun closeSettings() = showSettings(false)
+
+    private fun showSettings(open: Boolean) {
+        settingsOpen = open
+        saved[KEY_SETTINGS] = open
     }
 
     private fun showSource(bitmap: Bitmap) {
@@ -653,85 +679,112 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** True while Auto measures; further taps are dropped meanwhile. */
     private var autoRunning = false
 
-    /** Auto's slider set and constants (`shader/auto.json`), read on first use on the preview thread. */
-    private val autoAdjust by lazy {
+    /** Auto's slider sets and constants (`shader/auto.json`) per style, read on first use on the preview thread. */
+    private val styledAuto by lazy {
         val assets = getApplication<Application>().assets
         fun read(name: String) = assets.open("shader/$name").bufferedReader().use { it.readText() }
-        AutoAdjust(read("auto.json"), read("sliders.json"))
+        StyledAuto(read("auto.json"), read("sliders.json"))
     }
+
+    /** Measures one Auto: the slider values for a photo, an edit and a style. Tests, which have no GPU, put their own here. */
+    internal var computeAuto: suspend (Bitmap, EditState, AutoStyle) -> Map<String, Int> = ::measureAuto
 
     /**
      * Auto: measures the photo as it is now, with the sliders Auto sets at 0 and every other one as set, and sets
-     * those sliders to absolute values as one undo step. Does nothing without a source or while a tap still measures.
+     * those sliders to absolute values as one undo step, in the style that is chosen. Does nothing without a source
+     * or while a tap still measures.
      */
     fun auto() {
         val source = originalBitmap ?: return
         if (autoRunning) return
         autoRunning = true
         controller.commitPending()
-        val state = controller.live
-        val sourceFile = store.sourceFile
         viewModelScope.launch {
             try {
-                val bias = withContext(io) { exposureBiasEv(sourceFile) }
-                val values = withContext(gl) {
-                    // The system raises the clock only after work it is told ran late, and a tap is over before a
-                    // report of its own could help: so each tap opens with how long the last one took, against a
-                    // goal no tap meets. The boost ends by itself when no further report follows.
-                    if (!autoPaceAsked) {
-                        autoPaceAsked = true
-                        autoPace = runCatching {
-                            getApplication<Application>().getSystemService(PerformanceHintManager::class.java)
-                                ?.createHintSession(intArrayOf(Process.myTid()), AUTO_GOAL_NS)
-                        }.getOrNull()
-                    }
-                    autoPace?.reportActualWorkDuration(lastAutoNs)
-                    val rules = autoAdjust
-                    val zeroed = state.withZeroed(rules.sliders)
-                    val size = ImageSize(source.width, source.height)
-                    val renderer = glRenderer()
-                    val input = AutoInput(
-                        current = Adjustment.entries.associate { it.key to state[it] },
-                        primaries = Primaries.of(source.colorSpace),
-                        exposureBiasEv = bias,
-                        gainMap = source.hasGainmap(),
-                    )
-                    val start = System.nanoTime()
-                    var measureNs = 0L
-                    // One measuring session: the photo is uploaded once for all the measure images of this tap, and
-                    // the GPU starts on the second one as soon as the rules know the values its first passes need.
-                    val result = renderer.measuring(source) { measure ->
-                        fun params(requested: Map<String, Int>) =
-                            requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
-                                .toRenderParams(size, angleAndCrop = false)
-                        rules.compute(
-                            input,
-                            prepare = { requested ->
-                                val t = System.nanoTime()
-                                measure.prepare(params(requested))
-                                measureNs += System.nanoTime() - t
-                            },
-                            measure = { requested ->
-                                val t = System.nanoTime()
-                                measure(params(requested)).also { measureNs += System.nanoTime() - t }
-                            },
-                        )
-                    }
-                    val totalNs = System.nanoTime() - start
-                    lastAutoNs = maxOf(totalNs, AUTO_GOAL_NS + 1)
-                    if (perfLog) {
-                        Log.d(PERF_TAG, "auto measure=%.1f ms compute=%.1f ms".format(measureNs / 1e6, (totalNs - measureNs) / 1e6))
-                    }
-                    result.values
-                }
-                // Another photo was opened meanwhile: these values belong to the old one.
-                if (originalBitmap !== source) return@launch
+                var style: AutoStyle
+                var values: Map<String, Int>
+                do {
+                    style = autoStyle
+                    values = computeAuto(source, controller.live, style)
+                    // Another photo was opened meanwhile: these values belong to the old one.
+                    if (originalBitmap !== source) return@launch
+                    // The style was changed meanwhile: values of the old one are dropped and measured again.
+                } while (style != autoStyle)
                 autoOutcome = controller.applyAuto(values.entries.mapNotNull { (key, v) -> Adjustment.ofKey(key)?.let { it to v } }.toMap())
             } catch (e: RenderException) {
                 Log.e(TAG, "auto measure failed; the edit stays as it was", e)
             } finally {
                 autoRunning = false
             }
+        }
+    }
+
+    /** The choice on the settings page: kept for every photo; the open one stays as it is. */
+    fun chooseAutoStyle(style: AutoStyle) {
+        settings.autoStyle = style
+        autoStyle = style
+    }
+
+    /**
+     * The choice in the menu on Auto: kept, and Auto applied in it at once. A tap that still measures takes the new
+     * style itself.
+     */
+    fun applyAutoStyle(style: AutoStyle) {
+        chooseAutoStyle(style)
+        auto()
+    }
+
+    /** [computeAuto] on the GPU, on the preview thread. */
+    private suspend fun measureAuto(source: Bitmap, state: EditState, style: AutoStyle): Map<String, Int> {
+        val sourceFile = store.sourceFile
+        val bias = withContext(io) { exposureBiasEv(sourceFile) }
+        return withContext(gl) {
+            // The system raises the clock only after work it is told ran late, and a tap is over before a
+            // report of its own could help: so each tap opens with how long the last one took, against a
+            // goal no tap meets. The boost ends by itself when no further report follows.
+            if (!autoPaceAsked) {
+                autoPaceAsked = true
+                autoPace = runCatching {
+                    getApplication<Application>().getSystemService(PerformanceHintManager::class.java)
+                        ?.createHintSession(intArrayOf(Process.myTid()), AUTO_GOAL_NS)
+                }.getOrNull()
+            }
+            autoPace?.reportActualWorkDuration(lastAutoNs)
+            val rules = styledAuto
+            val zeroed = state.withZeroed(rules.owned)
+            val size = ImageSize(source.width, source.height)
+            val renderer = glRenderer()
+            val start = System.nanoTime()
+            var measureNs = 0L
+            // One measuring session: the photo is uploaded once for all the measure images of this tap, and
+            // the GPU starts on the second one as soon as the rules know the values its first passes need.
+            val values = renderer.measuring(source) { measure ->
+                fun params(requested: Map<String, Int>) =
+                    requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
+                        .toRenderParams(size, angleAndCrop = false)
+                rules.compute(
+                    style,
+                    state,
+                    primaries = Primaries.of(source.colorSpace),
+                    exposureBiasEv = bias,
+                    gainMap = source.hasGainmap(),
+                    prepare = { requested ->
+                        val t = System.nanoTime()
+                        measure.prepare(params(requested))
+                        measureNs += System.nanoTime() - t
+                    },
+                    measure = { requested ->
+                        val t = System.nanoTime()
+                        measure(params(requested)).also { measureNs += System.nanoTime() - t }
+                    },
+                )
+            }
+            val totalNs = System.nanoTime() - start
+            lastAutoNs = maxOf(totalNs, AUTO_GOAL_NS + 1)
+            if (perfLog) {
+                Log.d(PERF_TAG, "auto measure=%.1f ms compute=%.1f ms".format(measureNs / 1e6, (totalNs - measureNs) / 1e6))
+            }
+            values
         }
     }
 
@@ -1171,6 +1224,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
 
         const val KEY_EDITOR = "editor_open"
+        const val KEY_SETTINGS = "settings_open"
 
         /** What the system is told an Auto tap should take: less than any tap does, so it always asks for speed. */
         const val AUTO_GOAL_NS = 20_000_000L

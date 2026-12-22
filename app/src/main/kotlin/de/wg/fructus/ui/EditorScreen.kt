@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -62,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,7 +116,11 @@ fun EditorScreen(
     onAuto: () -> Unit = {},
     autoOutcome: AutoOutcome? = null,
     onAutoOutcomeShown: () -> Unit = {},
+    autoStyle: AutoStyle = AutoStyle.DEFAULT,
+    onAutoStyle: (AutoStyle) -> Unit = {},
+    onSettings: () -> Unit = {},
 ) {
+    val auto = AutoControl(autoStyle, onAuto, onAutoStyle)
     FramePerfLog()
     AutoMessage(controller, snackbar, autoOutcome, onAutoOutcomeShown)
     HighFrameRate()
@@ -141,8 +147,8 @@ fun EditorScreen(
                     // The slider and the area bar stay put; at large text only the part above scrolls (in the crop area the ruler scrolls too).
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            EditorTopBar(changed, onClose, onDone, insets = false)
-                            ToolChoice(controller, upright, filterThumbnails, onAuto)
+                            EditorTopBar(changed, onClose, onSettings, onDone, insets = false)
+                            ToolChoice(controller, upright, filterThumbnails, auto)
                             // The crop area has more to reach than the tool areas, so its ruler scrolls with it.
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
@@ -153,14 +159,14 @@ fun EditorScreen(
             }
         } else {
             Scaffold(
-                topBar = { EditorTopBar(changed, onClose, onDone) },
+                topBar = { EditorTopBar(changed, onClose, onSettings, onDone) },
                 bottomBar = { AreaBar(controller.area, controller::selectArea) },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     MessageOverImage(snackbar, Modifier.weight(1f).fillMaxWidth()) {
                         ImageArea(controller, original, shown, upright, Modifier.fillMaxSize(), cropShown, cropShownIs, previewSurface)
                     }
-                    ToolZone(controller, upright, filterThumbnails, onAuto)
+                    ToolZone(controller, upright, filterThumbnails, auto)
                 }
             }
         }
@@ -197,17 +203,17 @@ private fun ImageArea(
 
 /** Action row and the controls of the active area. */
 @Composable
-private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
-    ToolChoice(controller, upright, filterThumbnails, onAuto)
+private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, auto: AutoControl) {
+    ToolChoice(controller, upright, filterThumbnails, auto)
     ToolValue(controller, upright)
 }
 
 /** Action row and the tool row of the active area. */
 @Composable
-private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
+private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, auto: AutoControl) {
     ActionRow(controller)
     when (controller.area) {
-        Area.ADJUST -> ToolRow(controller, onAuto)
+        Area.ADJUST -> ToolRow(controller, auto)
         Area.CROP -> CropRow(controller, upright)
         Area.FILTER -> FilterRow(controller, filterThumbnails)
         else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
@@ -225,7 +231,7 @@ private fun ToolValue(controller: EditorController, upright: ImageSize?) {
 }
 
 @Composable
-private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onDone: () -> Unit, insets: Boolean = true) {
+private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onSettings: () -> Unit, onDone: () -> Unit, insets: Boolean = true) {
     Row(
         Modifier.fillMaxWidth().then(if (insets) Modifier.statusBarsPadding() else Modifier)
             .heightIn(min = 64.dp).padding(start = 4.dp, end = 12.dp),
@@ -235,6 +241,9 @@ private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onDone: () -> Un
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.editor_close))
         }
         Spacer(Modifier.weight(1f))
+        IconButton(onClick = onSettings, modifier = Modifier.padding(end = 8.dp).testTag("settings")) {
+            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings_title))
+        }
         val label = @Composable { Text(stringResource(R.string.editor_done)) }
         if (changed) Button(onClick = onDone, content = { label() })
         else OutlinedButton(onClick = onDone, content = { label() })
@@ -376,38 +385,67 @@ private fun CompareButton(controller: EditorController) {
 }
 
 @Composable
-private fun ToolRow(controller: EditorController, onAuto: () -> Unit) {
+private fun ToolRow(controller: EditorController, auto: AutoControl) {
     val tools = Adjustment.entries
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         // Actions lead the row (variant B of fkernd); a further action gets its own item here.
-        item(key = "auto") { AutoButton(onAuto, Modifier.padding(end = 4.dp)) }
+        item(key = "auto") { AutoButton(auto, Modifier.padding(end = 4.dp)) }
         itemsIndexed(tools) { _, tool ->
             ToolButton(tool, controller)
         }
     }
 }
 
-/** Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. */
+/** The Auto style in use and what the Auto button does: apply Auto, or apply it in another style. */
+private class AutoControl(val style: AutoStyle, val apply: () -> Unit, val applyStyle: (AutoStyle) -> Unit)
+
+/**
+ * Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. The style
+ * stands under it, and a long press opens the menu of the styles.
+ */
 @Composable
-private fun AutoButton(onAuto: () -> Unit, modifier: Modifier = Modifier) {
+private fun AutoButton(auto: AutoControl, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.adjust_auto_description)
-    Column(
-        modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = onAuto)
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .testTag("auto")
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_auto), null, tint = colors.onSecondaryContainer)
+    val style = stringResource(auto.style.title)
+    val styleState = stringResource(R.string.auto_style_state, style)
+    var menu by rememberSaveable { mutableStateOf(false) }
+    Box(modifier) {
+        Column(
+            Modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = stringResource(R.string.auto_style_choose),
+                    onLongClick = { menu = true },
+                    onClick = auto.apply,
+                )
+                .semantics(mergeDescendants = true) {
+                    contentDescription = description
+                    stateDescription = styleState
+                }
+                .testTag("auto")
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(if (menu) colors.primaryContainer else colors.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(R.drawable.ic_auto), null, tint = if (menu) colors.onPrimaryContainer else colors.onSecondaryContainer)
+            }
+            Text(stringResource(R.string.adjust_auto), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
+                color = colors.onSurface, modifier = Modifier.padding(top = 4.dp))
+            Text(style, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = colors.onSurfaceVariant)
         }
-        Text(stringResource(R.string.adjust_auto), style = MaterialTheme.typography.labelMedium, color = colors.onSurface,
-            modifier = Modifier.padding(top = 4.dp))
+        if (menu) {
+            AutoStyleMenu(auto.style, onDismiss = { menu = false }) {
+                menu = false
+                auto.applyStyle(it)
+            }
+        }
     }
 }
 

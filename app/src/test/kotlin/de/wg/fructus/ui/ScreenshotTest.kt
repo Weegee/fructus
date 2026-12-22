@@ -120,6 +120,50 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
     fun autoLandscapeFont200Scrolled() = shootAuto("auto-landscape-font200-800-scrolled", dark = false, fontScale = 2f, scrollToAuto = true)
 
+    /** The menu on a long press of Auto, over the editor; a popup is its own window, so the whole screen is captured. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootAutoMenu(name: String, dark: Boolean, fontScale: Float = 1f, scrollToAuto: Boolean = false) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        compose.setContent { FructusTheme(dark = dark) { editor() } }
+        if (scrollToAuto) {
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+        }
+        compose.onNodeWithTag("auto").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun autoMenuLight448() = shootAutoMenu("auto-menu-light-448", dark = false)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun autoMenuDark448() = shootAutoMenu("auto-menu-dark-448", dark = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun autoMenuFont200at360() = shootAutoMenu("auto-menu-font200-360", dark = false, fontScale = 2f)
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    fun autoMenuLandscapeFont200() = shootAutoMenu("auto-menu-landscape-font200-800", dark = false, fontScale = 2f, scrollToAuto = true)
+
+    private fun shootSettings(name: String, dark: Boolean, fontScale: Float = 1f) =
+        shoot(name, dark, fontScale) { SettingsScreen(AutoStyle.RICH, onStyle = {}, onBack = {}) }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun settingsLight448() = shootSettings("settings-light-448", dark = false)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun settingsDark448() = shootSettings("settings-dark-448", dark = true)
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun settingsFont200at360() = shootSettings("settings-font200-360", dark = false, fontScale = 2f)
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun settingsEnglishDark360() = shootSettings("settings-en-dark-360", dark = true)
+
+    @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
+    fun settingsLandscapeFont200() = shootSettings("settings-landscape-font200-800", dark = false, fontScale = 2f)
+
     /** The crop area as the picked variant shows it: 4:3 frame, straightened by -3.5 degrees. */
     @Composable
     private fun cropEditor() {

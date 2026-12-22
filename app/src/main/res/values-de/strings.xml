@@ -166,4 +166,10 @@
         <item quantity="other">Auto hat %d Regler gesetzt.</item>
     </plurals>
     <string name="adjust_auto_nothing">Auto: nichts zu ändern.</string>
+    <string name="settings_title">Einstellungen</string>
+    <string name="auto_style">Auto-Stil</string>
+    <string name="auto_style_choose">Auto-Stil wählen</string>
+    <string name="auto_style_state">Stil %1$s</string>
+    <string name="auto_style_bright_line">Hell und klar</string>
+    <string name="auto_style_rich_line">Satte, warme Farben, natürlich hell</string>
 </resources>
