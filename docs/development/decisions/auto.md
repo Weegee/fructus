@@ -1,54 +1,64 @@
 # Auto decision
 
-Status 2026-12-16: **decided after the visual check; method A goes into the app (plans 007 to 009)**. Auto
-computes every value in one pass from statistics of the measure image. Candidate B (a chain of stages with
-ridge regressions trained on the iPhone pairs) was measured, judged and removed from the bench.
+Status 2026-12-22: **the app uses method C**. A blind comparison with the iPhone result and with method A decides
+whether it stays; until then nothing is released, and `"method": "a"` in `auto.json` brings method A back.
 
-Pick: a
+Pick: c
 
-## Visual check (2026-12-16, blind, owner)
+Method C multiplies one recipe of slider values by two strengths per photo: one for the light sliders, read from the
+L* percentiles 25, 50 and 75 of the measure image, and one for Saturation and Vibrance, read from its median L* and
+its mean chroma. Warmth and Tint are fixed, Exposure goes to 0. Every value lands on its slider and stays adjustable.
 
-19 test pictures, each as a sheet of four versions in shuffled order: the original, the iPhone result of Auto,
-A and B. The owner picked the best version per sheet (claude-post mt7-5zp); the key was resolved afterwards.
+## Distance to the iPhone result
 
-| Version | Picked as best |
-| --- | --- |
-| iPhone Auto | 9 |
-| A | 2 |
-| B | 2 |
-| Original | 2 |
-| no favourite | 4 (sheets 3, 7, 12, 13) |
+Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.
 
-- Rule set before the check: A wins when A and B are level or at most 2 picks apart, otherwise the candidate
-  with more picks. A and B tie at 2, so A.
-- The answer named no picture as too bright.
-- The iPhone result wins most sheets. That is a gap to close, not a reason to copy the iPhone: the owner finds
-  some of its results too bright (see the highlight limit). It is recorded as an idea in claude-post.
-- The owner found the choice hard on several sheets.
+| Version | Distance | Kind of number |
+| --- | --- | --- |
+| unedited | 3.75 | |
+| A as shipped in 20261216.01 | 5.85 | |
+| A with refitted constants | 2.33 | fitted on the same pictures |
+| fixed recipe | 1.97 | 5-fold cross-validated |
+| **C** | **1.80** | 5-fold cross-validated |
+| C after the highlight limit | 1.76 | fitted on the same pictures |
 
-## Side measures
+A darkens photos the iPhone brightens: it moves the median to middle grey in both directions, sets no Brightness
+and raises the colours too little. C is weakest on sunsets; three training pictures are too few for a rule of their own.
 
-Distance to the iPhone result at 2048 px, mean over the pictures (ΔE2000 per pixel; clipping and P99 at the
-512 px size of the measure image). SSIMULACRA2: SKIP, no `ssimulacra2` binary on the build machine.
+## Blind comparison: the rule
 
-| Split | Version | ΔE mean | ΔE p95 | Clipped share change | P99 luminance |
-| --- | --- | --- | --- | --- | --- |
-| test (19) | original | 4.11 | 7.69 | 0 | 0.771 |
-| test (19) | A | 5.42 | 8.97 | -0.0236 | 0.695 |
-| test (19) | B | 3.06 | 6.11 | -0.0136 | 0.760 |
-| test (19) | iPhone | 0 | 0 | -0.0098 | 0.780 |
-| train (37) | original | 3.98 | 7.69 | 0 | 0.801 |
-| train (37) | A | 6.18 | 10.05 | -0.0147 | 0.686 |
-| train (37) | B | 3.05 | 6.03 | -0.0158 | 0.790 |
-| train (37) | iPhone | 0 | 0 | -0.0178 | 0.808 |
+Set on 2026-12-22, before any result. 24 sheets with new pictures; each shows the original, the iPhone result, A and C
+in random order. Per sheet the owner names the favourites (several on a tie, or none) and every picture that is too bright.
 
-B is closer to the iPhone, A is darker in the highlights; in the blind check neither was preferred.
+C wins when all three hold:
+
+- C is a favourite on at least 7 of the 24 sheets.
+- C is a favourite at least as often as the iPhone result.
+- At most 2 results of C are too bright.
+
+If only the first and the third hold, C beats A but not the iPhone, and the owner decides. Otherwise there is no
+release. The commands are in [auto-measurements.md](../auto-measurements.md).
+
+## Blind check of 2026-12-16
+
+19 test pictures, methods A and B (a chain of stages with ridge regressions, since removed): favourite on 9 sheets was
+the iPhone result, on 2 each A, B and the original, on 4 none. A and B tied, so A shipped as the simpler method.
 
 ## Highlight limit
 
-`protect` in `auto.json` holds for every method: Auto may not let the share of clipped pixels (max(R, G, B) ≥
-code 250) of the measure image grow by more than `maxClipIncrease`, and a raised exposure stops where the 99th
-percentile of the luminance reaches `p99Limit`.
+Each method has its own `protect`: the one at the top of `auto.json` belongs to A, C brings its own. Auto may not let the share of clipped pixels (max(R, G, B) ≥
+code 250) of the measure image grow by more than `maxClipIncrease`, and the 99th percentile of the
+luminance has the limit `p99Limit`: A applies it to a raised exposure, C to any result that is brighter there than the
+photo without Auto.
+
+Method C:
+
+- `maxClipIncrease` 0.002: 0.2 % of the pixels. The limit of A takes the recipe back on 5 of the 33 training pictures
+  and does not tell the too bright iPhone results from the others. An assumption until the owner confirms it; the
+  blind comparison tests it.
+- `p99Limit` 0.9468, as for A.
+
+Method A:
 
 - `p99Limit` 0.9468: P99 of the iPhone results. The four results the owner called too bright (claude-post
   e1d-2wv, 2026-12-16: IMG_3985, IMG_3979, IMG_3946, IMG_3949) should lie above, the other results where the
@@ -60,7 +70,10 @@ percentile of the luminance reaches `p99Limit`.
 
 ## The slider set W
 
-`sliders` in `auto.json`: exposure, brilliance, brightness, black_point, saturation, vibrance, tint. The pairs
+C sets the sliders of A and those of its recipe (`sliders` in the block `c`), so one tap also replaces an Exposure set
+by hand or by an earlier Auto, and a hand Warmth.
+
+`sliders` at the top of `auto.json`, for A: exposure, brilliance, brightness, black_point, saturation, vibrance, tint. The pairs
 carry no slider values (the iPhone exports only the rendered image), so `bench/auto_fit.py` fits the slider
 models of [point-tone.md](point-tone.md) and [point-colour.md](point-colour.md) to each pair (56 pairs, 4 in Adobe
 RGB or ProPhoto skipped; remaining distance 1.38 ΔE2000 on average). W holds the sliders the iPhone moved on at
@@ -69,8 +82,18 @@ Warmth of +50 stays.
 
 ## Where each constant comes from
 
-Section `a` of `auto.json`. "By hand" means chosen in the plan and checked on five training pictures, never
-optimised in a loop. No constant comes from another app.
+No constant comes from another app.
+
+Section `c` of `auto.json`:
+
+| Constant | Value | Origin |
+| --- | --- | --- |
+| `recipe` | 8 sliders | fitted to the 33 training pairs by `python3 bench/auto_fit.py recipe`; Highlights and Shadows fell out because the cross-validation is at most 0.01 worse without them |
+| `light`, `colour` | mean, std, weights, intercept | the two linear models (ridge, λ = 1) of the same command |
+| `maxStrength` | 4 | by hand |
+
+Section `a`. "By hand" means chosen in the plan and checked on five training pictures, never
+optimised in a loop.
 
 | Constant | Value | Origin |
 | --- | --- | --- |
@@ -104,4 +127,4 @@ python3 bench/auto_ab.py sheet --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fru
 python3 bench/auto_ab.py check --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --method a
 ```
 
-The run of the check (commit 6b44f78) still measured B; `bench/auto_ab.py` now measures A only.
+`run` measures both methods on every pair. Do not run it on this series to tune C: it holds the test pictures too.

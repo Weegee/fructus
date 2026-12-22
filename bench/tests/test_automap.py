@@ -227,21 +227,22 @@ class CheckFileTest(unittest.TestCase):
         data = json.loads(automap.CHECK_PATH.read_text(encoding="utf-8"))
         cfg = automap.load()
         self.assertEqual(data["method"], cfg["method"])
-        self.assertEqual(len(data["cases"]), 8)
+        self.assertEqual([case["method"] for case in data["cases"]], ["a"] * 8 + ["c"] * 8)
         for case in data["cases"]:
             calls = iter(case["calls"])
+            name = f"{case['method']}: {case['name']}"
 
-            def measure(sliders, calls=calls, name=case["name"]):
+            def measure(sliders, calls=calls, name=name):
                 call = next(calls)
                 self.assertEqual(dict(sliders), call["sliders"], name)
                 return np.array(call["rgba"], np.float32).reshape(call["height"], call["width"], 4)
 
             values, raw = automap.compute_raw(measure, case["current"], case["primaries"], case["exposureBiasEv"],
-                                              case["gainMap"], cfg)
-            self.assertIsNone(next(calls, None), case["name"])
-            self.assertEqual(values, case["values"], case["name"])
+                                              case["gainMap"], cfg, case["method"])
+            self.assertIsNone(next(calls, None), name)
+            self.assertEqual(values, case["values"], name)
             for key, v in case["raw"].items():
-                self.assertAlmostEqual(raw[key], v, delta=1e-9, msg=f"{case['name']}: {key}")
+                self.assertAlmostEqual(raw[key], v, delta=1e-9, msg=f"{name}: {key}")
 
 
 if __name__ == "__main__":

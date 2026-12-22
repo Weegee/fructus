@@ -1,7 +1,7 @@
 {
   "comment": "Auto: the sliders it sets and the constants of its method; read by AutoAdjust.kt in core/render and bench/automap.py, checked against bench/reference/auto-check.json.",
   "version": 1,
-  "method": "a",
+  "method": "c",
   "sliders": ["exposure", "brilliance", "brightness", "black_point", "saturation", "vibrance", "tint"],
   "protect": {"clipCode": 250, "maxClipIncrease": 0.00012, "p99Limit": 0.9468},
   "a": {

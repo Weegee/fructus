@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed: **Auto** now brightens the mid tones and strengthens the colours a little. Before, it often made photos darker.
+
 ## 20261216.01 (2026-12-16)
 
 - New: **Auto** on the Adjust tab sets light and colour for the photo in one tap; every slider stays adjustable and Undo takes it back.

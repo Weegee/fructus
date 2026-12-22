@@ -484,12 +484,12 @@ def _seven(a: np.ndarray) -> np.ndarray:
 
 
 def check_file(renderer, cfg: dict | None = None) -> dict:
-    """The content of bench/reference/auto-check.json: per case every call of `measure` (the requested slider
-    values and the image it gave), the values before rounding and the result."""
+    """The content of bench/reference/auto-check.json: every scene with every method, and per case every call
+    of `measure` (the requested slider values and the image it gave), the values before rounding and the result."""
     import fructus_render as fr
     cfg = cfg or load()
     cases = []
-    for scene in check_scenes():
+    for method, scene in ((m, s) for m in ("a", "c") for s in check_scenes()):
         src = _small(scene["image"])
         h, w = src.shape[:2]
         rgba = np.dstack([src, np.ones((h, w))]).astype(np.float32)
@@ -503,11 +503,11 @@ def check_file(renderer, cfg: dict | None = None) -> dict:
             return m
 
         bias, gain_map = scene.get("exposureBiasEv", 0.0), scene.get("gainMap", False)
-        values, raw = compute_raw(measure, scene["current"], primaries, bias, gain_map, cfg)
+        values, raw = compute_raw(measure, scene["current"], primaries, bias, gain_map, cfg, method)
         for key, v in raw.items():
             if abs((v - math.floor(v)) - 0.5) < HALF_STEP_GAP:
-                raise ValueError(f"case {scene['name']}: {key} = {v} lies on a half step; change the scene")
-        cases.append({"name": scene["name"], "current": scene["current"], "primaries": primaries,
+                raise ValueError(f"case {scene['name']}, method {method}: {key} = {v} lies on a half step; change the scene")
+        cases.append({"method": method, "name": scene["name"], "current": scene["current"], "primaries": primaries,
                       "exposureBiasEv": bias, "gainMap": gain_map, "calls": calls,
                       "raw": {k: float(v) for k, v in raw.items()}, "values": values})
     return {"comment": "Auto on small synthetic sources, written by `automap.py check-file --write`; AutoAdjustTest.kt "
@@ -559,7 +559,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote {len(data['cases'])} cases to {CHECK_PATH}")
             else:
                 for case in data["cases"]:
-                    print(f"{case['name']:<14} {len(case['calls'])} measures  {json.dumps(case['values'])}")
+                    print(f"{case['method']}  {case['name']:<14} {len(case['calls'])} measures  {json.dumps(case['values'])}")
             return 0
         if args.command == "calibrate":
             table = calibrate(fr.Renderer(), cfg)

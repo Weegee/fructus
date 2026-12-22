@@ -37,27 +37,33 @@ class AutoResult(val values: Map<String, Int>, val raw: Map<String, Double>)
  * ([GlesRenderer.measure]), linear light after the local and tone passes. The measure image is taken with every
  * slider of W at 0 and every other slider as the person set it, so a second Auto in a row gives the same values.
  *
- * Method "a" computes every value in one pass from statistics of that image (median to mid grey for Exposure,
- * clip shares for Black Point, mid-tone chroma for Vibrance, shades of grey for Tint), then shrinks the values
- * until the highlight limit of `protect` holds. `bench/automap.py` is the twin of this class;
+ * Method "c", the one `auto.json` names, multiplies one recipe of slider values by two strengths per photo, one
+ * for light and one for colour; two linear models read them from L* percentiles and the mean chroma of that image.
+ * Method "a", kept for comparison, computes every value in one pass from statistics of the image (median to mid
+ * grey for Exposure, clip shares for Black Point, mid-tone chroma for Vibrance, shades of grey for Tint). Both then
+ * shrink the values until the highlight limit of their `protect` holds. `bench/automap.py` is the twin of this class;
  * `bench/reference/auto-check.json` binds the two. The rules match it exactly: double precision, percentiles
  * with linear interpolation, rounding as floor(x + 0.5), block means with a whole factor.
  *
  * [slidersJson] is `shader/sliders.json`, for the colour shift of Warmth and Tint.
+ * [method] overrides the method `auto.json` names, for a comparison.
  */
-class AutoAdjust(json: String, slidersJson: String) {
+class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
     private val root = MiniJson.parse(json) as Map<*, *>
+    private val method = method ?: root["method"] as String
+
+    init {
+        require(this.method == "a" || this.method == "c") { "unknown method \"${this.method}\" in auto.json" }
+    }
+
+    /** The block of the method in use; its slider list and highlight limits go before those at the top. */
+    private val own = root[this.method] as Map<*, *>
     private val a = root["a"] as Map<*, *>
-    private val protect = root["protect"] as Map<*, *>
-    private val method = root["method"] as String
+    private val protect = (own["protect"] ?: root["protect"]) as Map<*, *>
     private val colourShift = (MiniJson.parse(slidersJson) as Map<*, *>)["colourShift"] as Map<*, *>
 
     /** The sliders Auto sets (W), with the keys of `Adjustment.key`. */
-    val sliders: List<String> = (root["sliders"] as List<*>).map { it as String }
-
-    init {
-        require(method == "a") { "unknown method \"$method\" in auto.json" }
-    }
+    val sliders: List<String> = ((own["sliders"] ?: root["sliders"]) as List<*>).map { it as String }
 
     private fun num(key: String) = (a[key] as Number).toDouble()
 
@@ -131,11 +137,12 @@ class AutoAdjust(json: String, slidersJson: String) {
         }
         val zeroed = input.current.filter { (k, v) -> k !in sliders && v != 0 }
         val first = Pixels(cachedMeasure(zeroed))
-        var raw = rulesA(first, input) { early ->
+        val hint = { early: Map<String, Double> ->
             val values = early.filter { (k, v) -> k in sliders && rnd(v) != 0 }.mapValues { rnd(it.value) }
             val key = (zeroed + values).filterValues { it != 0 }.toSortedMap()
             if (key !in cached) prepare(key)
         }
+        var raw = if (method == "a") rulesA(first, input, hint) else rulesC(first, input.primaries, hint)
         raw = protectClipping(cachedMeasure, zeroed, first, raw, input.primaries)
         val values = LinkedHashMap<String, Int>()
         val rawW = LinkedHashMap<String, Double>()
@@ -353,9 +360,64 @@ class AutoAdjust(json: String, slidersJson: String) {
         return ev
     }
 
+    // -- method C ---------------------------------------------------------------------------------------
+
+    /** One recipe of slider values, its light and its colour part each scaled by a strength read from the picture. */
+    private fun rulesC(m: Pixels, primaries: Primaries, early: (Map<String, Double>) -> Unit): LinkedHashMap<String, Double> {
+        val n = m.width * m.height
+        val lightness = DoubleArray(n)
+        val chroma = DoubleArray(n)
+        slices(n) { from, until -> labInto(lightness, chroma, from, until, m.rgba, primaries) }
+        val ls = Ranks(lightness, doubleArrayOf(25.0, 50.0, 75.0))
+        val l50 = ls.percentile(50.0)
+        var sum = 0.0
+        for (c in chroma) sum += c
+        val light = strength("light", doubleArrayOf(ls.percentile(25.0), l50, ls.percentile(75.0)))
+        val colour = strength("colour", doubleArrayOf(l50, sum / n))
+        val raw = LinkedHashMap<String, Double>()
+        for ((name, value) in own["recipe"] as Map<*, *>) {
+            val key = name as String
+            val factor = if (key in LIGHT_KEYS) light else if (key in COLOUR_KEYS) colour else 1.0
+            raw[key] = clamp((value as Number).toDouble() * factor, -100.0, 100.0)
+        }
+        early(EARLY.associateWith { raw[it] ?: 0.0 })
+        return raw
+    }
+
+    /** The linear model [name] of the method on [features], held to 0..maxStrength. */
+    private fun strength(name: String, features: DoubleArray): Double {
+        val model = own[name] as Map<*, *>
+        fun list(key: String) = (model[key] as List<*>).map { (it as Number).toDouble() }
+        val mean = list("mean")
+        val std = list("std")
+        val weights = list("weights")
+        var x = (model["intercept"] as Number).toDouble()
+        for (i in features.indices) x += weights[i] * ((features[i] - mean[i]) / std[i])
+        return clamp(x, 0.0, (own["maxStrength"] as Number).toDouble())
+    }
+
+    /** L* and the chroma of the pixels [from] until [until] in CIELAB (D65), as bench/auto/colour.py. */
+    private fun labInto(lightness: DoubleArray, chroma: DoubleArray, from: Int, until: Int, rgba: FloatArray, primaries: Primaries) {
+        val m = if (primaries == Primaries.DISPLAY_P3) P3_TO_XYZ else SRGB_TO_XYZ
+        val (m0, m1, m2) = m
+        for (i in from until until) {
+            val r = max(rgba[i * 4].toDouble(), 0.0)
+            val g = max(rgba[i * 4 + 1].toDouble(), 0.0)
+            val b = max(rgba[i * 4 + 2].toDouble(), 0.0)
+            val fx = labCurve((m0[0] * r + m0[1] * g + m0[2] * b) / WHITE_D65[0])
+            val fy = labCurve((m1[0] * r + m1[1] * g + m1[2] * b) / WHITE_D65[1])
+            val fz = labCurve((m2[0] * r + m2[1] * g + m2[2] * b) / WHITE_D65[2])
+            lightness[i] = 116.0 * fy - 16.0
+            chroma[i] = norm(500.0 * (fx - fy), 200.0 * (fy - fz))
+        }
+    }
+
+    // -- the highlight limit of every method ------------------------------------------------------------
+
     /** While the values let the share of clipped pixels grow by more than maxClipIncrease, or a raised exposure
      *  ends with the 99th percentile above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK;
-     *  after CLIP_STEPS rounds those values are 0. */
+     *  after CLIP_STEPS rounds those values are 0. Method C raises no exposure: there the result is too bright when
+     *  its 99th percentile lies above p99Limit and above that of the image without Auto. */
     private fun protectClipping(
         measure: (Map<String, Int>) -> MeasureImage,
         base: Map<String, Int>,
@@ -367,12 +429,18 @@ class AutoAdjust(json: String, slidersJson: String) {
         val luma = luma(primaries)
         // [first] is the measure image of [base]: the one the rules were computed from.
         val before = first.clipped(code)
+        val startP99 = if (method == "c") percentile(first.luminance(luma), 99.0) else null
         val raw = LinkedHashMap(start)
         for (step in 0..CLIP_STEPS) {
             val values = raw.filter { (k, v) -> k in sliders && rnd(v) != 0 }.mapValues { rnd(it.value) }
             // No value left: this is the image of [base] again.
             val px = if (values.isEmpty()) first else Pixels(measure(base + values))
-            val tooBright = (values["exposure"] ?: 0) > 0 && percentile(px.luminance(luma), 99.0) > guard("p99Limit")
+            val tooBright = if (startP99 != null) {
+                val p99 = percentile(px.luminance(luma), 99.0)
+                p99 > guard("p99Limit") && p99 > startP99
+            } else {
+                (values["exposure"] ?: 0) > 0 && percentile(px.luminance(luma), 99.0) > guard("p99Limit")
+            }
             if (px.clipped(code) - before <= guard("maxClipIncrease") && !tooBright) break
             for (key in raw.keys.toList()) {
                 val v = raw.getValue(key)
@@ -487,6 +555,23 @@ class AutoAdjust(json: String, slidersJson: String) {
         /** Values that only darken the bright end, when negative: the protection leaves them as they are. */
         val DARKENING = setOf("exposure", "brightness", "highlights")
 
+        /** The sliders the light and the colour strength of method C scale; the others of its recipe are fixed. */
+        val LIGHT_KEYS = setOf("brilliance", "brightness", "contrast", "highlights", "shadows", "black_point")
+        val COLOUR_KEYS = setOf("saturation", "vibrance")
+
+        // Linear RGB to CIE XYZ (D65), the numbers of bench/auto/colour.py.
+        val SRGB_TO_XYZ = arrayOf(
+            doubleArrayOf(0.4123907992659593, 0.35758433938387796, 0.18048078840183435),
+            doubleArrayOf(0.21263900587151024, 0.7151686787677559, 0.07219231536073374),
+            doubleArrayOf(0.01933081871559182, 0.11919477979462596, 0.950532152249661),
+        )
+        val P3_TO_XYZ = arrayOf(
+            doubleArrayOf(0.486570948648216, 0.26566769316909306, 0.1982172852343625),
+            doubleArrayOf(0.2289745640697487, 0.6917385218365063, 0.079286914093745),
+            doubleArrayOf(-3.9720755169334855e-17, 0.04511338185890263, 1.043944368900976),
+        )
+        val WHITE_D65 = DoubleArray(3) { SRGB_TO_XYZ[it].sum() }
+
         val LUMA_SRGB = doubleArrayOf(0.2126, 0.7152, 0.0722)
         val LUMA_P3 = doubleArrayOf(0.2290, 0.6917, 0.0793)
 
@@ -528,6 +613,9 @@ class AutoAdjust(json: String, slidersJson: String) {
         fun rnd(x: Double): Int = floor(x + 0.5).toInt()
 
         fun clamp(x: Double, lo: Double, hi: Double) = if (x < lo) lo else if (x > hi) hi else x
+
+        /** The curve of CIELAB. */
+        fun labCurve(t: Double) = if (t > 216.0 / 24389.0) cbrt(t) else (24389.0 / 27.0 * t + 16.0) / 116.0
 
         fun log2(x: Double) = ln(x) / ln(2.0)
 
