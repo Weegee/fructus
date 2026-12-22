@@ -76,8 +76,8 @@ Change from B2: frame and pencil stay (heavy outline container, solid pencil cut
 degrees). The apple is solid with a slim stem leaning right, one leaf on the left attached to the
 stem, a crescent highlight cut out at the upper left and a small notch at the base; no bite. It is
 drawn from scratch and differs from the famous mark in leaf side, attached leaf, stem lean, highlight
-and the container (research P8: differ in silhouette, construction and details; no ruling covers this
-combination, so the legal side is UNVERIFIED).
+and the container, following research P8 (differ in silhouette, construction and details). This
+describes the drawing; it is not a legal assessment.
 
 The real system is the keyline grid and the pixel legibility rules; the golden ratio is used only where
 it does not fight them (research P5.5: weak evidence, no icon studies).
@@ -129,4 +129,4 @@ Checklist result (research, final checklist):
 | Pixel snapping of small sizes [P4.2] | not done (vector draft only) |
 | Familiar, concrete, simple motif [P6] | pass by construction; 5-second test UNVERIFIED |
 | One grid, stroke, radius, palette for the family [P7.1] | pass for Fructus; other apps not built yet |
-| Apple and KDE variants, silhouette versus famous marks [P8] | Apple and KDE not built; silhouette differs, UNVERIFIED legally |
+| Apple and KDE variants, silhouette versus famous marks [P8] | Apple and KDE not built; silhouette differs; no legal assessment |

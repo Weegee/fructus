@@ -49,7 +49,14 @@ Error in dE_ok x 100 over the whole cube:
   for input L 0.35 to 0.7), not the grey axis. A tone curve per Oklab L, per luminance ratio or per channel
   gave 5.5, 5.3 and 5.0 on tone alone, so the domain is not the cause; the filter's lightness depends on hue and
   chroma more than the 12 sectors express. A sector gain on L would be the next parameter.
-- The tables carry the P3 container and the 4:2:0 chroma of the exports (ASSUMED to explain part of the error at saturated corners); the table method's own error is 0.05 to 0.17 mean on synthetic data (measurements-evidence.md).
+- The tables are fitted to Display P3 exports, which cannot hold colours outside P3; `look.frag` does
+  not clip, and the errors above count that. With its output clipped to P3, the mean error of the
+  saturated nodes (largest minus smallest input code at least 0.75) falls from 3.24 to 2.83 for look 1,
+  2.80 to 2.54 for look 2 and 2.89 to 2.67 for look 3; looks 4, 11 and 12 do not change.
+  `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/filter_p3_corners.py .`
+  (script outside the repository, run from its root).
+- The table method models the 4:2:0 chroma of the exports; its own error is 0.05 to 0.17 mean on
+  synthetic data (measurements-evidence.md).
 
 ## Timing
 
@@ -119,16 +126,20 @@ Changes and why:
 Goal: skin a little warmer and healthier, the body more defined, never unreal. Only an own photo of the user was
 used (the stock photos are no longer the basis); its sheets, renders and numbers stay outside the repository.
 
-What the research gave (own words; V = verified in the source read, A = assumed, U = unverified):
+What the research gave (own words; V = verified in the source read):
 
 | Finding | Effect on the filter | Source |
 | --- | --- | --- |
 | People raise skin colour a little when asked to make a face look healthier: about +1.2 in L*, +1.6 to +2.4 in a*, +1.3 to +5.3 in b* (V) | the warm pull is sized to give +1 in a* and +2 in b* at Gym 100; lightness is not lowered much (skin darkening 5 % to 1 %) | https://pmc.ncbi.nlm.nih.gov/articles/PMC2780675, https://pmc.ncbi.nlm.nih.gov/articles/PMC2659803, https://pmc.ncbi.nlm.nih.gov/articles/PMC6594203 |
 | A colour change of a face is noticed from about 1.5 in dE*ab, lightness is the most sensitive axis (V, simulated faces) | the shift stays small; Gym 50 is near the threshold | https://www.jstage.jst.go.jp/article/jpr/62/4/62_503/_article |
-| Skin hue sits on one line for all skin tones, moves should be small; the line is at about 32 degrees in Oklab (A: converted by hand, no source states it) | window centred at 32 degrees, pull towards 40, hard limit 46 | https://bottosson.github.io/posts/oklab/ |
+| Skin hue sits on one line for all skin tones, moves should be small. Converted to Oklab, the video skin tone line lies at 40 to 57 degrees, depending on the vectorscope axes (computed, note below) | pull towards 40, hard limit 46; the window centre of 32 follows the own photo (below), not this line | https://bottosson.github.io/posts/oklab/ |
 | Retouchers get definition by burning shadows that exist and by restrained mid-frequency contrast (unsharp mask at 5 to 20 % amount and 30 to 100 px radius, clarity up to about +15, skin at 0 to -10) (V) | local contrast on luma only, guide scale 5 % of the long edge, taken back on skin only to a small degree | https://fstoppers.com/lightroom/enhance-muscle-definition-burning-directly-lightroom-43412, https://fstoppers.com/post-production/5-reasons-your-photos-look-fake-and-how-fix-them-720150, https://cdn.cambridgeincolour.com/tutorials/local-contrast-enhancement.htm |
 | Tells of over-processing: halos at strong edges, crunchy beard and hair, plastic skin, orange skin (saturation +40), crushed blacks (V) | halo limit and noise threshold on the sharpening, texture kept on skin, hue limit, shadow offsets capped | https://fstoppers.com/lightroom/10-lightroom-mistakes-are-ruining-your-photos-900338 |
 | Halos come from a smoothed base layer that is wrong at an edge; the guided filter keeps edges and stays stable even at five times detail (V) | edge-aware guide (guided filter) kept; no large-radius Gaussian | https://people.csail.mit.edu/fredo/comp-photo-book/05-edges-matter-07-guided-image-filtering.html, https://ar5iv.labs.arxiv.org/html/1505.00996 |
+
+The hue of the line: 123 degrees in Cb/Cr gives 40 (Rec. 601) or 44 to 46 (Rec. 709), the NTSC I axis 54
+to 57 (`python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/skin_line_hue.py .`,
+script outside the repository, run from its root).
 
 No study was found that tests contrast, tan or sharpness on male body photos, and no source gives warm-grade or
 vignette values for physique photos (gaps; the numbers above are tuned by eye). The sources conflict on tans: one
