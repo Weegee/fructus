@@ -20,7 +20,10 @@ The tables below are the run before the colour fix; the fixed `mod` and `det` ar
   Ideas: the tone equalizer and its guided-filter mask (darktable, GPL-3.0-or-later), the guided filter and its
   upsampling (He et al. 2010, He and Sun 2015), the local Laplacian filter (Paris et al. 2011, Aubry et al.
   2014), non-local means (Buades et al. 2005), the a trous wavelet (Starck and Murtagh). No IPOL code.
-  UNVERIFIED: whether patents cover the local Laplacian filter or other candidates; not checked.
+  Patents: the local Laplacian filter lost the comparison and is not in the app, only in `bench/candidates/`. A
+  search on 2026-12-22 found no patent on the filter itself, but could not read the US claims or any legal status,
+  so it clears nothing; repeat it in the registers before the filter goes into the app. No patent search was made
+  for the other candidates.
 
 ## Candidates
 

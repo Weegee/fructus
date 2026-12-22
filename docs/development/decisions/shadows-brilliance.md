@@ -65,8 +65,8 @@ At ±100, equal mean luminance change as the phone (details and all values: [loc
   size works. `llf` differs by about 1 code.
 - **Brilliance -:** `te` crushes the dark mid tones (12 to 15 % of the pixels newly at 0 or 255), `mod` 22 % at
   -100 because its table is scaled to 2.8 times the measured -50.
-- **Licences:** all code is new, GPL-3.0-or-later; ideas from darktable and papers (see evidence). UNVERIFIED:
-  patents on the local Laplacian filter.
+- **Licences:** all code is new, GPL-3.0-or-later; ideas from darktable and papers (see evidence). The local
+  Laplacian filter is not in the app, only in the bench (patent search: [local-measurement.md](local-measurement.md)).
 
 ## Open
 

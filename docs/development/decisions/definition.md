@@ -42,7 +42,8 @@ Equal mean absolute change at edges, star and lines as the phone (all values: [l
   leaves out the width, like the phone.
 - **Noise:** both amplify noise more than the phone (1.87 and 1.58 against 1.45 at 100), `det` most.
 - **Preview and export:** `det` 0.33, `llf` 0.95 codes mean.
-- **Licences:** new GPL-3.0-or-later code. UNVERIFIED: patents on the local Laplacian filter.
+- **Licences:** new GPL-3.0-or-later code. The local Laplacian filter is not in
+  the app, only in the bench (patent search: [local-measurement.md](local-measurement.md)).
 
 ## Open
 
