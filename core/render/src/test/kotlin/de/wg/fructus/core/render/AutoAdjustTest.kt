@@ -108,6 +108,54 @@ class AutoAdjustTest {
         assertTrue(total(0.97f) < total(0.95f))
     }
 
+    /**
+     * auto.json with a block `rich` of the test's own making: block `c` with [recipe] in place of its own, so that no
+     * test hangs on the numbers the shipped `rich` block holds.
+     */
+    private fun withRich(recipe: String? = null): String {
+        val root = autoJson.substringBefore("\n  \"rich\": {").trimEnd().removeSuffix(",").removeSuffix("\n}")
+        var block = root.substring(root.indexOf("\n  \"c\": {")).replaceFirst("\"c\"", "\"rich\"")
+        if (recipe != null) block = block.replace(Regex("\"recipe\": \\{[^}]*\\}"), "\"recipe\": $recipe")
+        return "$root,$block\n}\n"
+    }
+
+    /** A flat mid grey that stays as it is: no rule of the highlight limit ever shrinks anything on it. */
+    private val grey: (Map<String, Int>) -> MeasureImage = { MeasureImage(8, 8, FloatArray(8 * 8 * 4) { 0.2f }) }
+
+    private val plain = AutoInput(emptyMap(), Primaries.SRGB, 0.0, false)
+
+    @Test
+    fun theShippedFileHasTheBlockOfRich() {
+        val rich = AutoAdjust(autoJson, slidersJson, "rich")
+        assertEquals(rich.sliders, rich.compute(plain, grey).values.keys.toList())
+    }
+
+    /** Warmth and Tint are not scaled by a strength, so their values are those of the recipe. */
+    @Test
+    fun richComputesFromItsOwnBlock() {
+        val json = withRich("{\"warmth\": 7.0, \"tint\": 9.0}")
+        val rich = AutoAdjust(json, slidersJson, "rich").compute(plain, grey).values
+        assertEquals(7, rich["warmth"])
+        assertEquals(9, rich["tint"])
+        assertEquals(0, rich["brilliance"])
+        val bright = AutoAdjust(json, slidersJson, "c").compute(plain, grey).values
+        assertEquals(AutoAdjust(autoJson, slidersJson, "c").compute(plain, grey).values, bright)
+    }
+
+    /** With the numbers of `c` in its block, Rich gives what C gives, also where the highlight limit takes over. */
+    @Test
+    fun richFollowsTheRulesOfC() {
+        val json = withRich()
+        val rich = AutoAdjust(json, slidersJson, "rich")
+        val bright = AutoAdjust(json, slidersJson, "c")
+        for (level in listOf(0.2f, 0.95f, 0.97f)) {
+            val measure = { sliders: Map<String, Int> ->
+                MeasureImage(8, 8, FloatArray(8 * 8 * 4) { if (sliders.isEmpty()) 0.955f else level })
+            }
+            assertEquals("level $level", bright.compute(plain, measure).raw, rich.compute(plain, measure).raw)
+        }
+    }
+
     @Test
     fun anUnknownMethodIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { AutoAdjust(autoJson, slidersJson, "b") }

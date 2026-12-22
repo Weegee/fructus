@@ -39,6 +39,7 @@ class AutoResult(val values: Map<String, Int>, val raw: Map<String, Double>)
  *
  * Method "c", the one `auto.json` names, multiplies one recipe of slider values by two strengths per photo, one
  * for light and one for colour; two linear models read them from L* percentiles and the mean chroma of that image.
+ * Method "rich" follows the rules of "c" with the numbers of its own block; the app offers the two as styles.
  * Method "a", kept for comparison, computes every value in one pass from statistics of the image (median to mid
  * grey for Exposure, clip shares for Black Point, mid-tone chroma for Vibrance, shades of grey for Tint). Both then
  * shrink the values until the highlight limit of their `protect` holds. `bench/automap.py` is the twin of this class;
@@ -46,14 +47,14 @@ class AutoResult(val values: Map<String, Int>, val raw: Map<String, Double>)
  * with linear interpolation, rounding as floor(x + 0.5), block means with a whole factor.
  *
  * [slidersJson] is `shader/sliders.json`, for the colour shift of Warmth and Tint.
- * [method] overrides the method `auto.json` names, for a comparison.
+ * [method] overrides the method `auto.json` names: the app's style, or a comparison.
  */
 class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
     private val root = MiniJson.parse(json) as Map<*, *>
     private val method = method ?: root["method"] as String
 
     init {
-        require(this.method == "a" || this.method == "c") { "unknown method \"${this.method}\" in auto.json" }
+        require(this.method in METHODS) { "unknown method \"${this.method}\" in auto.json" }
     }
 
     /** The block of the method in use; its slider list and highlight limits go before those at the top. */
@@ -416,7 +417,7 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
 
     /** While the values let the share of clipped pixels grow by more than maxClipIncrease, or a raised exposure
      *  ends with the 99th percentile above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK;
-     *  after CLIP_STEPS rounds those values are 0. Method C raises no exposure: there the result is too bright when
+     *  after CLIP_STEPS rounds those values are 0. Methods C and Rich raise no exposure: there the result is too bright when
      *  its 99th percentile lies above p99Limit and above that of the image without Auto. */
     private fun protectClipping(
         measure: (Map<String, Int>) -> MeasureImage,
@@ -429,7 +430,7 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
         val luma = luma(primaries)
         // [first] is the measure image of [base]: the one the rules were computed from.
         val before = first.clipped(code)
-        val startP99 = if (method == "c") percentile(first.luminance(luma), 99.0) else null
+        val startP99 = if (method != "a") percentile(first.luminance(luma), 99.0) else null
         val raw = LinkedHashMap(start)
         for (step in 0..CLIP_STEPS) {
             val values = raw.filter { (k, v) -> k in sliders && rnd(v) != 0 }.mapValues { rnd(it.value) }
@@ -533,6 +534,9 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
     }
 
     private companion object {
+        /** The blocks of `auto.json` this class computes: "a" by its own rules, the others by those of "c". */
+        val METHODS = setOf("a", "c", "rich")
+
         const val SHADOW_EDGE = 128
         const val WB_EDGE = 128
         const val WB_STEPS = 6
