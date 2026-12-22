@@ -8,6 +8,21 @@ val fructusVersion = providers.gradleProperty("fructus.versionName").get()
 // Set for a local build beside the installed app; such a build is "Fructus Dev" with its own icon colours (src/dev/res).
 val appIdSuffix = providers.gradleProperty("fructus.appIdSuffix").orNull
 
+// 2_030_000_000 + MAJOR * 1_000_000 + MINOR * 1_000 + PATCH: above every date-based code released up to 2026121601,
+// so installed copies update, and within Google Play's limit. tools/check-release.sh repeats the formula.
+fun versionCodeOf(version: String): Int {
+    fun reject(reason: String): Nothing = throw GradleException("fructus.versionName '$version' $reason")
+    val number = "(0|[1-9][0-9]*)"
+    val parts = Regex("$number\\.$number\\.$number").matchEntire(version)?.destructured?.toList()?.map { it.toBigInteger() }
+        ?: reject("is not MAJOR.MINOR.PATCH, for example 0.3.0 (no pre-release or build suffix, no leading zeros).")
+    val (major, minor, patch) = parts
+    val thousand = 1_000.toBigInteger()
+    if (minor >= thousand || patch >= thousand) reject("has a MINOR or PATCH above 999.")
+    val code = 2_030_000_000.toBigInteger() + major * thousand * thousand + minor * thousand + patch
+    if (code > 2_100_000_000.toBigInteger()) reject("gives versionCode $code, above the limit 2100000000.")
+    return code.toInt()
+}
+
 android {
     namespace = "de.wg.fructus"
     compileSdk {
@@ -20,7 +35,7 @@ android {
         minSdk = 37
         targetSdk = 37
         versionName = fructusVersion
-        versionCode = fructusVersion.replace(".", "").toInt()
+        versionCode = versionCodeOf(fructusVersion)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {

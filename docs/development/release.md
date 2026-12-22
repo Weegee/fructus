@@ -1,8 +1,10 @@
 # Make a release
 
 A release is an APK on a GitHub release, signed by CI. Nobody signs on a laptop. The tag is
-`vYYYYMMDD.NN`, the same digits as `fructus.versionName` in `gradle.properties`; the build derives the
-version code from them (digits without the dot).
+`vMAJOR.MINOR.PATCH` ([SemVer](https://semver.org/)), `v` plus `fructus.versionName` in `gradle.properties`, for
+example `v0.3.0`. The build derives the version code from it:
+`2030000000 + MAJOR*1000000 + MINOR*1000 + PATCH`, so 0.3.0 is 2030003000. MINOR and PATCH go up to 999, the code
+up to 2100000000; pre-release and build suffixes are refused.
 
 ## How it works
 
@@ -38,12 +40,12 @@ Use it for every new version first, so you see the asset and the update path bef
 
 1. On `master`, run `make check` and walk through [device-checks.md](device-checks.md) with a debug or
    smoke build.
-2. Set `fructus.versionName` to `YYYYMMDD.NN` in `gradle.properties` and give the top block of
+2. Set `fructus.versionName` to `MAJOR.MINOR.PATCH` in `gradle.properties` and give the top block of
    `CHANGELOG.md` that version and date. Commit and push to `master`.
 3. Create the pre-release; this creates the tag on the pushed commit and starts the workflow:
 
    ```sh
-   gh release create vYYYYMMDD.NN --target master --prerelease --title YYYYMMDD.NN --notes-file notes.md
+   gh release create vMAJOR.MINOR.PATCH --target master --prerelease --title MAJOR.MINOR.PATCH --notes-file notes.md
    gh run list -R Weegee/fructus -w release.yml -L 1
    ```
 
@@ -52,7 +54,7 @@ Use it for every new version first, so you see the asset and the update path bef
 4. Check the assets and the fingerprint:
 
    ```sh
-   gh release download vYYYYMMDD.NN -R Weegee/fructus -p 'fructus-*' -D check
+   gh release download vMAJOR.MINOR.PATCH -R Weegee/fructus -p 'fructus-*' -D check
    (cd check && sha256sum -c fructus-*.apk.sha256)
    "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs check/fructus-*.apk | grep 'SHA-256'
    ```
@@ -64,7 +66,7 @@ Use it for every new version first, so you see the asset and the update path bef
 
 Same as the test release, without `--prerelease`, after the field test went well. Use a new
 version number: a tag is not reused. If the test release is the one to ship, edit it instead:
-`gh release edit vYYYYMMDD.NN --prerelease=false`. The workflow does not run again, and the APK
+`gh release edit vMAJOR.MINOR.PATCH --prerelease=false`. The workflow does not run again, and the APK
 stays the tested one.
 
 ## Obtainium
@@ -80,10 +82,10 @@ The badge in the README adds the app with these settings through an Obtainium ap
 - The version comes from the tag; no extra pattern is set.
 
 Checked in the source of Obtainium 1.7.6 (`lib/app_sources/github.dart`, `assets/translations/en.json`): both setting
-names and keys. Its version comparison (`compareVersionsNumerically` in `lib/services/version_service.dart`) reads a tag
-`vYYYYMMDD.NN` as is and shows a higher one as an update. A lower number counts as a downgrade, and
-"Hide downgrades as updates" is on by default: a change to a scheme with smaller numbers stays hidden until that switch
-is off or the new version was installed once by hand.
+names and keys. Its version comparison (`lib/services/version_service.dart`) shows a higher `vMAJOR.MINOR.PATCH`
+as an update. It reads 0.3.0 as older than the date-based 20261216.01, and "Hide downgrades as updates", on by default,
+then hides it: no update badge. The **Update** button on the app's page stays active (`lib/pages/app.dart`), so one
+tap there moves an installed copy to the new scheme. Not tried on a phone.
 
 ## When the release build breaks
 

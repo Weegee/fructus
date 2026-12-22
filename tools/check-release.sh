@@ -72,7 +72,16 @@ else
 fi
 
 version=$(sed -n 's/^fructus\.versionName=//p' "$root/gradle.properties")
-code=${version//./}
+# The versionCode formula of app/build.gradle.kts, computed here on its own so that the two check each other.
+number='(0|[1-9][0-9]{0,2})'
+code=
+if [[ $version =~ ^$number\.$number\.$number$ ]]; then
+  code=$((2030000000 + BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3]))
+fi
+if [ -z "$code" ] || [ "$code" -gt 2100000000 ]; then
+  printf "%s: error: fructus.versionName '%s' in gradle.properties gives no versionCode\nUse MAJOR.MINOR.PATCH, for example 0.3.0: MAJOR up to 70, MINOR and PATCH up to 999.\n" "$prog" "$version" >&2
+  exit 1
+fi
 badging=$("$tools/aapt2" dump badging "$apk")
 case $badging in
   *"versionName='$version'"*"versionCode='$code'"* | *"versionCode='$code'"*"versionName='$version'"*) ok "version $version, code $code" ;;

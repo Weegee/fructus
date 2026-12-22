@@ -11,6 +11,9 @@ Fructus up to date. There is also a way [without Obtainium](#install-without-obt
 
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22de.wg.fructus%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FWeegee%2Ffructus%22%2C%22author%22%3A%22Weegee%22%2C%22name%22%3A%22Fructus%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22fructus-.%2A%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D"><img src="docs/images/badge-obtainium.png" alt="Get it on Obtainium" height="48"></a>
 
+Updating from 20261216.01 or older: Obtainium takes 0.3.0 for an older version and does not offer it. Open Fructus
+in Obtainium and tap **Update** once.
+
 ## Use
 
 1. Tap **Choose photo**, or use **Edit** or **Share** on a photo in another app.
