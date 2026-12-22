@@ -3,6 +3,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +15,13 @@ CHECK_RELEASE = TOOLS / "check-release.sh"
 CERT_FILE = TOOLS / "release-cert-sha256.txt"
 ROOT = TOOLS.parent
 VERSION = re.search(r"^fructus\.versionName=(\S+)", (ROOT / "gradle.properties").read_text(), re.M).group(1)
-CODE = VERSION.replace(".", "")
+
+
+def code_of(version):
+    major, minor, patch = (int(part) for part in version.split("."))
+    return 2_030_000_000 + major * 1_000_000 + minor * 1_000 + patch
+
+
 FINGERPRINT = CERT_FILE.read_text().split()[0]
 OTHER = "00" * 32
 
@@ -36,7 +43,9 @@ esac
 
 
 class CheckReleaseTest(unittest.TestCase):
-    def run_check(self, *args, signer=FINGERPRINT.replace(":", "").lower(), version=VERSION):
+    def run_check(
+        self, *args, signer=FINGERPRINT.replace(":", "").lower(), version=VERSION, code=None, script=CHECK_RELEASE
+    ):
         with tempfile.TemporaryDirectory() as tmp:
             tools = Path(tmp, "build-tools", "99.0.0")
             tools.mkdir(parents=True)
@@ -46,12 +55,49 @@ class CheckReleaseTest(unittest.TestCase):
             apk = Path(tmp, "app.apk")
             with zipfile.ZipFile(apk, "w") as z:
                 z.writestr("lib/arm64-v8a/libfructus_native.so", b"")
-            argv = [str(CHECK_RELEASE)] + [str(apk) if a == "APK" else a for a in args]
+            argv = [str(script)] + [str(apk) if a == "APK" else a for a in args]
             env = dict(
                 os.environ, ANDROID_HOME=tmp, FAKE_SIGNER=signer,
-                FAKE_VERSION=version, FAKE_CODE=version.replace(".", ""),
+                FAKE_VERSION=version, FAKE_CODE=str(code_of(version) if code is None else code),
             )
             return subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+
+    def run_check_for(self, version, code):
+        """Run a copy of the script in a tree whose gradle.properties holds this version."""
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(TOOLS, Path(tmp, "tools"), ignore=shutil.ignore_patterns("tests", "__pycache__"))
+            Path(tmp, "gradle.properties").write_text(f"fructus.versionName={version}\n")
+            return self.run_check("APK", signer=OTHER, version=version, code=code, script=Path(tmp, "tools", CHECK_RELEASE.name))
+
+    def test_version_code_formula(self):
+        for version, code in (
+            ("0.3.0", 2_030_003_000),
+            ("0.3.1", 2_030_003_001),
+            ("1.0.0", 2_031_000_000),
+            ("12.345.678", 2_042_345_678),
+            ("0.999.999", 2_030_999_999),
+            ("70.0.0", 2_100_000_000),
+        ):
+            with self.subTest(version=version):
+                done = self.run_check_for(version, code)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(f"version {version}, code {code}", done.stdout)
+
+    def test_version_code_is_above_the_last_date_based_release(self):
+        done = self.run_check_for("0.3.0", 2026121601)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("code 2030003000", done.stdout)
+
+    def test_versions_without_a_version_code_are_refused(self):
+        for version in (
+            "20261216.01", "0.3", "0.3.0.1", "v0.3.0", "0.3.0-rc1", "0.3.0+5", "0.03.0", "00.3.0",
+            "0.1000.0", "0.0.1000", "70.0.1", "71.0.0", "1000.0.0", "",
+        ):
+            with self.subTest(version=version):
+                done = self.run_check_for(version, 0)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("gives no versionCode", done.stderr)
+                self.assertIn("for example 0.3.0", done.stderr)
 
     def test_the_tracked_fingerprint_is_a_sha256(self):
         self.assertRegex(FINGERPRINT, r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
@@ -91,7 +137,7 @@ class CheckReleaseTest(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
 
     def test_wrong_version_fails(self):
-        done = self.run_check("--cert-sha256", str(CERT_FILE), "APK", version="19990101.01")
+        done = self.run_check("--cert-sha256", str(CERT_FILE), "APK", version="0.0.1")
         self.assertEqual(done.returncode, 1)
         self.assertIn(f"not version {VERSION}", done.stdout)
 
