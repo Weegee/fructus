@@ -443,7 +443,8 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
 
     /** While the values let the share of clipped pixels grow by more than maxClipIncrease, or a raised exposure
      *  ends with the 99th percentile above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK;
-     *  after CLIP_STEPS rounds those values are 0. For methods C and Rich, whatever the exposure, the result is too
+     *  after CLIP_STEPS rounds those values are 0. In the first `lightFirst` rounds (0 when the block has none) only
+     *  the values in LIGHT shrink, so that the colours stay. For methods C and Rich, whatever the exposure, the result is too
      *  bright when its 99th percentile lies above p99Limit and above that of the image without Auto. */
     private fun protectClipping(
         measure: (Map<String, Int>) -> MeasureImage,
@@ -457,6 +458,7 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
         // [first] is the measure image of [base]: the one the rules were computed from.
         val before = first.clipped(code)
         val startP99 = if (method != "a") percentile(first.luminance(luma), 99.0) else null
+        val lightFirst = (protect["lightFirst"] as Number?)?.toInt() ?: 0
         val raw = LinkedHashMap(start)
         for (step in 0..CLIP_STEPS) {
             val values = raw.filter { (k, v) -> k in sliders && rnd(v) != 0 }.mapValues { rnd(it.value) }
@@ -471,7 +473,8 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
             if (px.clipped(code) - before <= guard("maxClipIncrease") && !tooBright) break
             for (key in raw.keys.toList()) {
                 val v = raw.getValue(key)
-                if (!(key in DARKENING && v < 0)) raw[key] = if (step == CLIP_STEPS - 1) 0.0 else v * CLIP_SHRINK
+                if (key in DARKENING && v < 0 || key !in LIGHT && step < lightFirst) continue
+                raw[key] = if (step == CLIP_STEPS - 1) 0.0 else v * CLIP_SHRINK
             }
         }
         return raw
@@ -584,6 +587,9 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
 
         /** Values that only darken the bright end, when negative: the protection leaves them as they are. */
         val DARKENING = setOf("exposure", "brightness", "highlights")
+
+        /** The values that shrink alone in the first `lightFirst` rounds of the highlight limit. */
+        val LIGHT = setOf("exposure", "highlights", "shadows", "contrast")
 
         /** The sliders the light and the colour strength of method C scale; the others of its recipe are fixed. */
         val LIGHT_KEYS = setOf("brilliance", "brightness", "contrast", "highlights", "shadows", "black_point")

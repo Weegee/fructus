@@ -218,6 +218,18 @@ class ProtectClippingTest(unittest.TestCase):
     def test_a_brighter_result_above_the_limit_shrinks(self):
         self.assertLess(self.protect(0.89, 0.002)["brightness"], 20.0)
 
+    def test_light_shrinks_before_colour_when_the_block_says_so(self):
+        def values(protect: dict, enough: int) -> dict:
+            def measure(sliders):
+                return np.full((4, 4, 4), 0.95 if sliders.get("exposure", 0) > enough else 0.85, np.float32)
+            raw = automap._protect_clipping(measure, {}, {"exposure": 40.0, "warmth": 20.0}, ["exposure", "warmth"],
+                                            protect, "srgb", against_start=True)
+            return {k: automap.rnd(v) for k, v in raw.items()}
+        light_first = {**self.PROTECT, "lightFirst": 4}
+        self.assertEqual(values(self.PROTECT, 25), {"exposure": 20, "warmth": 10})
+        self.assertEqual(values(light_first, 25), {"exposure": 20, "warmth": 20})
+        self.assertEqual(values(light_first, 8)["warmth"], 14, "the colour follows in round 5")
+
 
 class CheckFileTest(unittest.TestCase):
     """bench/reference/auto-check.json, replayed without rendering: the same requests, the same values."""

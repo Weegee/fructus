@@ -31,12 +31,21 @@ Mean CIEDE2000 at 384 px to the owner's edits; smaller is closer.
 | --- | --- | --- |
 | unedited | 3.34 | |
 | Bright | 3.48 | fitted to other pictures |
-| **Rich** | **2.74** | leave-one-out, 20 of 24 photos closer than unedited, one at worst 1.3 further away |
+| Rich, first form | 2.74 | leave-one-out, 20 of 24 photos closer than unedited, one at worst 1.3 further away |
+| **Rich, now** | **2.63** | leave-one-out, 18 of 24 closer, one at worst 2.7 further away |
 | best slider values per photo | 1.05 | searched with the edit in view |
 
-A recipe with two strengths as in C stayed at 3.10 (unedited 3.36, both at 512 px). `protect` of Rich allows 1 % more
-clipped pixels and a P99 of 0.98: the owner's edits add up to 4 % and reach 0.99, and with the limits of C the values
-shrank to almost nothing (3.04). Both limits were chosen on the same 24 photos; a blind comparison has to confirm Rich.
+A recipe with two strengths as in C stayed at 3.10 (unedited 3.36, both at 512 px).
+
+The first form hardly changed the photos (second blind comparison, below). Three things changed after it:
+
+- The weights and intercepts are multiplied by 1.5. A ridge fit pulls towards small values.
+- `protect` allows 3 % more clipped pixels and sets no P99 limit; before 1 % and 0.98. The owner's edits add up to 4 %.
+- `lightFirst`: in the first four rounds the limit takes back only Exposure, Highlights, Shadows and Contrast. Before,
+  a few bright pixels took the colours back too.
+
+The median change of a photo is now 2.8 (CIEDE2000, 384 px), against 3.1 for the owner's edits (512 px). All these
+numbers were chosen on the same 24 photos; a blind comparison has to confirm Rich.
 
 ## Second blind comparison: the rule
 
@@ -78,6 +87,11 @@ gives p < 0.05 (17 of 24, 14 of 19). Then a stronger Rich is worth fitting; othe
 
 Result, 2026-12-22: the own edit was better on 18 sheets, the original on 1, no difference on 5 (p < 0.0001). The
 owner's taste carries as the target; what failed is how far Rich follows it. Rich is fitted again, stronger.
+
+## Fourth blind comparison: the stronger Rich
+
+Set on 2026-12-22, before any result: original, Bright and the stronger Rich, computed per photo without that photo.
+The rule is the one of the second comparison. Until it is met, Rich stays on its branch.
 
 ## Distance to the iPhone result
 

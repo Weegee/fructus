@@ -353,6 +353,8 @@ def _protect_exposure(ev: float, rgb: np.ndarray, y: np.ndarray, protect: dict) 
 DARKENING = {"exposure", "brightness", "highlights"}  # when negative
 CLIP_STEPS = 8
 CLIP_SHRINK = 0.7
+# With lightFirst in `protect`, the values that shrink alone in the first rounds; the colours follow after them.
+LIGHT = {"exposure", "highlights", "shadows", "contrast"}
 
 
 def _cached(measure: Measure) -> Measure:
@@ -372,7 +374,8 @@ def _protect_clipping(measure: Measure, base: dict, raw: dict[str, float], w_set
     """Highlight protection of the whole result: while the values let the share of clipped pixels of the measure
     image grow by more than maxClipIncrease, or a raised exposure ends with the 99th percentile of the luminance
     above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK (brilliance and black point can
-    brighten the highlights in either direction); after CLIP_STEPS rounds those values are 0.
+    brighten the highlights in either direction); after CLIP_STEPS rounds those values are 0. In the first
+    `lightFirst` rounds (0 when the block has none) only the values in LIGHT shrink.
 
     With `against_start` (methods C and Rich) p99Limit holds whatever the exposure: the result is too bright when its 99th
     percentile lies above the limit and above that of the image without Auto."""
@@ -392,7 +395,7 @@ def _protect_clipping(measure: Measure, base: dict, raw: dict[str, float], w_set
         if clipped_share(rgb, code) - before <= limit and not too_bright:
             break
         for key, v in raw.items():
-            if not (key in DARKENING and v < 0):
+            if not (key in DARKENING and v < 0) and (key in LIGHT or step >= protect.get("lightFirst", 0)):
                 raw[key] = 0.0 if step == CLIP_STEPS - 1 else v * CLIP_SHRINK
     return raw
 

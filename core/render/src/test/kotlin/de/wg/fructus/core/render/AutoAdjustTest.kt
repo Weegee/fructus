@@ -154,6 +154,21 @@ class AutoAdjustTest {
         assertTrue(exposure(0.97f) < 40)
     }
 
+    /** With lightFirst the limit takes back Exposure and leaves Warmth, as long as less light is enough. */
+    @Test
+    fun richTakesBackLightBeforeColour() {
+        val models = "{\"exposure\": {\"weights\": [0.0, 0.0, 0.0], \"intercept\": 40.0, \"range\": [0, 50]}, " +
+            "\"warmth\": {\"weights\": [0.0, 0.0, 0.0], \"intercept\": 20.0, \"range\": [0, 50]}}"
+        fun values(json: String, enough: Int) = AutoAdjust(json, slidersJson, "rich").compute(plain) { sliders: Map<String, Int> ->
+            MeasureImage(8, 8, FloatArray(8 * 8 * 4) { if ((sliders["exposure"] ?: 0) > enough) 0.97f else 0.9f })
+        }.values
+        val plainLimit = withRich(models)
+        val lightFirst = plainLimit.replace("\"p99Limit\": 0.9468}, \"features\"", "\"p99Limit\": 0.9468, \"lightFirst\": 4}, \"features\"")
+        assertEquals(mapOf("exposure" to 20, "warmth" to 10, "tint" to 0), values(plainLimit, 25))
+        assertEquals(mapOf("exposure" to 20, "warmth" to 20, "tint" to 0), values(lightFirst, 25))
+        assertEquals("the colour follows in round 5", 14, values(lightFirst, 8)["warmth"])
+    }
+
     @Test
     fun anUnknownMethodIsRefused() {
         assertThrows(IllegalArgumentException::class.java) { AutoAdjust(autoJson, slidersJson, "b") }
