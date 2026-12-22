@@ -15,6 +15,9 @@ rounding as floor(x + 0.5), block means with a whole factor.
 Method "c" multiplies one recipe of slider values, fitted to iPhone results by `auto_fit.py recipe`, by two
 strengths per photo, one for light and one for colour. Two linear models read the strengths from L* percentiles
 and the mean chroma of the measure image; the block "c" of auto.json holds all of its numbers.
+
+Method "rich", the second style of the app, has a linear model per slider on the same L* percentiles, fitted to
+the owner's own edits; the block "rich" holds its numbers.
 """
 
 from __future__ import annotations
@@ -263,26 +266,33 @@ def _rules_a(m: np.ndarray, current: dict, primaries: str, exposure_bias_ev: flo
     return raw
 
 
-# -- method C -----------------------------------------------------------------------------------------
+# -- methods C and Rich -------------------------------------------------------------------------------
+
+METHODS = ("a", "c", "rich")
 
 LIGHT_KEYS = ("brilliance", "brightness", "contrast", "highlights", "shadows", "black_point")
 COLOUR_KEYS = ("saturation", "vibrance")
 
 
 def lab_statistics(rgb: np.ndarray, primaries: str) -> dict[str, float]:
-    """What method C reads from the measure image: L* at the percentiles 25, 50 and 75, and the mean chroma."""
+    """What methods C and Rich read from the measure image: L* at the percentiles 25, 50 and 75, and the mean chroma."""
     from auto.colour import lin_to_xyz, xyz_to_lab
     lab = xyz_to_lab(lin_to_xyz(np.maximum(rgb, 0.0), primaries))
     return {**{f"L{q}": percentile(lab[..., 0], q) for q in (25, 50, 75)},
             "chroma": float(np.hypot(lab[..., 1], lab[..., 2]).mean())}
 
 
+def linear(model: dict, scale: dict, features: list[float]) -> float:
+    """The linear model `model` (weights, intercept) on `features`, centred and scaled by mean and std of `scale`."""
+    x = model["intercept"]
+    for value, mean, std, weight in zip(features, scale["mean"], scale["std"], model["weights"]):
+        x += weight * ((value - mean) / std)
+    return x
+
+
 def strength(model: dict, features: list[float], top: float) -> float:
     """The linear model `model` (mean and std of the features, weights, intercept), held to 0..top."""
-    x = model["intercept"]
-    for value, mean, std, weight in zip(features, model["mean"], model["std"], model["weights"]):
-        x += weight * ((value - mean) / std)
-    return clamp(x, 0.0, top)
+    return clamp(linear(model, model, features), 0.0, top)
 
 
 def _rules_c(m: np.ndarray, primaries: str, cfg: dict) -> dict[str, float]:
@@ -295,9 +305,17 @@ def _rules_c(m: np.ndarray, primaries: str, cfg: dict) -> dict[str, float]:
     return {k: clamp(v * factor.get(k, 1.0), *RANGES[k]) for k, v in c["recipe"].items()}
 
 
+def _rules_rich(m: np.ndarray, primaries: str, cfg: dict) -> dict[str, float]:
+    """A linear model per slider on the L* percentiles 25, 50 and 75, each held to the range of its fit."""
+    c = cfg["rich"]
+    s = lab_statistics(np.asarray(m[..., :3], np.float64), primaries)
+    features = [s["L25"], s["L50"], s["L75"]]
+    return {k: clamp(linear(model, c["features"], features), *model["range"]) for k, model in c["models"].items()}
+
+
 def method_settings(cfg: dict, method: str) -> tuple[list[str], dict]:
     """The sliders a method sets (W) and its highlight limits: its own, or the ones at the top of auto.json."""
-    if method not in ("a", "c"):
+    if method not in METHODS:
         raise ValueError(f"unknown method {method!r} in auto.json")
     own = cfg[method]
     return own.get("sliders", cfg["sliders"]), own.get("protect", cfg["protect"])
@@ -356,7 +374,7 @@ def _protect_clipping(measure: Measure, base: dict, raw: dict[str, float], w_set
     above p99Limit, every value except a darkening one shrinks by CLIP_SHRINK (brilliance and black point can
     brighten the highlights in either direction); after CLIP_STEPS rounds those values are 0.
 
-    With `against_start` (method C) p99Limit holds whatever the exposure: the result is too bright when its 99th
+    With `against_start` (methods C and Rich) p99Limit holds whatever the exposure: the result is too bright when its 99th
     percentile lies above the limit and above that of the image without Auto."""
     code, limit = protect["clipCode"], protect["maxClipIncrease"]
     start = np.asarray(measure(base)[..., :3], np.float64)
@@ -390,8 +408,8 @@ def compute_raw(measure: Measure, current: dict, primaries: str, exposure_bias_e
     if method == "a":
         raw = _rules_a(measure(zeroed), current, primaries, exposure_bias_ev, gain_map, cfg)
     else:
-        raw = _rules_c(measure(zeroed), primaries, cfg)
-    raw = _protect_clipping(measure, zeroed, raw, w_set, protect, primaries, against_start=method == "c")
+        raw = (_rules_c if method == "c" else _rules_rich)(measure(zeroed), primaries, cfg)
+    raw = _protect_clipping(measure, zeroed, raw, w_set, protect, primaries, against_start=method != "a")
     values = {}
     for key in w_set:
         lo, hi = RANGES[key]
@@ -489,7 +507,7 @@ def check_file(renderer, cfg: dict | None = None) -> dict:
     import fructus_render as fr
     cfg = cfg or load()
     cases = []
-    for method, scene in ((m, s) for m in ("a", "c") for s in check_scenes()):
+    for method, scene in ((m, s) for m in METHODS for s in check_scenes()):
         src = _small(scene["image"])
         h, w = src.shape[:2]
         rgba = np.dstack([src, np.ones((h, w))]).astype(np.float32)
@@ -539,7 +557,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--current", default="{}", help="slider values already set, as JSON")
     r.add_argument("--bias", type=float, default=None, help="exposure compensation in EV (default: from EXIF)")
     r.add_argument("--gain-map", action="store_true", help="the photo carries an Ultra HDR gain map")
-    r.add_argument("--method", choices=("a", "c"), help="method to use (default: that of auto.json)")
+    r.add_argument("--method", choices=METHODS, help="method to use (default: that of auto.json)")
     k = sub.add_parser("check-file", help="record Auto on small synthetic sources for AutoAdjustTest.kt")
     k.add_argument("--write", action="store_true", help=f"write {CHECK_PATH.name} instead of printing a summary")
     c = sub.add_parser("calibrate", help="measure the Shadows table")

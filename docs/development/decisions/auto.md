@@ -13,9 +13,29 @@ its mean chroma. Warmth and Tint are fixed, Exposure goes to 0. Every value land
 
 The owner picked on 2026-12-22 to offer two looks, chosen in the menu on a long press of Auto or on the settings
 page behind the gear (variant B of three rendered ones). **Bright** is block `c` of `auto.json`, **Rich** is block
-`rich`, computed by the same rules from its own numbers; Rich is preset. `rich` holds a copy of `c` until its
-values are set. The app names the block itself; `"method"` in `auto.json` only picks the one the bench and
+`rich`; Rich is preset.
+The app names the block itself; `"method"` in `auto.json` only picks the one the bench and
 `auto-check.json` use. A tap sets the sliders of both styles, so a change of style leaves no value of the other.
+
+## Rich
+
+Rich has no recipe with two strengths but a linear model per slider on the L* percentiles 25, 50 and 75, each held to
+the range of the values it was fitted to. It was fitted on 2026-12-22 to the owner's own edits of 24 photos (ridge,
+standardised features, λ = 20); per photo the closest slider values were searched first, with a cost of 0.01 per unit so
+that values which cancel each other out stay small. The photos and edits are private and not in the repository.
+
+Mean CIEDE2000 at 384 px to the owner's edits; smaller is closer.
+
+| Version | Distance | Kind of number |
+| --- | --- | --- |
+| unedited | 3.34 | |
+| Bright | 3.48 | fitted to other pictures |
+| **Rich** | **2.74** | leave-one-out, 20 of 24 photos closer than unedited, one at worst 1.3 further away |
+| best slider values per photo | 1.05 | searched with the edit in view |
+
+A recipe with two strengths as in C stayed at 3.10 (unedited 3.36, both at 512 px). `protect` of Rich allows 1 % more
+clipped pixels and a P99 of 0.98: the owner's edits add up to 4 % and reach 0.99, and with the limits of C the values
+shrank to almost nothing (3.04). Both limits were chosen on the same 24 photos; a blind comparison has to confirm Rich.
 
 ## Distance to the iPhone result
 

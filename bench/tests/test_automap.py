@@ -227,7 +227,7 @@ class CheckFileTest(unittest.TestCase):
         data = json.loads(automap.CHECK_PATH.read_text(encoding="utf-8"))
         cfg = automap.load()
         self.assertEqual(data["method"], cfg["method"])
-        self.assertEqual([case["method"] for case in data["cases"]], ["a"] * 8 + ["c"] * 8)
+        self.assertEqual([case["method"] for case in data["cases"]], ["a"] * 8 + ["c"] * 8 + ["rich"] * 8)
         for case in data["cases"]:
             calls = iter(case["calls"])
             name = f"{case['method']}: {case['name']}"

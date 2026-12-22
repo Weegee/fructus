@@ -18,14 +18,14 @@ class StyledAutoTest {
     private val assets = File("../core/render/src/main/assets/shader")
     private val shipped = File(assets, "auto.json").readText()
 
-    /** auto.json with a block `rich` that is block `c` with Shadows on top of its sliders and a recipe of two values. */
+    /** auto.json with a block `rich` that sets Shadows, which `c` does not, and Warmth, always to the same values. */
     private val json: String = run {
         val root = shipped.substringBefore("\n  \"rich\": {").trimEnd().removeSuffix(",").removeSuffix("\n}")
-        val rich = root.substring(root.indexOf("\n  \"c\": {"))
-            .replaceFirst("\"c\"", "\"rich\"")
-            .replaceFirst("\"sliders\": [", "\"sliders\": [\"shadows\", ")
-            .replace(Regex("\"recipe\": \\{[^}]*\\}"), "\"recipe\": {\"shadows\": 20.0, \"warmth\": 7.0}")
-        "$root,$rich\n}\n"
+        fun model(value: Int) = "{\"weights\": [0.0, 0.0, 0.0], \"intercept\": $value.0, \"range\": [0, 50]}"
+        "$root,\n  \"rich\": {\"sliders\": [\"shadows\", \"warmth\"], " +
+            "\"protect\": {\"clipCode\": 250, \"maxClipIncrease\": 0.002, \"p99Limit\": 0.9468}, " +
+            "\"features\": {\"mean\": [0.0, 0.0, 0.0], \"std\": [1.0, 1.0, 1.0]}, " +
+            "\"models\": {\"shadows\": ${model(20)}, \"warmth\": ${model(7)}}}\n}\n"
     }
 
     private val auto = StyledAuto(json, File(assets, "sliders.json").readText())
