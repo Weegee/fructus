@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.ui
 
+import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -33,13 +35,17 @@ import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.History
 import de.wg.fructus.core.render.FilterKeys
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import javax.imageio.ImageIO
 
 /**
  * Renders the views for the render check: 448 and 360 dp wide, light, dark and text at 200 %;
@@ -58,10 +64,24 @@ class ScreenshotTest {
         return EditorController(History().commit(s))
     }
 
+    /** Writes the view to build/screenshots/ and fails when nothing is drawn on it. */
+    private fun capture(name: String) {
+        val file = File("build/screenshots/$name.png")
+        // A view that rests after its first layout may not have been drawn yet: ask Android for a new frame.
+        val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        compose.runOnIdle { view.rootView.invalidate(); view.invalidate() }
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.onRoot().captureRoboImage(file)
+        val image = ImageIO.read(file)
+        val first = image.getRGB(0, 0)
+        val drawn = (0 until image.height step 4).any { y -> (0 until image.width step 4).any { x -> image.getRGB(x, y) != first } }
+        assertTrue("$name.png is blank", drawn)
+    }
+
     private fun shoot(name: String, dark: Boolean, fontScale: Float = 1f, content: @Composable () -> Unit) {
         RuntimeEnvironment.setFontScale(fontScale)
         compose.setContent { FructusTheme(dark = dark) { content() } }
-        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+        capture(name)
     }
 
     @Composable
@@ -96,7 +116,7 @@ class ScreenshotTest {
                 .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
             compose.onNodeWithTag("auto").assertIsDisplayed()
         }
-        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+        capture(name)
     }
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
@@ -280,7 +300,7 @@ class ScreenshotTest {
             moveBy(Offset(-40f, 0f))
         }
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+        capture(name)
         compose.onNodeWithTag("crop-canvas").performTouchInput { up() }
     }
 
