@@ -51,6 +51,20 @@ Rich wins, and is released as the preset, when all three hold:
 Otherwise Rich is not released in this form. The owner has seen these photos before, in the first comparison and while
 editing them, which the random order does not undo.
 
+Result, 2026-12-22, all 48 questions answered (several favourites per sheet were allowed):
+
+| Version | Favourite | Too bright |
+| --- | --- | --- |
+| Bright | 8 | 0 |
+| iPhone | 7 | 1 |
+| original | 6 | 0 |
+| Rich | 4 | 0 |
+| none | 4 | |
+
+Rich does not win: it is a favourite less often than the original and than Bright. It is not released in this form.
+No result was too bright. The counts are small, and between the two comparisons the original went from 10 to 6 and
+Bright from 6 to 8 on the same photos, so differences of a few sheets say little.
+
 ## Distance to the iPhone result
 
 Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.
