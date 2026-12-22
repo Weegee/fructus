@@ -27,7 +27,7 @@ body:
     attributes:
       label: Fructus version
       description: In Android under Settings → Apps → Fructus, at the bottom, or in Obtainium. If you can't find it, write "don't know".
-      placeholder: "20261201.02"
+      placeholder: "0.3.0"
     validations:
       required: true
   - type: input
