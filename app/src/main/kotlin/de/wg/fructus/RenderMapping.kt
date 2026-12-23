@@ -5,6 +5,7 @@ import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.render.FilterKeys
+import de.wg.fructus.core.render.FilterModel
 import de.wg.fructus.core.render.FilterParams
 import de.wg.fructus.core.render.Geometry
 import de.wg.fructus.core.render.LocalSliders
@@ -67,6 +68,15 @@ fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): R
         )
     },
 )
+
+/**
+ * The edit as it is rendered with a filter that computes sliders for the photo ([de.wg.fructus.core.render.FilterModel]):
+ * each of [values] (keys of [Adjustment]), scaled by the filter strength, comes on top of the person's slider and
+ * is held to its range. Only the render parameters are made from the result; the person's edit stays as it is.
+ */
+fun EditState.withFilterValues(values: Map<String, Int>): EditState = values.entries.fold(this) { state, (key, value) ->
+    Adjustment.ofKey(key)?.let { state.with(it, state[it] + FilterModel.scaled(value, filterStrength)) } ?: state
+}
 
 /** The same edit with the sliders of [keys] (keys of [Adjustment]) at 0: what Auto measures. Other keys are ignored. */
 fun EditState.withZeroed(keys: Collection<String>): EditState =

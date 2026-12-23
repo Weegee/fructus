@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.render.FilterKeys
-import de.wg.fructus.core.render.FilterParams
 import de.wg.fructus.core.render.PixelSize
 import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
@@ -29,6 +28,7 @@ fun interface PreviewRenderer {
 /**
  * The tiles of the filter strip: the image once without a filter (key null) and once with each filter of
  * [FilterKeys.ALL] at full strength, in that order, small and with the current adjustments and crop applied.
+ * [shown] gives the edit as it is rendered with a filter: with the sliders that filter computes for the photo.
  *
  * Renders go through [dispatcher], which must be the thread that owns the renderer (it is not thread safe);
  * each tile is its own job there, so the main preview can interleave. A new [request] cancels the running one (after the tile in progress; a cancelled tile is dropped).
@@ -42,6 +42,7 @@ class FilterThumbnails(
     scope: CoroutineScope,
     private val debounceMs: Long = DEBOUNCE_MS,
     private val longEdge: Int = LONG_EDGE,
+    private val shown: suspend (EditState) -> EditState = { it },
 ) {
     private data class Request(val epoch: Int, val sourceId: Any, val source: Bitmap, val base: EditState)
 
@@ -98,7 +99,9 @@ class FilterThumbnails(
         val out = LinkedHashMap<String?, Bitmap>()
         for (filterKey in listOf<String?>(null) + FilterKeys.ALL) {
             val tile = try {
-                withContext(dispatcher) { renderer.renderPreview(small, params.copy(filter = FilterParams(filterKey, 100)), longEdge) }
+                val filtered = shown(request.base.withFilter(filterKey, EditState.FILTER_FULL))
+                    .toRenderParams(ImageSize(size.width, size.height))
+                withContext(dispatcher) { renderer.renderPreview(small, filtered, longEdge) }
             } catch (e: RenderException) {
                 null
             }

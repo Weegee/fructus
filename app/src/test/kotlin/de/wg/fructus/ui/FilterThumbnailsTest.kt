@@ -65,6 +65,17 @@ class FilterThumbnailsTest {
         }
     }
 
+    /** The edit as rendered with a filter comes from the caller: it adds the sliders a filter computes. */
+    @Test
+    fun eachTileIsRenderedAsShownWithItsFilter() {
+        val t = FilterThumbnails(renderer, thread.asCoroutineDispatcher(), scope, 40, 160) { state ->
+            if (state.filter == "athletic") state.with(Adjustment.EXPOSURE, 20) else state
+        }
+        t.request("a", source, EditState.DEFAULT)
+        waitFor("all tiles") { t.thumbnails.value.size == tiles }
+        assertEquals(listOf("athletic"), renderer.calls.filter { it.second.sliders.exposure == 20 }.map { it.second.filter.key })
+    }
+
     @Test
     fun rendersTheUnfilteredTileFirstThenEveryFilterInOrder() {
         val t = make()

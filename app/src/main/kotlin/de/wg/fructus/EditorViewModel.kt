@@ -53,6 +53,8 @@ import de.wg.fructus.core.io.TrimAction
 import de.wg.fructus.core.io.TrimPlan
 import de.wg.fructus.core.io.Via
 import de.wg.fructus.core.render.BitmapTileSource
+import de.wg.fructus.core.render.FilterKeys
+import de.wg.fructus.core.render.FilterModel
 import de.wg.fructus.core.render.GlesRenderer
 import de.wg.fructus.core.render.PREVIEW_LONG_EDGE
 import androidx.compose.ui.unit.IntSize
@@ -146,7 +148,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** The tiles of the filter strip; they render on the preview thread, so the renderer is never shared. */
     private val thumbnails = FilterThumbnails(
         PreviewRenderer { source, params, longEdge -> glRenderer().renderPreview(source, params, longEdge) },
-        gl, viewModelScope,
+        gl, viewModelScope, shown = { shownState(it) },
     )
 
     /** Tiles in strip order, null is the unfiltered one; they follow the current adjustments and crop. */
@@ -282,7 +284,14 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             }
                 .map { (key, way) ->
                     val (state, source, cropping) = key
-                    Triple(source?.let { it to state.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }, way, cropping)
+                    // A filter that computes sliders has the photo measured here, once, before its first frame.
+                    val seen = if (source == null) state else try {
+                        shownState(state)
+                    } catch (e: RenderException) {
+                        Log.e(TAG, "cannot measure the photo for its filter; showing it without those sliders", e)
+                        state
+                    }
+                    Triple(source?.let { it to seen.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }, way, cropping)
                 }
                 .distinctUntilChanged()
                 .runningFold(null as Wanted?) { last, (next, way, cropping) ->
@@ -337,6 +346,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         draft = null
         closeExport()
         forgetExport()
+        filterValues.clear()
         replaced?.second?.delete()
         replaced = null
         canUndoReplace = false
@@ -467,6 +477,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         draft = null
         draftCard = null
         forgetExport()
+        filterValues.clear()
         exportedState = null
         controller.replace(History())
         originalBitmap = null
@@ -617,6 +628,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (draft == null) return
         draft = null
         closeExport()
+        filterValues.clear()
         controller.replace(History())
         originalBitmap = null
         original = null
@@ -719,6 +731,60 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
+    /** The models of the filter files, by key, read on first use; null for a filter without one. */
+    private val filterModels = HashMap<String, FilterModel?>()
+
+    private fun filterModel(key: String): FilterModel? {
+        if (key !in filterModels) {
+            val assets = getApplication<Application>().assets
+            fun read(name: String) = assets.open("shader/$name").bufferedReader().use { it.readText() }
+            filterModels[key] = if (key in FilterKeys.ALL) FilterModel.of(read("looks/$key.json"), read("sliders.json")) else null
+        }
+        return filterModels[key]
+    }
+
+    /**
+     * The sliders each filter computes for the open photo, measured once when first needed and kept until another
+     * photo takes its place; the preview, the tile in the strip and the export all take them from here. Main thread.
+     */
+    private val filterValues = HashMap<String, Deferred<Result<Map<String, Int>>>>()
+
+    /** Measures the photo for a filter's sliders. Tests, which have no GPU, put their own here. */
+    internal var computeFilterValues: suspend (Bitmap, FilterModel) -> Map<String, Int> = ::measureFilterValues
+
+    /**
+     * The edit as it is rendered: [state] with the sliders its filter computes for the open photo, scaled by the
+     * strength, on top of its own. Throws [RenderException] when the photo cannot be measured; the next call tries again.
+     */
+    private suspend fun shownState(state: EditState): EditState {
+        val key = state.filter ?: return state
+        if (state.filterStrength == 0 || draft == null) return state
+        val model = filterModel(key) ?: return state
+        val job = filterValues[key] ?: viewModelScope.async {
+            runCatching {
+                // Without the preview (memory was short) the session copy is decoded again at the same size.
+                val source = originalBitmap ?: withContext(io) { decode(store.sourceFile, PREVIEW_LONG_EDGE) }
+                computeFilterValues(source, model)
+            }
+        }.also { filterValues[key] = it }
+        val values = job.await().getOrElse { e ->
+            if (filterValues[key] === job) filterValues.remove(key)
+            throw e
+        }
+        return state.withFilterValues(values)
+    }
+
+    /** [computeFilterValues] on the GPU, on the preview thread: the photo is measured without any edit. */
+    private suspend fun measureFilterValues(source: Bitmap, model: FilterModel): Map<String, Int> = withContext(gl) {
+        val size = ImageSize(source.width, source.height)
+        glRenderer().measuring(source) { measure ->
+            model.compute(Primaries.of(source.colorSpace)) { requested ->
+                val state = requested.entries.fold(EditState()) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
+                measure(state.toRenderParams(size, angleAndCrop = false))
+            }.values
+        }
+    }
+
     /** The choice on the settings page: kept for every photo; the open one stays as it is. */
     fun chooseAutoStyle(style: AutoStyle) {
         settings.autoStyle = style
@@ -799,8 +865,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         class AsBitmap(val image: ImageBitmap) : Shown
     }
 
+    /** Told the parameters of every preview render; a test without a GPU reads what would be drawn. */
+    internal var onPreviewRender: (RenderParams) -> Unit = {}
+
     private suspend fun render(source: Bitmap, params: RenderParams, draft: Boolean): Shown =
         withContext(gl) {
+            onPreviewRender(params)
             try {
                 val r = glRenderer()
                 if (previewPath != PreviewPath.BITMAP && r.hasDisplay) {
@@ -884,9 +954,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER) else ExportQuality.Optimal
         val opts = options.copy(quality = other)
         val live = controller.live
-        val params = { size: ImageSize -> live.toRenderParams(size) }
         otherJob?.cancel()
-        val job = viewModelScope.async(exportIo) { runExport(d, params, opts, "other", live.isDefault) }
+        val job = exportOf(d, live, opts, "other")
         otherJob = job
         viewModelScope.launch {
             val file = job.await() ?: return@launch
@@ -1168,8 +1237,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun startExport() {
         val d = draft ?: return
         val live = controller.live
-        val params = { size: ImageSize -> live.toRenderParams(size) }
-        val unchanged = live.isDefault
         val key = Triple(d.session, controller.live, options)
         val running = exportJob
         // A finished export that failed is not kept: opening the sheet again tries once more.
@@ -1181,20 +1248,33 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportJob?.cancel()
         exportKey = key
         val opts = options
-        val job = viewModelScope.async(exportIo) { runExport(d, params, opts, "export", unchanged) }
+        val job = exportOf(d, live, opts, "export")
         exportJob = job
         viewModelScope.launch { showExport(job.await()) }
     }
 
-    private suspend fun runExport(d: Draft, params: (ImageSize) -> RenderParams, opts: ExportOptions, name: String, unchanged: Boolean): ExportedFile? = try {
-        exporter.export(store.sourceFile, d.sourceName, params, opts, name, unchanged) { bitmap, p ->
-            withContext(gl) {
-                val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
-                // The export needs the memory the live preview keeps; the next preview render fills it again.
-                r.releasePreviewCaches()
-                r.render(BitmapTileSource(bitmap), p).output
-            }
+    /** Renders the full-size picture of an export. Tests, which have no GPU, put their own here. */
+    internal var renderExport: suspend (Bitmap, RenderParams) -> Bitmap = { bitmap, params ->
+        withContext(gl) {
+            val r = renderer ?: GlesRenderer(getApplication<Application>().assets).also { renderer = it }
+            // The export needs the memory the live preview keeps; the next preview render fills it again.
+            r.releasePreviewCaches()
+            r.render(BitmapTileSource(bitmap), params).output
         }
+    }
+
+    /** The export of [live], with the sliders its filter computes taken from the same place as the preview's. */
+    private fun exportOf(d: Draft, live: EditState, opts: ExportOptions, name: String): Deferred<ExportedFile?> {
+        // Asked for here, on the main thread and while [d] is the open photo; a failure fails the export.
+        val seen = viewModelScope.async { runCatching { shownState(live) } }
+        return viewModelScope.async(exportIo) { runExport(d, seen, opts, name, live.isDefault) }
+    }
+
+    private suspend fun runExport(
+        d: Draft, seen: Deferred<Result<EditState>>, opts: ExportOptions, name: String, unchanged: Boolean,
+    ): ExportedFile? = try {
+        val state = seen.await().getOrThrow()
+        exporter.export(store.sourceFile, d.sourceName, { size -> state.toRenderParams(size) }, opts, name, unchanged, renderExport)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Throwable) {
