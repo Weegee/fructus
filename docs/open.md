@@ -6,6 +6,8 @@ Fructus opens JPEG, PNG, WebP and HEIC photos up to 120 megapixels. It needs no 
 2. Tap **Choose photo** to pick from the Android photo picker, or **Open file** to pick any image file.
 3. Wait for the editor. The photo is ready when the sliders appear.
 
+The first time, a short tour shows the main controls on your photo. To see it again, tap the gear at the top and choose **Tour**.
+
 From another app: use **Edit**, **Open with** or **Share** on a photo and choose Fructus. In the screenshot preview, tap **Edit**.
 
 ## Continue where you stopped

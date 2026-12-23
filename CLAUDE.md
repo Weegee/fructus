@@ -13,6 +13,7 @@ Lean Android photo editor in Kotlin and Jetpack Compose, package `de.wg.fructus`
   - One ROCm process at a time and no other GPU job beside it. Work in chunks of at most 60 seconds under `timeout`, write the results to disk after each chunk, and stop for good at the first new `amdgpu` error in `journalctl -k`.
   - Before the first run save open work outside the scratchpad, which a reboot clears.
 - p94-hig: parts mobile (app screens), text (script and Makefile output) and doku (README, CHANGELOG, docs/) apply.
+- Introduction tour (house HIG): every new visible control or view brings its step in `TourStep` (`app/src/main/kotlin/de/wg/fructus/ui/Tour.kt`) with English and German text, in the same change. A step id is never reused; at most five steps. Tools that drive the UI start the app with the boolean extra `de.wg.fructus.extra.NO_TOUR`.
 
 claude-post: lokal startet es von selbst; ohne Hook-Ausgabe `claude-post start`. In der Cloud zuerst `add_repo Weegee/claude-post` und
 `add_repo Weegee/claude-tools`, dann `CLAUDE_POST_DIR=<Klon von claude-post> python3 -I <Klon von claude-tools>/post/claude_post_main.py start`. Regeln: Skill claude-post.

@@ -104,6 +104,8 @@ class FrameTimeGateTest {
         context.startActivity(
             Intent(Intent.ACTION_EDIT).setDataAndType(PictureProvider.URI, "image/jpeg")
                 .setClassName(APP, "de.wg.fructus.MainActivity")
+                // The introduction tour would cover the controls this gate drives.
+                .putExtra("de.wg.fructus.extra.NO_TOUR", true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
         val end = SystemClock.uptimeMillis() + 20_000

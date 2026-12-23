@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -120,7 +121,16 @@ fun EditorScreen(
     onAutoStyle: (AutoStyle) -> Unit = {},
     onSettings: () -> Unit = {},
 ) {
-    val auto = AutoControl(autoStyle, onAuto, onAutoStyle)
+    // The tour goes on when its element is used, by touch, key or TalkBack alike: the actions say so.
+    val tour = LocalTour.current
+    val auto = AutoControl(
+        autoStyle,
+        { tour?.used(TourStep.AUTO); onAuto() },
+        { tour?.used(TourStep.AUTO); onAutoStyle(it) },
+    )
+    // The first step shows Auto, which only the Adjust area has.
+    val tourStep = tour?.step
+    LaunchedEffect(tourStep) { if (tourStep == TourStep.AUTO) controller.selectArea(Area.ADJUST) }
     FramePerfLog()
     AutoMessage(controller, snackbar, autoOutcome, onAutoOutcomeShown)
     HighFrameRate()
@@ -134,6 +144,7 @@ fun EditorScreen(
     // Derived, so that a slider tick (which changes live) does not recompose the whole editor: only a turn does.
     val upright by remember(original) { derivedStateOf { original?.let { controller.live.crop.upright(ImageSize(it.width, it.height)) } } }
     val changed by remember(controller) { derivedStateOf { controller.hasChanges } }
+    val selectArea = { area: Area -> tour?.used(TourStep.AREAS); controller.selectArea(area) }
     // The tags double as resource ids, so that the frame-time gate (framegate/) finds the controls from outside the app.
     BoxWithConstraints(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         if (maxWidth > maxHeight && maxHeight < LANDSCAPE_MAX_HEIGHT) {
@@ -141,7 +152,7 @@ fun EditorScreen(
                 contentWindowInsets = WindowInsets.safeDrawing,
             ) { padding ->
                 Row(Modifier.fillMaxSize().padding(padding)) {
-                    MessageOverImage(snackbar, Modifier.weight(1f).fillMaxHeight()) {
+                    MessageOverImage(snackbar, Modifier.weight(1f).fillMaxHeight().tourLock()) {
                         ImageArea(controller, original, shown, upright, Modifier.fillMaxSize(), cropShown, cropShownIs, previewSurface)
                     }
                     // The slider and the area bar stay put; at large text only the part above scrolls (in the crop area the ruler scrolls too).
@@ -153,17 +164,17 @@ fun EditorScreen(
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
                         if (controller.area != Area.CROP) ToolValue(controller, upright)
-                        AreaBar(controller.area, controller::selectArea, insets = false)
+                        Box(Modifier.tourTarget(TourStep.AREAS)) { AreaBar(controller.area, selectArea, insets = false) }
                     }
                 }
             }
         } else {
             Scaffold(
                 topBar = { EditorTopBar(changed, onClose, onSettings, onDone) },
-                bottomBar = { AreaBar(controller.area, controller::selectArea) },
+                bottomBar = { Box(Modifier.tourTarget(TourStep.AREAS)) { AreaBar(controller.area, selectArea) } },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    MessageOverImage(snackbar, Modifier.weight(1f).fillMaxWidth()) {
+                    MessageOverImage(snackbar, Modifier.weight(1f).fillMaxWidth().tourLock()) {
                         ImageArea(controller, original, shown, upright, Modifier.fillMaxSize(), cropShown, cropShownIs, previewSurface)
                     }
                     ToolZone(controller, upright, filterThumbnails, auto)
@@ -214,8 +225,8 @@ private fun ToolChoice(controller: EditorController, upright: ImageSize?, filter
     ActionRow(controller)
     when (controller.area) {
         Area.ADJUST -> ToolRow(controller, auto)
-        Area.CROP -> CropRow(controller, upright)
-        Area.FILTER -> FilterRow(controller, filterThumbnails)
+        Area.CROP -> Box(Modifier.tourLock()) { CropRow(controller, upright) }
+        Area.FILTER -> Box(Modifier.tourLock()) { FilterRow(controller, filterThumbnails) }
         else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
     }
@@ -224,6 +235,11 @@ private fun ToolChoice(controller: EditorController, upright: ImageSize?, filter
 /** The slider of the selected tool. */
 @Composable
 private fun ToolValue(controller: EditorController, upright: ImageSize?) {
+    Box(Modifier.tourLock()) { ToolControl(controller, upright) }
+}
+
+@Composable
+private fun ToolControl(controller: EditorController, upright: ImageSize?) {
     if (controller.area == Area.CROP) return AngleZone(controller, upright)
     if (controller.area == Area.FILTER) return FilterStrengthZone(controller)
     if (controller.area != Area.ADJUST) return
@@ -237,16 +253,19 @@ private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onSettings: () -
             .heightIn(min = 64.dp).padding(start = 4.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) {
+        IconButton(onClick = onClose, modifier = Modifier.tourLock()) {
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.editor_close))
         }
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = onSettings, modifier = Modifier.padding(end = 8.dp).testTag("settings")) {
+        val tour = LocalTour.current
+        IconButton(onClick = { tour?.used(TourStep.SETTINGS); onSettings() }, modifier = Modifier.padding(end = 8.dp).tourTarget(TourStep.SETTINGS).testTag("settings")) {
             Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings_title))
         }
         val label = @Composable { Text(stringResource(R.string.editor_done)) }
-        if (changed) Button(onClick = onDone, content = { label() })
-        else OutlinedButton(onClick = onDone, content = { label() })
+        val done = Modifier.tourTarget(TourStep.DONE).testTag("done")
+        val finish = { tour?.used(TourStep.DONE); onDone() }
+        if (changed) Button(onClick = finish, modifier = done, content = { label() })
+        else OutlinedButton(onClick = finish, modifier = done, content = { label() })
     }
 }
 
@@ -335,15 +354,15 @@ private fun ActionRow(controller: EditorController) {
     ) {
         val canUndo by remember(controller) { derivedStateOf { controller.history.canUndo || controller.live != controller.history.present } }
         val canReset by remember(controller) { derivedStateOf { controller.canReset } }
-        IconButton(onClick = controller::undo, enabled = canUndo) {
+        IconButton(onClick = controller::undo, enabled = canUndo, modifier = Modifier.tourLock()) {
             Icon(painterResource(R.drawable.ic_undo), stringResource(R.string.editor_undo))
         }
-        IconButton(onClick = controller::redo, enabled = controller.history.canRedo) {
+        IconButton(onClick = controller::redo, enabled = controller.history.canRedo, modifier = Modifier.tourLock()) {
             Icon(painterResource(R.drawable.ic_redo), stringResource(R.string.editor_redo))
         }
         Spacer(Modifier.weight(1f))
         CompareButton(controller)
-        TextButton(onClick = controller::reset, enabled = canReset) {
+        TextButton(onClick = controller::reset, enabled = canReset, modifier = Modifier.tourLock()) {
             Text(stringResource(if (controller.area == Area.CROP) R.string.crop_reset else R.string.editor_reset))
         }
     }
@@ -355,16 +374,17 @@ private fun ActionRow(controller: EditorController) {
  */
 @Composable
 private fun CompareButton(controller: EditorController) {
+    val tour = LocalTour.current
     val label = stringResource(R.string.editor_compare)
     val stateText = stringResource(if (controller.comparing) R.string.auto_on else R.string.auto_off)
     Box(
-        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+        Modifier.tourTarget(TourStep.COMPARE).heightIn(min = 48.dp).widthIn(min = 48.dp)
             .clip(CircleShape)
-            .pointerInput(Unit) {
+            .pointerInput(tour) {
                 detectTapGestures(onPress = {
                     controller.comparing = true
                     try {
-                        tryAwaitRelease()
+                        if (tryAwaitRelease()) tour?.used(TourStep.COMPARE)
                     } finally {
                         controller.comparing = false
                     }
@@ -374,7 +394,12 @@ private fun CompareButton(controller: EditorController) {
                 role = Role.Button
                 contentDescription = label
                 stateDescription = stateText
-                onClick { controller.comparing = !controller.comparing; true }
+                onClick {
+                    controller.comparing = !controller.comparing
+                    // Only once the original is off again: the next step locks Compare.
+                    if (!controller.comparing) tour?.used(TourStep.COMPARE)
+                    true
+                }
             }
             .testTag("compare")
             .padding(horizontal = 12.dp),
@@ -387,14 +412,19 @@ private fun CompareButton(controller: EditorController) {
 @Composable
 private fun ToolRow(controller: EditorController, auto: AutoControl) {
     val tools = Adjustment.entries
+    val scroll = rememberLazyListState()
+    // Auto leads the row; the tour brings it back into view.
+    val tourShowsAuto = LocalTour.current?.step == TourStep.AUTO
+    LaunchedEffect(tourShowsAuto) { if (tourShowsAuto) scroll.scrollToItem(0) }
     LazyRow(
+        state = scroll,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         // Actions lead the row (variant B of fkernd); a further action gets its own item here.
-        item(key = "auto") { AutoButton(auto, Modifier.padding(end = 4.dp)) }
+        item(key = "auto") { AutoButton(auto, Modifier.padding(end = 4.dp).tourTarget(TourStep.AUTO)) }
         itemsIndexed(tools) { _, tool ->
-            ToolButton(tool, controller)
+            Box(Modifier.tourLock()) { ToolButton(tool, controller) }
         }
     }
 }
