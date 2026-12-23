@@ -157,11 +157,17 @@ with the source and not with the crop), and Definition and Sharpness still see t
   by `FilterCatalog.kt` and `bench/filtermap.py`; `bench/reference/filter-check.json` ties the two together. The
   keys in order: athletic, strong, sunny, cold, moody, analog, matte, airy, rosy, gritty, nostalgic, retro,
   classic, dark.
+- A filter file may also hold a block `model`: slider values computed for each photo, in the form of the block `rich`
+  of `auto.json` with the features named in `features.names` (default: the three L* percentiles; `FilterModel.kt`,
+  `automap.filter_values`;
+  `bench/reference/athletic-check.json` ties the two together). The app measures the photo without any edit once, when
+  first needed, and renders preview, strip tile and export with the person's sliders plus these values, scaled by the
+  strength. The renderer itself does not know the block. Only Athletic has one.
 - A look is one pass (`look.frag`: channel mixer, tone curve in Oklab, chroma and hue per sector, white balance,
   split toning, grain, fade, vignette). The strength is the blend `u_blend` with the unfiltered image. Athletic
   runs the passes `gym_noise_*` (luma denoise), `gym_local` (the shader of step 6 with the guide `guide_gym`),
-  `gym_sharpen` (the sharpen passes with a threshold) and `gym_finish` (skin, split toning, vignette); the
-  strength scales every amount.
+  `gym_sharpen` (the sharpen passes with a threshold) and `gym_finish` (skin, split toning, vignette; all three at
+  neutral values since 2026-12-23); the strength scales every amount.
 - No filter, an unknown key and strength 0 skip the passes: the image stays exact. Athletic reads around each pixel,
   so with it set the source area grows by the noise margin plus 3 sigma of its sharpening plus 1 px (`preMargin`).
 - Keep the uniform names of the filter shaders apart from the common ones: `gym_finish.frag` once declared

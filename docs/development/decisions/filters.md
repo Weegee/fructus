@@ -2,7 +2,8 @@
 
 Status 2026-12-01: **accepted, names final; the strip is built as variant A** (one row of looks, the strength
 slider fixed below; picked by the user, see `docs/development/views/filter/`). All thirteen looks and the
-body filter Athletic are accepted, the final tuning of Athletic (49b5a4c) too. The filters run as step 10 of the
+body filter Athletic are accepted, the final tuning of Athletic (49b5a4c) too; Athletic got a new form on
+2026-12-23 (below). The filters run as step 10 of the
 render chain in `core/render`, on the bench and on the phone: [rendering.md](../rendering.md).
 
 ## Result
@@ -14,7 +15,7 @@ render chain in `core/render`, on the bench and on the phone: [rendering.md](../
 | Looks strong, sunny, cold, moody, classic, dark | fitted to the measured iPhone tables | mean error 0.7 to 3.4 dE_ok x 100 |
 | Looks analog, matte, airy, rosy, gritty, nostalgic | fitted to CSS recipes (CSSgram values, MIT) | starting points only: the recipes are fan approximations |
 | Look retro | own recipe | no usable public recipe |
-| Body filter Athletic | seven stages, one strength, no person mask, built from the chain's own shaders | about 30 ms for 12 MP on the bench GPU, most of it the denoise |
+| Body filter Athletic | sliders computed for each photo, then denoise, local contrast and sharpening; one strength, no person mask | the version picked blind on 2026-12-23; about 30 ms for 12 MP on the bench GPU, most of it the denoise |
 
 ## Names
 
@@ -53,7 +54,43 @@ tuned bench version: its local contrast ran on the luma alone (`mod_apply.frag`)
 the colours by a ratio. The result differs by a mean of 0.1 code (99.9th percentile 1, single pixels up to 13).
 The looks match the old bench pipeline bit for bit.
 
-## Body filter Athletic (working name Gym)
+## Athletic with sliders for each photo (2026-12-23)
+
+The fixed recipe (next section) was compared blind with a version that sets the sliders for each photo, on 15 photos
+of the owner with a wish picture each, two versions at a time:
+
+| Duel on 15 photos | New preferred | Other preferred | p (one-sided sign test) |
+| --- | --- | --- | --- |
+| New against the fixed recipe | 11 | 4 | 0.059 |
+| New against the original | 13 | 2 | 0.004 |
+
+The lead over the fixed recipe is not significant on its own; the lead over the original is. The owner picked the new
+version.
+
+| Mean CIEDE2000 to the wish picture, 512 px | Distance |
+| --- | --- |
+| Original | 6.42 |
+| Fixed recipe at strength 100 | 6.97 |
+| New, each photo predicted from the other 14 (the version judged) | 3.39 |
+| New as shipped, on the 15 photos it was fitted to | 2.92 |
+
+The last number is no measure of how well it does on a new photo.
+
+What it does:
+
+- The block `model` of `looks/athletic.json` is a ridge model (lambda 10) per slider on L* at the percentiles 25, 50
+  and 75 and the means of a* and b* of the measure image, held to the range of the values it was fitted to. It runs by
+  the rules of the Auto style Rich, with the same highlight limit. No gain factor.
+- The values depend only on the photo. They are measured once per open photo, when first needed.
+- Each slider of the render is the person's value plus `floor(value x strength / 100 + 0.5)`, held to the range of the
+  slider. The person's sliders on screen and in the draft do not change.
+- Of the fixed recipe, stages 1, 3 and 4 stay (denoise, local contrast, sharpening with less of it on skin). Deeper
+  shadows, the skin rule, chroma, split toning and vignette are off (neutral values in `params`).
+- Edits saved with Athletic get the new form.
+- `bench/filter_ab.py render --gym` and its Gym sheets still run the fixed recipe (`GymParams`). The app's form is
+  `Renderer.with_filter_values` in `bench/fructus_render.py`.
+
+## Fixed recipe of Athletic (working name Gym)
 
 Key `athletic`. The numbers below use the working name Gym. Seven stages behind one strength s from
 0 to 100, each scaled linearly from neutral to the value at s = 100:
@@ -140,9 +177,7 @@ change in the beard colour.
 - The fit to the CSS recipes shows how well the model holds a recipe, not how close the look is to a platform.
 - Gritty and nostalgic push light backgrounds to yellow or green tints on the sheets; their recipes may need a
   hand edit after use.
-- The body filter's skin window (centre 32 degrees), the warm target (40) and limit (46), the amounts and the stage
-  order are INFERRED from the research and tuned by eye on public photos and an own photo of the user. Other skin
-  (dark, tanned, other light) needs own photos in other light. Without a mask the vignette and the local contrast
-  act on the background too, and the skin rule also catches hair and wood of the same hue.
+- Athletic's sliders are fitted to 15 photos; how they do on other skin, other light and other kinds of photo is
+  not measured. Without a mask its local contrast acts on the background too.
 - The reference images of the looks and of Athletic agree between Mesa and the phone's GPU (Mali-G715, 129 renders,
   largest difference 1 step in 8 bits, 12 half-float steps in the linear image).

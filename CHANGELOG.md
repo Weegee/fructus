@@ -4,6 +4,7 @@
 
 - New: **Auto** has two styles, **Rich** (preset) and **Bright**. Long-press **Auto** or tap the gear at the top to choose; the choice holds for every photo.
 - In a blind test on 24 photos **Rich** was a favourite 15 times, **Bright** 10 times and the untouched photo 6 times.
+- Changed: the **Athletic** filter now sets light and colour for each photo, so photos you already edited with it look different.
 
 ## 0.3.0 (2026-12-22)
 

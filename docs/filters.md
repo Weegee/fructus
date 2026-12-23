@@ -9,4 +9,7 @@ The **Filters** tab shows 14 looks in a row below the photo. A filter sits on to
 
 The looks are Athletic, Strong, Sunny, Cold, Moody, Analog, Matte, Airy, Rosy, Gritty, Nostalgic, Retro, Classic and Dark.
 
+**Athletic** works out light and colour for each photo and adds them to your adjustments; your sliders stay where you
+set them. It also sharpens, adds local contrast and reduces noise. **Strength** scales all of it.
+
 **Undo** and **Redo** also cover filters, and **Compare** shows the photo without any edit.
