@@ -130,6 +130,7 @@ class TourTest {
 
     private fun capture(name: String) {
         val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        compose.mainClock.advanceTimeBy(1_000)
         compose.runOnIdle { view.rootView.invalidate(); view.invalidate() }
         shadowOf(Looper.getMainLooper()).idle()
         val file = File("build/screenshots/$name.png")
@@ -164,6 +165,20 @@ class TourTest {
         compose.onNodeWithTag("compare").performTouchInput { click() }
         compose.waitForIdle()
         assertEquals(TourStep.AREAS, tour.step)
+    }
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun leavingEarlySaysWhereTheTourIs() {
+        val tour = show()
+        var told = 0
+        compose.runOnIdle { tour.onLeftEarly = { told++ } }
+        compose.onNodeWithTag("tour-end").performClick()
+        compose.waitForIdle()
+        assertEquals(1, told)
+        compose.runOnIdle { tour.replay() }
+        repeat(TourStep.entries.size) { compose.onNodeWithTag("tour-next").performClick() }
+        compose.waitForIdle()
+        assertEquals(1, told)
     }
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")

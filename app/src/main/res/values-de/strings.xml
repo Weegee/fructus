@@ -182,11 +182,12 @@
     <string name="tour_got_it">Verstanden</string>
     <string name="tour_new_title">Neu: %1$s</string>
     <string name="tour_position">%1$d von %2$d</string>
+    <string name="tour_left_hint">Die Einführung findest du unter Einstellungen &gt; Einführung.</string>
     <string name="tour_auto_title">Auto</string>
     <string name="tour_auto_body">Verbessert dein Foto mit einem Tipp. Halte gedrückt, um den Stil zu wählen.</string>
     <string name="tour_compare_body">Halte gedrückt, um dein Foto ohne Änderungen zu sehen.</string>
     <string name="tour_areas_title">Zuschneiden und Filter</string>
-    <string name="tour_areas_body">Wechsle hier, um zuzuschneiden, zu drehen oder einen Filter zu wählen.</string>
+    <string name="tour_areas_body">Wechsle hier zwischen Anpassen, Filtern, Zuschneiden und Drehen.</string>
     <string name="tour_done_body">Speichere, teile oder kopiere dein bearbeitetes Foto.</string>
     <string name="tour_settings_body">Du findest diese Einführung wieder unter Einstellungen &gt; Einführung.</string>
 </resources>

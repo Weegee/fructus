@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -44,9 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -122,10 +124,19 @@ class TourController(prefs: SharedPreferences) {
 
     /** One step back; in the first step Back ends the tour, not the app. */
     fun back() {
-        if (index > 0) index-- else end()
+        if (index > 0) index-- else leave()
     }
 
-    fun end() {
+    /** Ended before the step that names the way back: the person is told it elsewhere. */
+    var onLeftEarly: () -> Unit = {}
+
+    fun leave() {
+        val early = !isNew && position < count
+        end()
+        if (early) onLeftEarly()
+    }
+
+    private fun end() {
         state.finish()
         running = null
     }
@@ -161,7 +172,8 @@ fun Modifier.tourTarget(element: TourStep): Modifier {
 
 /** Draws the running tour over [content]. */
 @Composable
-fun TourHost(tour: TourController, content: @Composable () -> Unit) {
+fun TourHost(tour: TourController, onLeftEarly: () -> Unit = {}, content: @Composable () -> Unit) {
+    SideEffect { tour.onLeftEarly = onLeftEarly }
     var origin by remember { mutableStateOf(Offset.Zero) }
     CompositionLocalProvider(LocalTour provides tour) {
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
@@ -169,7 +181,9 @@ fun TourHost(tour: TourController, content: @Composable () -> Unit) {
             val step = tour.step
             if (step != null) {
                 BackHandler(onBack = tour::back)
-                val hole = tour.bounds[step]?.takeUnless { it.isEmpty }?.translate(-origin.x, -origin.y)?.roundToIntRect()
+                // A little air around the element, so that the frame does not crowd it.
+                val air = with(LocalDensity.current) { HOLE_AIR.toPx() }
+                val hole = tour.bounds[step]?.takeUnless { it.isEmpty }?.translate(-origin.x, -origin.y)?.inflate(air)?.roundToIntRect()
                 Shade(hole)
                 PlacedCard(hole) { TourCard(tour, step) }
             }
@@ -177,19 +191,21 @@ fun TourHost(tour: TourController, content: @Composable () -> Unit) {
     }
 }
 
+private val HOLE_AIR = 4.dp
+private val HOLE_CORNER = 12.dp
+private val RING = 3.dp
+
 /** Dims all but [hole] and takes the touches there; the hole lets them through to the element. */
 @Composable
 private fun Shade(hole: IntRect?) {
     val ring = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxSize().testTag("tour-shade")) {
-        val path = Path().apply {
-            if (hole != null) addRect(Rect(hole.left.toFloat(), hole.top.toFloat(), hole.right.toFloat(), hole.bottom.toFloat()))
+        val frame = hole?.let {
+            RoundRect(Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()), CornerRadius(HOLE_CORNER.toPx()))
         }
+        val path = Path().apply { if (frame != null) addRoundRect(frame) }
         clipPath(path, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.6f)) }
-        if (hole != null) {
-            drawRect(ring, Offset(hole.left.toFloat(), hole.top.toFloat()),
-                Size(hole.width.toFloat(), hole.height.toFloat()), style = Stroke(2.dp.toPx()))
-        }
+        if (frame != null) drawPath(path, ring, style = Stroke(RING.toPx()))
     }
     BoxAround(hole)
 }
@@ -299,7 +315,7 @@ private fun TourCard(tour: TourController, step: TourStep) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!last) TextButton(onClick = tour::end, modifier = button.testTag("tour-end")) { Text(stringResource(R.string.tour_end)) }
+                if (!last) TextButton(onClick = tour::leave, modifier = button.testTag("tour-end")) { Text(stringResource(R.string.tour_end)) }
                 if (tour.position > 1) {
                     TextButton(onClick = tour::back, modifier = button.testTag("tour-back")) { Text(stringResource(R.string.tour_back)) }
                 }

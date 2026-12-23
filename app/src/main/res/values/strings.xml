@@ -200,11 +200,12 @@
     <string name="tour_got_it">Got it</string>
     <string name="tour_new_title">New: %1$s</string>
     <string name="tour_position">%1$d of %2$d</string>
+    <string name="tour_left_hint">Find the tour under Settings &gt; Tour.</string>
     <string name="tour_auto_title">Auto</string>
     <string name="tour_auto_body">Improves your photo with one tap. Touch and hold to choose a style.</string>
     <string name="tour_compare_body">Hold to see your photo without your changes.</string>
     <string name="tour_areas_title">Crop and filters</string>
-    <string name="tour_areas_body">Switch here to crop or turn your photo, or add a filter.</string>
+    <string name="tour_areas_body">Switch here to adjust, filter, crop or turn your photo.</string>
     <string name="tour_done_body">Save, share or copy your edited photo.</string>
     <string name="tour_settings_body">You can find this tour again under Settings &gt; Tour.</string>
 </resources>

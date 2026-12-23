@@ -233,7 +233,7 @@ private fun FructusApp(
             LaunchedEffect(ready) { if (ready && tourAllowed()) tour.startAutomatic() }
             val replayTour = { model.closeSettings(); tour.replay() }
             WithSettings(model.settingsOpen, model.autoStyle, model::chooseAutoStyle, model::closeSettings, replayTour) {
-                TourHost(tour) {
+                TourHost(tour, onLeftEarly = { model.message = R.string.tour_left_hint }) {
                     EditorScreen(
                         controller = model.controller,
                         original = model.original,
