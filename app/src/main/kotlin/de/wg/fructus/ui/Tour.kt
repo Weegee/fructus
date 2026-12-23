@@ -6,9 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +42,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -54,7 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
@@ -64,6 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -149,7 +151,21 @@ class TourController(prefs: SharedPreferences) {
 
 val LocalTour = staticCompositionLocalOf<TourController?> { null }
 
-/** Marks the element a step points at. Without a tour around it, it does nothing. */
+/**
+ * A control or group of the screen under the tour. While a step points elsewhere, keys cannot enter it and
+ * TalkBack does not see it; touches are stopped by the shade. [element] is what the step must be to leave it open.
+ */
+@Composable
+fun Modifier.tourLock(element: TourStep? = null): Modifier {
+    val tour = LocalTour.current ?: return this
+    fun locked() = tour.step.let { it != null && it != element }
+    return then(if (locked()) Modifier.clearAndSetSemantics {} else Modifier)
+        // The chain stays the same whether it is locked or not, so that nothing below is rebuilt.
+        .focusProperties { onEnter = { if (locked()) cancelFocusChange() } }
+        .focusGroup()
+}
+
+/** Marks the element a step points at; the other steps lock it. Without a tour around it, it does nothing. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.tourTarget(element: TourStep): Modifier {
@@ -161,24 +177,28 @@ fun Modifier.tourTarget(element: TourStep): Modifier {
     return this
         .bringIntoViewRequester(requester)
         .onGloballyPositioned { tour.bounds[element] = it.boundsInRoot() }
-        // Watches without consuming: the element does what it always does.
-        .pointerInput(tour, element) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (waitForUpOrCancellation(PointerEventPass.Initial) != null) tour.used(element)
-            }
-        }
+        .tourLock(element)
 }
 
 /** Draws the running tour over [content]. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TourHost(tour: TourController, onLeftEarly: () -> Unit = {}, content: @Composable () -> Unit) {
     SideEffect { tour.onLeftEarly = onLeftEarly }
     var origin by remember { mutableStateOf(Offset.Zero) }
     CompositionLocalProvider(LocalTour provides tour) {
         Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
-            content()
+            val screen = remember { FocusRequester() }
+            Box(Modifier.focusRequester(screen).focusGroup()) { content() }
             val step = tour.step
+            // What had the focus gets it back after the tour. This effect runs before the card asks for it.
+            val running = step != null
+            var wasRunning by remember { mutableStateOf(false) }
+            LaunchedEffect(running) {
+                if (running) screen.saveFocusedChild()
+                else if (wasRunning && !screen.restoreFocusedChild()) screen.requestFocus()
+                wasRunning = running
+            }
             if (step != null) {
                 BackHandler(onBack = tour::back)
                 // A little air around the element, so that the frame does not crowd it.
@@ -308,6 +328,9 @@ private fun TourCard(tour: TourController, step: TourStep) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Text(stringResource(step.body), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             }
+            // With a keyboard every step starts on Next; in touch mode the request does nothing.
+            val next = remember { FocusRequester() }
+            LaunchedEffect(step) { next.requestFocus() }
             val last = tour.position == tour.count
             val button = Modifier.heightIn(min = 48.dp)
             FlowRow(
@@ -319,7 +342,7 @@ private fun TourCard(tour: TourController, step: TourStep) {
                 if (tour.position > 1) {
                     TextButton(onClick = tour::back, modifier = button.testTag("tour-back")) { Text(stringResource(R.string.tour_back)) }
                 }
-                Button(onClick = tour::next, modifier = button.testTag("tour-next")) {
+                Button(onClick = tour::next, modifier = button.focusRequester(next).testTag("tour-next")) {
                     val label = when {
                         !last -> R.string.tour_next
                         tour.isNew -> R.string.tour_got_it

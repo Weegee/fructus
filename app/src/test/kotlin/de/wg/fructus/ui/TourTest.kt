@@ -16,6 +16,21 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import de.wg.fructus.io.Tour
@@ -181,10 +196,115 @@ class TourTest {
         assertEquals(1, told)
     }
 
+    private fun reachable() = listOf("auto", "compare", "area-crop", "done", "settings")
+        .filter { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+
+    /** What TalkBack can see is what it can activate: the element of the step and the card, nothing else. */
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun talkBackSeesOnlyTheElementOfTheStepAndTheCard() {
+        show()
+        listOf("auto", "compare", "area-crop", "done", "settings").forEach { open ->
+            compose.waitForIdle()
+            assertEquals(listOf(open), reachable())
+            listOf("Close", "Undo", "Redo", "Reset").forEach { compose.onNodeWithContentDescription(it).assertDoesNotExist() }
+            compose.onNodeWithText("Reset").assertDoesNotExist()
+            compose.onNodeWithText("Exposure").assertDoesNotExist()
+            compose.onNodeWithTag("tour-next").performClick()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("auto", "compare", "area-crop", "done", "settings"), reachable())
+    }
+
+    /** TalkBack and keys use the click action, not a pointer. */
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun usingTheElementByItsActionGoesOn() {
+        val tour = show()
+        fun activate(tag: String) {
+            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        activate("auto")
+        assertEquals(TourStep.COMPARE, tour.step)
+        activate("compare")
+        assertEquals("the original is still shown", TourStep.COMPARE, tour.step)
+        activate("compare")
+        assertEquals(TourStep.AREAS, tour.step)
+        activate("area-crop")
+        assertEquals(TourStep.DONE, tour.step)
+        activate("done")
+        assertEquals(TourStep.SETTINGS, tour.step)
+        activate("settings")
+        assertNull(tour.step)
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun theKeyboardStaysInTheStepAndGetsItsPlaceBack() {
+        val tour = TourController(prefs)
+        lateinit var focus: FocusManager
+        lateinit var input: InputModeManager
+        compose.setContent {
+            focus = LocalFocusManager.current
+            input = LocalInputModeManager.current
+            FructusTheme {
+                TourHost(tour) {
+                    val photo = remember { samplePhoto().asImageBitmap() }
+                    EditorScreen(remember { EditorController() }, photo, photo, onClose = {}, onDone = {})
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
+        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithContentDescription("Close").assertIsFocused()
+        compose.runOnIdle { tour.startAutomatic() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("tour-next").assertIsFocused()
+        // Round the whole screen: the focus is only ever on the card or on Auto.
+        val seen = mutableSetOf<String>()
+        repeat(12) {
+            compose.runOnIdle { focus.moveFocus(FocusDirection.Next) }
+            compose.waitForIdle()
+            val node = compose.onNode(isFocused()).fetchSemanticsNode()
+            seen += node.config.getOrNull(SemanticsProperties.TestTag) ?: "other: ${node.config}"
+        }
+        assertEquals(setOf("auto", "tour-end", "tour-next"), seen)
+        compose.runOnIdle { tour.leave() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close").assertIsFocused()
+    }
+
+    /** The last step opens Settings: giving the focus back must not reach the editor behind that page. */
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun theLastStepLeavesTheFocusOnSettings() {
+        val tour = TourController(prefs)
+        var open by mutableStateOf(false)
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            FructusTheme {
+                WithSettings(open, AutoStyle.DEFAULT, {}, { open = false }) {
+                    TourHost(tour) {
+                        val photo = remember { samplePhoto().asImageBitmap() }
+                        EditorScreen(remember { EditorController() }, photo, photo, onClose = {}, onDone = {}, onSettings = { open = true })
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
+        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.runOnIdle { tour.startAutomatic() }
+        repeat(TourStep.entries.size - 1) { compose.onNodeWithTag("tour-next").performClick() }
+        compose.onNodeWithTag("settings").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertNull(tour.step)
+        compose.onNodeWithTag("settings-back").assertIsFocused()
+    }
+
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
     fun theRestTakesNoTouch() {
         val tour = show()
-        compose.onNodeWithTag("compare").performTouchInput { click() }
+        val compare = tour.bounds.getValue(TourStep.COMPARE).center
+        compose.onNodeWithTag("tour-shade").performTouchInput { click(compare) }
         compose.waitForIdle()
         assertEquals(TourStep.AUTO, tour.step)
     }
