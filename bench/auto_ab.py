@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Measures the Auto methods A and C against the iPhone results, sets the highlight limit of A, writes blind sheets of
-the test pictures with a form for the owner's pick and scores the filled-in form. Candidate B was dropped after the blind check of 2026-12-16
+"""Measures the Auto methods A and C against the iPhone results, sets the highlight limit of A, writes blind A/B
+duels of the test pictures with a form for the owner's pick and scores the filled-in form. Candidate B was dropped after the blind check of 2026-12-16
 (docs/development/decisions/auto.md); the run of that check is kept with the data."""
 
 from __future__ import annotations
@@ -26,16 +26,12 @@ PROG = "auto_ab.py"
 RENDER_EDGE = 2048
 MEASURE_EDGE = 512  # long edge of the measure image (analysis image of the chain)
 CELL_EDGE = 1400  # long edge of one version on a sheet
-OVERVIEW_BYTES = 1 << 20
-LABELS = ("W", "X", "Y", "Z")
+LABELS = ("A", "B")
 CANDIDATES = ("a", "c")
 VERSIONS = ("original", "ios", *CANDIDATES)
 FORM = "antworten.txt"  # German like the sheets: only the owner fills it in
-NONE = "keines"
-# The rule of the blind check, set on 2026-12-22 before any result (docs/development/decisions/auto.md).
-RULE_SHEETS = 24
-RULE_WINS = 7  # C is a favourite on at least this many sheets, and at least as often as the iPhone
-RULE_TOO_BRIGHT = 2  # at most this many results of C are too bright
+TIE = "kein Unterschied"
+DUELS = (("c", "original"), ("c", "ios"))  # the candidate first
 # The iPhone results the owner called too bright (claude-post e1d-2wv, 2026-12-16), as named in results/pairs.json.
 TOO_BRIGHT = ("IMG_3985.jpg", "IMG_3979.jpg", "IMG_3946.jpg", "IMG_3949.jpg")
 EPILOG = f"""examples:
@@ -43,10 +39,10 @@ EPILOG = f"""examples:
     python3 bench/{PROG} run --data ~/Bilder/fructus-auto-1 --out ~/Bilder/fructus-auto-1/analysis/ab
   Set the highlight limit of A from that run and write it to auto.json:
     python3 bench/{PROG} limit --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --write
-  Write the blind sheets, the key into another folder:
+  Write the duels of C against the original and the iPhone, the key into another folder:
     python3 bench/{PROG} sheet --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab \\
         --out ~/Bilder/fructus-auto-1/blind --key-dir ~/Bilder/fructus-auto-1/blind-key
-  Score the filled-in form of the sheets:
+  Count the answers of the filled-in form:
     python3 bench/{PROG} score --form ~/Bilder/fructus-auto-1/blind/antworten.txt --key-dir ~/Bilder/fructus-auto-1/blind-key
   Check the highlight limit of the picked method:
     python3 bench/{PROG} check --data ~/Bilder/fructus-auto-1 --run ~/Bilder/fructus-auto-1/analysis/ab --method c
@@ -271,60 +267,56 @@ def cmd_limit(args) -> int:
 
 # -- sheet ---------------------------------------------------------------------------------------------
 
-def shuffled(seed: int) -> dict[str, str]:
-    order = list(VERSIONS)
-    random.Random(seed).shuffle(order)
-    return dict(zip(LABELS, order))
+def duel_order(pids: list[str], duels, rng: random.Random) -> list[tuple[str, tuple[str, str]]]:
+    """Every duel of every picture: one round per duel, so that a picture comes back late and never twice in a row."""
+    own = {pid: rng.sample(list(duels), len(duels)) for pid in pids}
+    out = []
+    for i in range(len(duels)):
+        turn = rng.sample(pids, len(pids))
+        if out and turn[0] == out[-1][0]:
+            turn.append(turn.pop(0))
+        out += [(pid, own[pid][i]) for pid in turn]
+    return out
 
 
 def build_sheet(number: int, cells: dict):
+    """The versions of one duel side by side under their labels."""
     from PIL import Image, ImageDraw
     from local.sheet import BACKGROUND, TEXT, font
     first = next(iter(cells.values()))
     scale = CELL_EDGE / max(first.size)
     cw, ch = round(first.width * scale), round(first.height * scale)
     gap, header, label = 16, 70, 52
-    sheet = Image.new("RGB", (2 * cw + 3 * gap, header + 2 * (label + ch) + 3 * gap), BACKGROUND)
+    sheet = Image.new("RGB", (len(cells) * (cw + gap) + gap, header + label + ch + gap), BACKGROUND)
     draw = ImageDraw.Draw(sheet)
-    draw.text((gap, 14), f"Bild {number}", fill=TEXT, font=font(36))
+    draw.text((gap, 14), f"Duell {number}", fill=TEXT, font=font(36))
     for i, (lab, img) in enumerate(cells.items()):
-        x = gap + (i % 2) * (cw + gap)
-        y = header + (i // 2) * (label + ch + gap)
-        draw.text((x, y + 6), lab, fill=TEXT, font=font(36))
-        sheet.paste(img.convert("RGB").resize((cw, ch), Image.Resampling.LANCZOS), (x, y + label))
+        x = gap + i * (cw + gap)
+        draw.text((x, header + 6), lab, fill=TEXT, font=font(36))
+        sheet.paste(img.convert("RGB").resize((cw, ch), Image.Resampling.LANCZOS), (x, header + label))
     return sheet
 
 
-def overview(sheets: list, path: Path) -> None:
-    from PIL import Image
-    cols = math.ceil(math.sqrt(len(sheets)))
-    rows = math.ceil(len(sheets) / cols)
-    tw = 600
-    th = max(round(s.height * tw / s.width) for s in sheets)
-    grid = Image.new("RGB", (cols * tw, rows * th), (24, 24, 24))
-    for i, s in enumerate(sheets):
-        grid.paste(s.resize((tw, round(s.height * tw / s.width)), Image.Resampling.LANCZOS), ((i % cols) * tw, (i // cols) * th))
-    for quality in (85, 75, 65, 55, 45, 35):
-        grid.save(path, quality=quality)
-        if path.stat().st_size <= OVERVIEW_BYTES:
-            return
-    grid.resize((grid.width // 2, grid.height // 2), Image.Resampling.LANCZOS).save(path, quality=60)
-
-
-def form_text(count: int) -> str:
-    """The questions of all sheets for claude-form: the favourites and the versions that are too bright."""
-    boxes = "\n".join(f"[ ] {name}" for name in (*LABELS[:len(VERSIONS)], NONE))
-    parts = [f"# Auto im Blindvergleich\n\n{count} Bögen, je Bogen zwei Fragen."]
-    for n in range(1, count + 1):
-        parts.append(f"### Bild {n}\n! bild-{n:02d}.jpg\nWelches Bild gefällt dir am besten? Bei Gleichstand mehrere.\n{boxes}")
-        parts.append(f"### Bild {n}: zu hell\nWelche Bilder sind dir zu hell?\n{boxes}")
+def form_text(count: int, title: str) -> str:
+    """One question per duel for claude-form."""
+    boxes = "\n".join(f"( ) {name}" for name in (*LABELS, TIE))
+    parts = [f"# {title}\n\n{count} Duelle, je Duell eine Frage. Das Bauchgefühl genügt."]
+    parts += [f"### Duell {n}\n! duell-{n:02d}.jpg\nWelches Bild gefällt dir besser?\n{boxes}" for n in range(1, count + 1)]
     return "\n\n".join(parts) + "\n"
+
+
+def duel(text: str) -> tuple[str, str]:
+    one, colon, other = text.partition(":")
+    if not (one and colon and other) or one == other:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a duel; write two different versions as NEW:OLD, for example c:original")
+    return one, other
 
 
 def cmd_sheet(args) -> int:
     from PIL import Image
     run = load_run(args.run)["pairs"]
     tests = sorted(pid for pid, r in run.items() if r["split"] == "test")
+    duels = list(dict.fromkeys(args.duel or DUELS))
     if len(tests) < 15:
         raise DataError(f"only {len(tests)} test pictures in the run; the blind check needs at least 15")
     if args.out.resolve() == args.key_dir.resolve():
@@ -335,74 +327,59 @@ def cmd_sheet(args) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     args.key_dir.mkdir(parents=True, exist_ok=True)
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1 << 30)
-    key, sheets = {"seed": seed, "sheets": {}}, []
-    for number, pid in enumerate(tests, 1):
-        labels = shuffled(seed + number)
+    rng = random.Random(seed)
+    key = {"seed": seed, "duels": {}}
+    for number, (pid, versions) in enumerate(duel_order(tests, duels, rng), 1):
+        labels = dict(zip(LABELS, rng.sample(versions, 2)))
         cells = {lab: Image.open(args.run / "render" / pid / f"{name}.png") for lab, name in labels.items()}
-        sheet = build_sheet(number, cells)
-        sheet.save(args.out / f"bild-{number:02d}.jpg", quality=90)
-        sheets.append(sheet)
-        key["sheets"][str(number)] = {"id": pid, "origin": run[pid].get("origin", ""), "labels": labels}
-    overview(sheets, args.out / "uebersicht.jpg")
+        build_sheet(number, cells).save(args.out / f"duell-{number:02d}.jpg", quality=92)
+        key["duels"][str(number)] = {"id": pid, "duel": versions, "labels": labels}
+    count = len(key["duels"])
     (args.key_dir / "key.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")
-    form.write_text(form_text(len(tests)), encoding="utf-8")
-    print(f"wrote {len(tests)} sheets, uebersicht.jpg and {FORM} to {args.out}; key in {args.key_dir / 'key.json'}")
+    form.write_text(form_text(count, args.title), encoding="utf-8")
+    print(f"wrote {count} duels and {FORM} to {args.out}; key in {args.key_dir / 'key.json'}")
     return 0
 
 
 # -- score ---------------------------------------------------------------------------------------------
 
-def read_form(text: str) -> dict[tuple[str, bool], set[str]]:
-    """The crosses of every question: (sheet number, whether it asks for too bright) -> the crossed names."""
+def read_form(text: str) -> dict[str, list[str]]:
+    """The marks of every duel: number -> the marked answers."""
     answers, current = {}, None
     for line in text.splitlines():
         if line.startswith("#"):
-            head = re.fullmatch(r"### Bild (\d+)(: zu hell)?", line.strip())
-            current = answers.setdefault((head[1], bool(head[2])), set()) if head else None
-        elif current is not None and (box := re.fullmatch(r"\[[xX]\] (\S+)", line.strip())):
-            current.add(box[1])
+            head = re.fullmatch(r"### Duell (\d+)", line.strip())
+            current = answers.setdefault(head[1], []) if head else None
+        elif current is not None and (mark := re.fullmatch(r"\([xX]\) (.+)", line.strip())):
+            current.append(mark[1])
     return answers
 
 
-def verdict(favourites: dict[str, int], bright: dict[str, int]) -> str:
-    if favourites["c"] >= RULE_WINS and bright["c"] <= RULE_TOO_BRIGHT:
-        return "C wins" if favourites["c"] >= favourites["ios"] else "C beats A but not the iPhone; the owner decides"
-    return "C does not win; no release"
+def sign_test(won: int, lost: int) -> float:
+    """The one-sided p of at least `won` wins if both versions were liked equally; no difference does not count."""
+    n = won + lost
+    return sum(math.comb(n, k) for k in range(won, n + 1)) / 2 ** n
 
 
 def cmd_score(args) -> int:
     path = args.key_dir / "key.json"
     if not path.is_file():
         raise DataError(f"{path} is missing; give the key folder of `{PROG} sheet` with --key-dir")
-    sheets = json.loads(path.read_text(encoding="utf-8"))["sheets"]
+    duels = json.loads(path.read_text(encoding="utf-8")).get("duels")
     answers = read_form(args.form.read_text(encoding="utf-8"))
-    if {n for n, _ in answers} != set(sheets):
-        raise DataError(f"{args.form} and {path} hold different sheets; give the form that belongs to the key")
-    parts = ["all"] + [o for o in ("own", "free") if any(s.get("origin") == o for s in sheets.values())]
-    names = (*VERSIONS, "none")
-    count = {(part, bright, name): 0 for part in parts for bright in (False, True) for name in names}
-    still_open = []
-    for number, sheet in sheets.items():
-        for bright in (False, True):
-            marks = answers.get((number, bright), set())
-            if not marks or (NONE in marks and len(marks) > 1) or not marks <= {*sheet["labels"], NONE}:
-                still_open.append(number + (" (too bright)" if bright else ""))
-                continue
-            for mark in marks:
-                name = "none" if mark == NONE else sheet["labels"][mark]
-                for part in {"all", sheet.get("origin", "")} & set(parts):
-                    count[part, bright, name] += 1
+    if not duels or set(answers) != set(duels):
+        raise DataError(f"{args.form} and {path} hold different duels; give the form that belongs to the key")
+    still_open = [n for n in duels if len(answers[n]) != 1 or answers[n][0] not in (*LABELS, TIE)]
     if still_open:
-        raise DataError(f"{len(still_open)} questions are open: {', '.join(still_open)}")
-    print(f"{'':<14}" + "".join(f"{part + ' favourite':>16}{'too bright':>12}" for part in parts))
-    for name in names:
-        label = "no favourite" if name == "none" else name
-        cells = (f"{count[part, False, name]:>16}{'' if name == 'none' else count[part, True, name]:>12}" for part in parts)
-        print(f"{label:<14}{''.join(cells)}".rstrip())
-    if len(sheets) != RULE_SHEETS:
-        raise DataError(f"the rule needs {RULE_SHEETS} sheets, this form has {len(sheets)}")
-    print()
-    print(verdict(*({name: count["all", bright, name] for name in names} for bright in (False, True))))
+        raise DataError(f"{len(still_open)} duels are open: {', '.join(still_open)}")
+    count: dict[tuple[str, str], dict[str, int]] = {}
+    for n, d in duels.items():
+        new, old = d["duel"]
+        row = count.setdefault((new, old), {new: 0, old: 0, TIE: 0})
+        row[d["labels"].get(answers[n][0], TIE)] += 1
+    print(f"{'duel':<24}{'won':>6}{'lost':>6}{'even':>6}{'p':>8}")
+    for (new, old), row in sorted(count.items()):
+        print(f"{new + ' : ' + old:<24}{row[new]:>6}{row[old]:>6}{row[TIE]:>6}{sign_test(row[new], row[old]):>8.3f}")
     return 0
 
 
@@ -454,13 +431,16 @@ def parser() -> argparse.ArgumentParser:
     li.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     li.add_argument("--run", type=Path, required=True, help="folder of a run")
     li.add_argument("--write", action="store_true", help="write the limit to auto.json")
-    s = sub.add_parser("sheet", help="write the blind sheets of the test pictures and their form")
+    s = sub.add_parser("sheet", help="write the blind A/B duels of the test pictures and their form")
     s.add_argument("--data", type=Path, required=True, help="folder of the measurement series")
     s.add_argument("--run", type=Path, required=True, help="folder of a run")
     s.add_argument("--out", type=Path, required=True, help="folder for the sheets")
     s.add_argument("--key-dir", type=Path, required=True, help="folder for key.json, not the sheet folder")
+    s.add_argument("--duel", type=duel, action="append", metavar="NEW:OLD",
+                   help="two versions to compare, repeatable (default: " + ", ".join(map(":".join, DUELS)) + ")")
+    s.add_argument("--title", default="Auto im Blindvergleich", help="title of the form")
     s.add_argument("--seed", type=int, help="seed of the shuffled order (default: random)")
-    o = sub.add_parser("score", help="count the answers of a filled-in form and apply the rule of the blind check")
+    o = sub.add_parser("score", help="count won, lost and even duels of a filled-in form")
     o.add_argument("--form", type=Path, required=True, help=f"the filled-in {FORM}")
     o.add_argument("--key-dir", type=Path, required=True, help="folder of key.json")
     c = sub.add_parser("check", help="check the highlight limit of a method on the test pictures")

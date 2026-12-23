@@ -105,6 +105,12 @@ Result, 2026-12-23, all 48 questions answered (several favourites per sheet were
 Rich wins: all three conditions hold, so it is released as the preset. The owner had seen these 24 photos in the
 earlier comparisons, and Rich learned from the owner's edits of the other 23; photos from other sources are untested.
 
+## Later blind comparisons: duels only
+
+Since 2026-12-23, at the owner's wish, a blind comparison shows two versions at a time, with "no difference" as the
+third answer. `bench/auto_ab.py` writes and scores such duels. The comparisons above showed three or four versions per
+sheet; their results stand.
+
 ## Distance to the iPhone result
 
 Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.

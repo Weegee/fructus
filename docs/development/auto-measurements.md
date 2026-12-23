@@ -60,7 +60,7 @@ python3 bench/auto_ab.py sheet --data SERIES --run SERIES/run --out SERIES/blind
 python3 bench/auto_ab.py score --form SERIES/blind/antworten.txt --key-dir SERIES/blind-key
 ```
 
-Fill in the form with `claude-form SERIES/blind/antworten.txt` before the last command. `score` counts favourites and too bright pictures and applies the rule in [auto.md](decisions/auto.md); it needs 24 sheets. Instead of two folders, `--source FILE` takes a `source.json` that lists `file`, `origin` and `motif`.
+Fill in the form with `claude-form SERIES/blind/antworten.txt` before the last command. Every question is a duel of two versions; `--duel NEW:OLD`, repeatable, names other pairs than C against the original and the iPhone. `score` counts won, lost and even duels per pair and gives the p of a one-sided sign test. Write the deciding rule into [auto.md](decisions/auto.md) before the answers. Instead of two folders, `--source FILE` takes a `source.json` that lists `file`, `origin` and `motif`.
 
 Private pictures stay on the machine: keep them out of the repository, logs and entries, and never open them or their sheets in an assistant session. Their file names appear only in `SERIES/unmatched.txt`.
 
