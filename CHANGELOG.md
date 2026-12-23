@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-23)
 
 - New: **Auto** has two styles, **Rich** (preset) and **Bright**. Long-press **Auto** or tap the gear at the top to choose; the choice holds for every photo.
 - In a blind test on 24 photos **Rich** was a favourite 15 times, **Bright** 10 times and the untouched photo 6 times.
