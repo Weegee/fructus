@@ -17,7 +17,9 @@ All four photos are free of rights; no credit is required, it is given here anyw
 ## Take them again
 
 The screenshots come from an emulator with the Pixel 8 Pro profile and the Android 17 image
-`system-images;android-37.0;default;x86_64`, started with `-no-window -gpu host`.
+`system-images;android-37.0;default;x86_64`, started with `-no-window -gpu host`. Over ssh, without a display,
+`host` does not start: use `-gpu swangle`. Do not use `-gpu swiftshader`: that old renderer loses negative values in
+half-float textures, which turns **Athletic** pink. A Pixel 8 Pro, Mesa and `swangle` show it right (2026-12-23).
 
 1. Build the debug APK with the x86_64 codec: `./gradlew :app:assembleDebug -Pfructus.emulator`.
 2. Install it, push the photos to `/sdcard/Pictures/` and scan them with the media scanner.
