@@ -3,6 +3,7 @@ package de.wg.fructus
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -38,11 +39,17 @@ import de.wg.fructus.ui.EXTRA_PREVIEW_PATH
 import de.wg.fructus.ui.FructusTheme
 import de.wg.fructus.ui.PreviewPath
 import de.wg.fructus.ui.StartScreen
+import de.wg.fructus.ui.TourController
+import de.wg.fructus.ui.TourHost
 import de.wg.fructus.ui.WithSettings
+
+/** Intent extra for test tools: the tour does not start by itself. */
+private const val EXTRA_NO_TOUR = "de.wg.fructus.extra.NO_TOUR"
 
 /** The only activity: start view and editor. */
 class MainActivity : ComponentActivity() {
     private val model: EditorViewModel by viewModels()
+    private val tourModel: TourViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -50,7 +57,7 @@ class MainActivity : ComponentActivity() {
         // A recreated activity (rotation, process death) already holds its image in the draft.
         if (savedInstanceState == null) openFrom(intent)
         chooseDebugPreviewPath(intent)
-        setContent { FructusTheme { FructusApp(model, ::returnResult, ::leaveEditor) } }
+        setContent { FructusTheme { FructusApp(model, tourModel.tour, ::tourAllowed, ::returnResult, ::leaveEditor) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -59,6 +66,10 @@ class MainActivity : ComponentActivity() {
         chooseDebugPreviewPath(intent)
         openFrom(intent)
     }
+
+    /** The tour never starts by itself under test tools, which could not get past it. */
+    private fun tourAllowed(): Boolean = !intent.getBooleanExtra(EXTRA_NO_TOUR, false) &&
+        !ActivityManager.isUserAMonkey() && !ActivityManager.isRunningInUserTestHarness()
 
     /** Debug builds: `--es preview_path surface|bitmap|auto` picks the way the preview reaches the screen. */
     private fun chooseDebugPreviewPath(intent: Intent) {
@@ -107,7 +118,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEditor: () -> Unit) {
+private fun FructusApp(
+    model: EditorViewModel,
+    tour: TourController,
+    tourAllowed: () -> Boolean,
+    onSaved: (Uri) -> Unit,
+    onLeaveEditor: () -> Unit,
+) {
     val snackbar = remember { SnackbarHostState() }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) model.open(uri, Via.PICKER)
@@ -211,24 +228,30 @@ private fun FructusApp(model: EditorViewModel, onSaved: (Uri) -> Unit, onLeaveEd
         )
         Screen.EDITOR -> {
             BackHandler(onBack = onLeaveEditor)
-            WithSettings(model.settingsOpen, model.autoStyle, model::chooseAutoStyle, model::closeSettings) {
-                EditorScreen(
-                    controller = model.controller,
-                    original = model.original,
-                    preview = model.preview,
-                    previewOrientation = model.previewOrientation,
-                    previewSurface = model,
-                    onAuto = model::auto,
-                    autoOutcome = model.autoOutcome,
-                    onAutoOutcomeShown = model::autoOutcomeShown,
-                    autoStyle = model.autoStyle,
-                    onAutoStyle = model::applyAutoStyle,
-                    onSettings = model::openSettings,
-                    onClose = onLeaveEditor,
-                    onDone = model::openExport,
-                    snackbar = snackbar,
-                    filterThumbnails = model.filterThumbnails.collectAsState().value,
-                )
+            // The tour waits for the photo, so that everything it shows can be used.
+            val ready = model.original != null
+            LaunchedEffect(ready) { if (ready && tourAllowed()) tour.startAutomatic() }
+            val replayTour = { model.closeSettings(); tour.replay() }
+            WithSettings(model.settingsOpen, model.autoStyle, model::chooseAutoStyle, model::closeSettings, replayTour) {
+                TourHost(tour) {
+                    EditorScreen(
+                        controller = model.controller,
+                        original = model.original,
+                        preview = model.preview,
+                        previewOrientation = model.previewOrientation,
+                        previewSurface = model,
+                        onAuto = model::auto,
+                        autoOutcome = model.autoOutcome,
+                        onAutoOutcomeShown = model::autoOutcomeShown,
+                        autoStyle = model.autoStyle,
+                        onAutoStyle = model::applyAutoStyle,
+                        onSettings = model::openSettings,
+                        onClose = onLeaveEditor,
+                        onDone = model::openExport,
+                        snackbar = snackbar,
+                        filterThumbnails = model.filterThumbnails.collectAsState().value,
+                    )
+                }
             }
             model.exportSheet?.let { sheet ->
                 ExportSheet(

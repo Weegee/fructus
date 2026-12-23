@@ -190,4 +190,21 @@
     <string name="auto_style_bright_line">Light and clear</string>
     <string name="auto_style_rich" translatable="false">Rich</string>
     <string name="auto_style_rich_line">Full, warm colours</string>
+    <!-- Introduction tour (house HIG): at most 15 words per sentence. -->
+    <string name="tour_title">Tour</string>
+    <string name="tour_replay_line">See the main controls again</string>
+    <string name="tour_end">End tour</string>
+    <string name="tour_back">Back</string>
+    <string name="tour_next">Next</string>
+    <string name="tour_done">Done</string>
+    <string name="tour_got_it">Got it</string>
+    <string name="tour_new_title">New: %1$s</string>
+    <string name="tour_position">%1$d of %2$d</string>
+    <string name="tour_auto_title">Auto</string>
+    <string name="tour_auto_body">Improves your photo with one tap. Touch and hold to choose a style.</string>
+    <string name="tour_compare_body">Hold to see your photo without your changes.</string>
+    <string name="tour_areas_title">Crop and filters</string>
+    <string name="tour_areas_body">Switch here to crop or turn your photo, or add a filter.</string>
+    <string name="tour_done_body">Save, share or copy your edited photo.</string>
+    <string name="tour_settings_body">You can find this tour again under Settings &gt; Tour.</string>
 </resources>

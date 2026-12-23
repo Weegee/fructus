@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -121,6 +122,9 @@ fun EditorScreen(
     onSettings: () -> Unit = {},
 ) {
     val auto = AutoControl(autoStyle, onAuto, onAutoStyle)
+    // The first step shows Auto, which only the Adjust area has.
+    val tourStep = LocalTour.current?.step
+    LaunchedEffect(tourStep) { if (tourStep == TourStep.AUTO) controller.selectArea(Area.ADJUST) }
     FramePerfLog()
     AutoMessage(controller, snackbar, autoOutcome, onAutoOutcomeShown)
     HighFrameRate()
@@ -153,14 +157,14 @@ fun EditorScreen(
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
                         if (controller.area != Area.CROP) ToolValue(controller, upright)
-                        AreaBar(controller.area, controller::selectArea, insets = false)
+                        Box(Modifier.tourTarget(TourStep.AREAS)) { AreaBar(controller.area, controller::selectArea, insets = false) }
                     }
                 }
             }
         } else {
             Scaffold(
                 topBar = { EditorTopBar(changed, onClose, onSettings, onDone) },
-                bottomBar = { AreaBar(controller.area, controller::selectArea) },
+                bottomBar = { Box(Modifier.tourTarget(TourStep.AREAS)) { AreaBar(controller.area, controller::selectArea) } },
             ) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
                     MessageOverImage(snackbar, Modifier.weight(1f).fillMaxWidth()) {
@@ -241,12 +245,13 @@ private fun EditorTopBar(changed: Boolean, onClose: () -> Unit, onSettings: () -
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.editor_close))
         }
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = onSettings, modifier = Modifier.padding(end = 8.dp).testTag("settings")) {
+        IconButton(onClick = onSettings, modifier = Modifier.padding(end = 8.dp).tourTarget(TourStep.SETTINGS).testTag("settings")) {
             Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings_title))
         }
         val label = @Composable { Text(stringResource(R.string.editor_done)) }
-        if (changed) Button(onClick = onDone, content = { label() })
-        else OutlinedButton(onClick = onDone, content = { label() })
+        val done = Modifier.tourTarget(TourStep.DONE).testTag("done")
+        if (changed) Button(onClick = onDone, modifier = done, content = { label() })
+        else OutlinedButton(onClick = onDone, modifier = done, content = { label() })
     }
 }
 
@@ -358,7 +363,7 @@ private fun CompareButton(controller: EditorController) {
     val label = stringResource(R.string.editor_compare)
     val stateText = stringResource(if (controller.comparing) R.string.auto_on else R.string.auto_off)
     Box(
-        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+        Modifier.tourTarget(TourStep.COMPARE).heightIn(min = 48.dp).widthIn(min = 48.dp)
             .clip(CircleShape)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
@@ -387,12 +392,17 @@ private fun CompareButton(controller: EditorController) {
 @Composable
 private fun ToolRow(controller: EditorController, auto: AutoControl) {
     val tools = Adjustment.entries
+    val scroll = rememberLazyListState()
+    // Auto leads the row; the tour brings it back into view.
+    val tourShowsAuto = LocalTour.current?.step == TourStep.AUTO
+    LaunchedEffect(tourShowsAuto) { if (tourShowsAuto) scroll.scrollToItem(0) }
     LazyRow(
+        state = scroll,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         // Actions lead the row (variant B of fkernd); a further action gets its own item here.
-        item(key = "auto") { AutoButton(auto, Modifier.padding(end = 4.dp)) }
+        item(key = "auto") { AutoButton(auto, Modifier.padding(end = 4.dp).tourTarget(TourStep.AUTO)) }
         itemsIndexed(tools) { _, tool ->
             ToolButton(tool, controller)
         }

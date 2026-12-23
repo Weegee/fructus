@@ -3,6 +3,7 @@ package de.wg.fructus.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +53,14 @@ import de.wg.fructus.R
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun WithSettings(open: Boolean, style: AutoStyle, onStyle: (AutoStyle) -> Unit, onClose: () -> Unit, editor: @Composable () -> Unit) {
+fun WithSettings(
+    open: Boolean,
+    style: AutoStyle,
+    onStyle: (AutoStyle) -> Unit,
+    onClose: () -> Unit,
+    onTour: () -> Unit = {},
+    editor: @Composable () -> Unit,
+) {
     Box(Modifier.fillMaxSize()) {
         // The chain stays the same whether the page is open or not, so that nothing below is rebuilt.
         Box(Modifier.focusProperties { onEnter = { if (open) cancelFocusChange() } }.focusGroup()) {
@@ -59,14 +68,17 @@ fun WithSettings(open: Boolean, style: AutoStyle, onStyle: (AutoStyle) -> Unit, 
         }
         if (open) {
             BackHandler(onBack = onClose)
-            SettingsScreen(style, onStyle, onClose)
+            SettingsScreen(style, onStyle, onClose, onTour)
         }
     }
 }
 
-/** One page, one group: the Auto style. A choice is kept at once; it leaves the open photo as it is. */
+/**
+ * One page: the Auto style and the way back to the tour. A chosen style is kept at once; it leaves the open
+ * photo as it is.
+ */
 @Composable
-fun SettingsScreen(style: AutoStyle, onStyle: (AutoStyle) -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(style: AutoStyle, onStyle: (AutoStyle) -> Unit, onBack: () -> Unit, onTour: () -> Unit = {}) {
     val title = stringResource(R.string.settings_title)
     // A keyboard starts on the page; in touch mode the request does nothing.
     val start = remember { FocusRequester() }
@@ -107,6 +119,16 @@ fun SettingsScreen(style: AutoStyle, onStyle: (AutoStyle) -> Unit, onBack: () ->
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                }
+                HorizontalDivider()
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onTour)
+                        .testTag("tour-replay").padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(stringResource(R.string.tour_title), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.tour_replay_line), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

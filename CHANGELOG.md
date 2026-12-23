@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New: a short tour shows the main controls the first time you edit a photo, and once after this update. See it again under **Settings** > **Tour**.
+
 ## 0.4.0 (2026-12-23)
 
 - New: **Auto** has two styles, **Rich** (preset) and **Bright**. Long-press **Auto** or tap the gear at the top to choose; the choice holds for every photo.
