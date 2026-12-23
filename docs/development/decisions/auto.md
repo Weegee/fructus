@@ -93,6 +93,18 @@ owner's taste carries as the target; what failed is how far Rich follows it. Ric
 Set on 2026-12-22, before any result: original, Bright and the stronger Rich, computed per photo without that photo.
 The rule is the one of the second comparison. Until it is met, Rich stays on its branch.
 
+Result, 2026-12-23, all 48 questions answered (several favourites per sheet were allowed):
+
+| Version | Favourite | Too bright |
+| --- | --- | --- |
+| Rich | 15 | 1 |
+| Bright | 10 | 0 |
+| original | 6 | 0 |
+| none | 2 | |
+
+Rich wins: all three conditions hold, so it is released as the preset. The owner had seen these 24 photos in the
+earlier comparisons, and Rich learned from the owner's edits of the other 23; photos from other sources are untested.
+
 ## Distance to the iPhone result
 
 Mean CIEDE2000 at 512 px on the 33 training pairs without a hand edit, measured on 2026-12-22; smaller is closer.
