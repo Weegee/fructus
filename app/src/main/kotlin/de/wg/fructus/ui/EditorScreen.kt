@@ -3,10 +3,14 @@ package de.wg.fructus.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -70,9 +74,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -373,16 +383,37 @@ private fun ActionRow(controller: EditorController) {
 
 /**
  * Shows the original while held. Accessibility services cannot hold, so their click switches
- * Compare on and off instead (T-UI-6).
+ * Compare on and off instead (T-UI-6); Space and Enter on the focused button do the same.
  */
 @Composable
 private fun CompareButton(controller: EditorController) {
     val tour = LocalTour.current
     val label = stringResource(R.string.editor_compare)
     val stateText = stringResource(if (controller.comparing) R.string.auto_on else R.string.auto_off)
+    fun toggle() {
+        controller.comparing = !controller.comparing
+        // Only once the original is off again: the next step locks Compare.
+        if (!controller.comparing) tour?.used(TourStep.COMPARE)
+    }
+    val interaction = remember { MutableInteractionSource() }
+    // As with any button, a key counts when it is released and was pressed here.
+    var keyDown by remember { mutableStateOf(false) }
     Box(
         Modifier.tourTarget(TourStep.COMPARE).heightIn(min = 48.dp).widthIn(min = 48.dp)
             .clip(CircleShape)
+            .indication(interaction, LocalIndication.current)
+            .onFocusChanged { if (!it.isFocused) keyDown = false }
+            .onKeyEvent { event ->
+                if (event.key !in PRESS_KEYS) return@onKeyEvent false
+                if (event.type == KeyEventType.KeyDown) {
+                    keyDown = true
+                } else if (event.type == KeyEventType.KeyUp && keyDown) {
+                    keyDown = false
+                    toggle()
+                }
+                true
+            }
+            .focusable(interactionSource = interaction)
             .pointerInput(tour) {
                 detectTapGestures(onPress = {
                     controller.comparing = true
@@ -398,9 +429,7 @@ private fun CompareButton(controller: EditorController) {
                 contentDescription = label
                 stateDescription = stateText
                 onClick {
-                    controller.comparing = !controller.comparing
-                    // Only once the original is off again: the next step locks Compare.
-                    if (!controller.comparing) tour?.used(TourStep.COMPARE)
+                    toggle()
                     true
                 }
             }
@@ -411,6 +440,9 @@ private fun CompareButton(controller: EditorController) {
         Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
     }
 }
+
+/** The keys that press a button. */
+private val PRESS_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
 @Composable
 private fun ToolRow(controller: EditorController, auto: AutoControl) {

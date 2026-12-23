@@ -8,12 +8,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -31,6 +34,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import de.wg.fructus.io.Tour
@@ -235,6 +239,40 @@ class TourTest {
         assertEquals(TourStep.SETTINGS, tour.step)
         activate("settings")
         assertNull(tour.step)
+    }
+
+    /** A keyboard does the Compare step as TalkBack does: the tour goes on once the original is off again. */
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun usingCompareByKeyGoesOn() {
+        val controller = EditorController()
+        lateinit var input: InputModeManager
+        val tour = TourController(prefs)
+        compose.setContent {
+            input = LocalInputModeManager.current
+            FructusTheme {
+                TourHost(tour) {
+                    val photo = remember { samplePhoto().asImageBitmap() }
+                    EditorScreen(controller, photo, photo, onClose = {}, onDone = {})
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(input.requestInputMode(InputMode.Keyboard))
+            tour.startAutomatic()
+        }
+        compose.onNodeWithTag("tour-next").performClick()
+        compose.onNodeWithTag("compare").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("compare").performKeyInput { pressKey(Key.Spacebar) }
+        compose.runOnIdle {
+            assertTrue(controller.comparing)
+            assertEquals(TourStep.COMPARE, tour.step)
+        }
+        compose.onNodeWithTag("compare").performKeyInput { pressKey(Key.Enter) }
+        compose.runOnIdle {
+            assertFalse(controller.comparing)
+            assertEquals(TourStep.AREAS, tour.step)
+        }
     }
 
     /** TalkBack switches Compare on and off; leaving its step must not keep the original on screen. */

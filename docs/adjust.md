@@ -29,6 +29,6 @@ Auto has two styles, and the name under **Auto** says which one is in use. The c
 - To choose a style and apply it at once, long-press **Auto** and tap the style.
 - To choose without touching the open photo, tap the gear at the top and pick under **Auto style**.
 
-Along the top: **Undo** and **Redo** step through every change. Hold **Compare** to see the original. **Reset** puts all sliders back to 0. A ring around a slider name means it is changed.
+Along the top: **Undo** and **Redo** step through every change. Hold **Compare** to see the original; with a keyboard, **Space** or **Enter** switches it on and off. **Reset** puts all sliders back to 0. A ring around a slider name means it is changed.
 
 Sharpness and Vignette follow the size of the finished photo, so the saved photo looks like the preview.

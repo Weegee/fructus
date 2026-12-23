@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Compare** now works with a keyboard: **Tab** reaches it, **Space** or **Enter** shows the original and pressed again your edit.
+
 ## 0.5.0 (2026-12-23)
 
 - New: a short tour shows the main controls the first time you edit a photo, and once after this update. See it again under **Settings** > **Tour**.

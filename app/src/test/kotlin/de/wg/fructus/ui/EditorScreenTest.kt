@@ -4,19 +4,32 @@ package de.wg.fructus.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import de.wg.fructus.core.edit.Adjustment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +48,7 @@ class EditorScreenTest {
     val compose = createComposeRule()
 
     private val controller = EditorController()
+    private lateinit var inputMode: InputModeManager
     private var autoOutcome by mutableStateOf<AutoOutcome?>(null)
     private var autoTaps = 0
     private var autoValues = mapOf(Adjustment.EXPOSURE to 18, Adjustment.HIGHLIGHTS to -22)
@@ -43,6 +57,7 @@ class EditorScreenTest {
     fun show() {
         val photo = samplePhoto().asImageBitmap()
         compose.setContent {
+            inputMode = LocalInputModeManager.current
             FructusTheme(dark = false) {
                 EditorScreen(
                     controller, photo, photo, onClose = {}, onDone = {},
@@ -105,6 +120,31 @@ class EditorScreenTest {
         compose.onNodeWithTag("image").assertContentDescriptionEquals("Original")
         compose.onNodeWithTag("compare").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("image").assertContentDescriptionEquals("Edited image")
+    }
+
+    /** A keyboard reaches Compare with Tab; Space and Enter each switch the original on, then off. */
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun theKeyboardReachesAndTogglesCompare() {
+        compose.runOnIdle { assertTrue(inputMode.requestInputMode(InputMode.Keyboard)) }
+        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.RequestFocus)
+        val compare = compose.onNodeWithTag("compare")
+        fun focused() = compare.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
+        var tabs = 0
+        while (!focused() && tabs++ < 12) {
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.Tab) }
+            compose.waitForIdle()
+        }
+        compare.assertIsFocused()
+        listOf(Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionCenter).forEach { key ->
+            compare.performKeyInput { keyDown(key) }
+            compose.runOnIdle { assertFalse("$key acts before it is released", controller.comparing) }
+            compare.performKeyInput { keyUp(key) }
+            compose.onNodeWithTag("image").assertContentDescriptionEquals("Original")
+            compare.performKeyInput { pressKey(key) }
+            compose.onNodeWithTag("image").assertContentDescriptionEquals("Edited image")
+        }
+        compare.assertIsFocused()
     }
 
     @Test
