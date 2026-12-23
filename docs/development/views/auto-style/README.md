@@ -1,6 +1,6 @@
 # Auto style: design variants
 
-Status: **variant B picked by the user on 2026-12-22, built on a branch, not accepted yet.** The built view is in `built-*.png`, the cold read in `cold-read.md`. Mock-up: `../draft/auto-style.html` (states `#a-rest`, `#a-menu`, `#b-settings`, `#c-sheet` and so on). App texts are German; the style names are the same in every language.
+Status: **variant B picked by the user on 2026-12-22, built, accepted on 2026-12-23.** The built view is in `built-*.png`, the cold read in `cold-read.md`. Mock-up: `../draft/auto-style.html` (states `#a-rest`, `#a-menu`, `#b-settings`, `#c-sheet` and so on). App texts are German; the style names are the same in every language.
 
 ## Brief
 
@@ -30,4 +30,6 @@ Changed against the plain idea:
 ## Built
 
 - Walk on the built view: task 1 is one tap (word: Auto); task 2 is long press, tap (2 steps) or gear, tap, back (3 steps; words: Einstellungen, Auto-Stil, Bright, Rich). The style in use stands under "Auto".
-- Open: the user's acceptance on the phone, and whether TalkBack stays inside the settings page while it is open.
+- Acceptance on a Pixel 8 Pro, 2026-12-23: at the user's request the session walked it instead of them. Auto, the menu,
+  the settings page with Back, the choice after a restart, Athletic at 100, 51 and 0 %, Undo and Save as copy work and
+  look as picked. The accessibility tree holds only the settings page while it is open; TalkBack itself was not run.

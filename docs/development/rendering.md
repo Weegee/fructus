@@ -163,8 +163,8 @@ with the source and not with the crop), and Definition and Sharpness still see t
   `automap.filter_values`;
   `bench/reference/athletic-check.json` ties the two together). The app measures the photo without any edit once, when
   first needed, and renders preview, strip tile and export with the person's sliders plus these values, scaled by the
-  strength. The renderer itself does not know the block. Only Athletic has one; its measurement took 82 ms once on a
-  Pixel 8 Pro (12.5 MP, 2026-12-23, `filter values=` in `adb logcat -s FructusPerf`).
+  strength. The renderer itself does not know the block. Only Athletic has one; its measurement took 82 ms on a
+  Pixel 8 Pro, and 267 ms right after a cold start while the strip was drawn (12 MP, 2026-12-23, `filter values=` in `adb logcat -s FructusPerf`).
 - A look is one pass (`look.frag`: channel mixer, tone curve in Oklab, chroma and hue per sector, white balance,
   split toning, grain, fade, vignette). The strength is the blend `u_blend` with the unfiltered image. Athletic
   runs the passes `gym_noise_*` (luma denoise), `gym_local` (the shader of step 6 with the guide `guide_gym`),
