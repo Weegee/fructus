@@ -25,7 +25,6 @@ sys.path.insert(0, str(HERE))
 PROG = "auto_ab.py"
 RENDER_EDGE = 2048
 MEASURE_EDGE = 512  # long edge of the measure image (analysis image of the chain)
-CELL_EDGE = 1400  # long edge of one version on a sheet
 LABELS = ("A", "B")
 CANDIDATES = ("a", "c")
 VERSIONS = ("original", "ios", *CANDIDATES)
@@ -279,29 +278,17 @@ def duel_order(pids: list[str], duels, rng: random.Random) -> list[tuple[str, tu
     return out
 
 
-def build_sheet(number: int, cells: dict):
-    """The versions of one duel side by side under their labels."""
-    from PIL import Image, ImageDraw
-    from local.sheet import BACKGROUND, TEXT, font
-    first = next(iter(cells.values()))
-    scale = CELL_EDGE / max(first.size)
-    cw, ch = round(first.width * scale), round(first.height * scale)
-    gap, header, label = 16, 70, 52
-    sheet = Image.new("RGB", (len(cells) * (cw + gap) + gap, header + label + ch + gap), BACKGROUND)
-    draw = ImageDraw.Draw(sheet)
-    draw.text((gap, 14), f"Duell {number}", fill=TEXT, font=font(36))
-    for i, (lab, img) in enumerate(cells.items()):
-        x = gap + i * (cw + gap)
-        draw.text((x, header + 6), lab, fill=TEXT, font=font(36))
-        sheet.paste(img.convert("RGB").resize((cw, ch), Image.Resampling.LANCZOS), (x, header + label))
-    return sheet
+def picture_name(number: int, label: str) -> str:
+    return f"duell-{number:02d}-{label.lower()}.jpg"
 
 
 def form_text(count: int, title: str) -> str:
     """One question per duel for claude-form."""
     boxes = "\n".join(f"( ) {name}" for name in (*LABELS, TIE))
     parts = [f"# {title}\n\n{count} Duelle, je Duell eine Frage. Das Bauchgefühl genügt."]
-    parts += [f"### Duell {n}\n! duell-{n:02d}.jpg\nWelches Bild gefällt dir besser?\n{boxes}" for n in range(1, count + 1)]
+    for n in range(1, count + 1):
+        pictures = "\n".join(f"! {picture_name(n, lab)}: {lab}" for lab in LABELS)
+        parts.append(f"### Duell {n}\n{pictures}\nWelches Bild gefällt dir besser?\n{boxes}")
     return "\n\n".join(parts) + "\n"
 
 
@@ -331,8 +318,9 @@ def cmd_sheet(args) -> int:
     key = {"seed": seed, "duels": {}}
     for number, (pid, versions) in enumerate(duel_order(tests, duels, rng), 1):
         labels = dict(zip(LABELS, rng.sample(versions, 2)))
-        cells = {lab: Image.open(args.run / "render" / pid / f"{name}.png") for lab, name in labels.items()}
-        build_sheet(number, cells).save(args.out / f"duell-{number:02d}.jpg", quality=92)
+        for lab, name in labels.items():
+            with Image.open(args.run / "render" / pid / f"{name}.png") as img:
+                img.convert("RGB").save(args.out / picture_name(number, lab), quality=95, subsampling=0)
         key["duels"][str(number)] = {"id": pid, "duel": versions, "labels": labels}
     count = len(key["duels"])
     (args.key_dir / "key.json").write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")

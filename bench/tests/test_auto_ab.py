@@ -71,7 +71,7 @@ class SheetTest(unittest.TestCase):
                     "--key-dir", str(tmp / "key"), "--seed", "3"]
             self.assertEqual(auto_ab.main(argv), 0)
             sheets = sorted(p.name for p in (tmp / "blind").iterdir())
-            self.assertEqual(len([s for s in sheets if s.startswith("duell-")]), 32)
+            self.assertEqual(len([s for s in sheets if s.startswith("duell-")]), 64)
             self.assertFalse(any("key" in s or s.endswith(".json") for s in sheets))
             form = (tmp / "blind" / "antworten.txt").read_text(encoding="utf-8")
             self.assertEqual(len(auto_ab.read_form(form)), 32)
@@ -83,11 +83,10 @@ class SheetTest(unittest.TestCase):
             for number, d in duels.items():
                 self.assertEqual(sorted(d["labels"]), ["A", "B"])
                 self.assertEqual(sorted(d["labels"].values()), sorted(d["duel"]))
-                with Image.open(tmp / "blind" / f"duell-{int(number):02d}.jpg") as sheet:
-                    for i, name in enumerate(d["labels"].values()):  # A is on the left
-                        x = sheet.width * (1 + 2 * i) // 4
-                        want = 40 * auto_ab.VERSIONS.index(name) + 20
-                        self.assertAlmostEqual(sheet.getpixel((x, sheet.height // 2))[0], want, delta=2)
+                for lab, name in d["labels"].items():
+                    self.assertIn(f"! duell-{int(number):02d}-{lab.lower()}.jpg: {lab}\n", form)
+                    with Image.open(tmp / "blind" / f"duell-{int(number):02d}-{lab.lower()}.jpg") as img:
+                        self.assertAlmostEqual(img.getpixel((5, 5))[0], 40 * auto_ab.VERSIONS.index(name) + 20, delta=2)
             self.assertEqual(auto_ab.main(argv[:-4] + ["--key-dir", str(tmp / "blind")]), 1)
 
     def test_a_picture_never_comes_twice_in_a_row(self):
