@@ -5,6 +5,9 @@ The looks and the body filter live in `core/render/src/main/assets/shader/looks/
 the app and by this bench. A look runs `look.frag` (group `look`); the body filter ("athletic", `kind: gym`) runs
 the passes named `gym_*` in chain.json with the groups `gym_noise`, `gym_local`, `gym_sharpen`, `gym_finish` and the
 guide group `guide_gym`. Strength is 0 to 100; a strength of 0 or an unknown key runs nothing.
+
+A file may also hold a block `model`: slider values that the filter computes for each photo (automap.filter_values)
+and that come on top of the person's sliders, scaled by the strength (`effective`; in the app FilterModel.kt).
 """
 
 from __future__ import annotations
@@ -30,6 +33,28 @@ def keys() -> list[str]:
 
 def load_file(key: str) -> dict:
     return json.loads((LOOKS_DIR / f"{key}.json").read_text(encoding="utf-8"))
+
+
+def model(key: str | None) -> dict | None:
+    """The block `model` of a filter's file, or None when the key is unknown or the filter has none."""
+    if not key or not (LOOKS_DIR / f"{key}.json").is_file():
+        return None
+    return load_file(key).get("model")
+
+
+def scaled(value: int, strength: int) -> int:
+    """A computed slider value at a strength of 0 to 100: floor(x + 0.5), the same in Kotlin."""
+    return math.floor(value * strength / 100 + 0.5)
+
+
+def effective(current: dict, values: dict, strength: int) -> dict:
+    """The sliders the renderer runs: the person's values plus those of the filter at `strength`, each held to its range."""
+    from automap import RANGES
+    out = dict(current)
+    for key, value in values.items():
+        lo, hi = RANGES[key]
+        out[key] = min(hi, max(lo, out.get(key, 0) + scaled(value, strength)))
+    return {k: v for k, v in out.items() if v}
 
 
 def none() -> dict:

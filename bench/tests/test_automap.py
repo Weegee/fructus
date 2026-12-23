@@ -257,5 +257,44 @@ class CheckFileTest(unittest.TestCase):
                 self.assertAlmostEqual(raw[key], v, delta=1e-9, msg=f"{name}: {key}")
 
 
+class FilterCheckFileTest(unittest.TestCase):
+    """bench/reference/athletic-check.json, replayed without rendering: the sliders the filter computes and their
+    sum with the person's."""
+
+    def test_the_recorded_cases_give_the_same_values(self):
+        import json
+
+        import filtermap
+        data = json.loads(automap.filter_check_path("athletic").read_text(encoding="utf-8"))
+        model = filtermap.model(data["filter"])
+        self.assertEqual(len(data["cases"]), 8)
+        for case in data["cases"]:
+            calls = iter(case["calls"])
+
+            def measure(sliders, calls=calls, name=case["name"]):
+                call = next(calls)
+                self.assertEqual(dict(sliders), call["sliders"], name)
+                return np.array(call["rgba"], np.float32).reshape(call["height"], call["width"], 4)
+
+            values, raw = automap.filter_values(measure, case["primaries"], model)
+            self.assertIsNone(next(calls, None), case["name"])
+            self.assertEqual(values, case["values"], case["name"])
+            self.assertEqual(list(values), model["sliders"])
+            for key, v in case["raw"].items():
+                self.assertAlmostEqual(raw[key], v, delta=1e-9, msg=f"{case['name']}: {key}")
+        values = data["cases"][0]["values"]
+        for case in data["effective"]:
+            self.assertEqual(filtermap.effective(case["current"], values, case["strength"]), case["sliders"])
+
+    def test_the_sum_scales_with_the_strength_and_holds_the_ranges(self):
+        import filtermap
+        current = {"exposure": 90, "sharpness": 30}
+        self.assertEqual(filtermap.effective(current, {"exposure": 40, "black_point": -5}, 50),
+                         {"exposure": 100, "sharpness": 30, "black_point": -2})
+        self.assertEqual(filtermap.effective(current, {"exposure": 40}, 0), current)
+        self.assertEqual(current, {"exposure": 90, "sharpness": 30})
+        self.assertIsNone(filtermap.model("sunny"))
+
+
 if __name__ == "__main__":
     unittest.main()

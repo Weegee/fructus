@@ -17,7 +17,9 @@ strengths per photo, one for light and one for colour. Two linear models read th
 and the mean chroma of the measure image; the block "c" of auto.json holds all of its numbers.
 
 Method "rich", the second style of the app, has a linear model per slider on the same L* percentiles, fitted to
-the owner's own edits; the block "rich" holds its numbers.
+the owner's own edits; the block "rich" holds its numbers. A filter may carry a block of the same form, named
+"model", in its file under shader/looks: its sliders are computed by the same rules (`filter_values`), with the
+features it names.
 """
 
 from __future__ import annotations
@@ -275,10 +277,12 @@ COLOUR_KEYS = ("saturation", "vibrance")
 
 
 def lab_statistics(rgb: np.ndarray, primaries: str) -> dict[str, float]:
-    """What methods C and Rich read from the measure image: L* at the percentiles 25, 50 and 75, and the mean chroma."""
+    """What the models read from the measure image, by name: L* at the percentiles 25, 50 and 75 (L25, L50, L75),
+    the means of a* and b*, and the mean chroma."""
     from auto.colour import lin_to_xyz, xyz_to_lab
     lab = xyz_to_lab(lin_to_xyz(np.maximum(rgb, 0.0), primaries))
     return {**{f"L{q}": percentile(lab[..., 0], q) for q in (25, 50, 75)},
+            "a": float(lab[..., 1].mean()), "b": float(lab[..., 2].mean()),
             "chroma": float(np.hypot(lab[..., 1], lab[..., 2]).mean())}
 
 
@@ -305,11 +309,14 @@ def _rules_c(m: np.ndarray, primaries: str, cfg: dict) -> dict[str, float]:
     return {k: clamp(v * factor.get(k, 1.0), *RANGES[k]) for k, v in c["recipe"].items()}
 
 
+QUARTILES = ("L25", "L50", "L75")  # the features of a block "rich" that names none
+
+
 def _rules_rich(m: np.ndarray, primaries: str, cfg: dict) -> dict[str, float]:
-    """A linear model per slider on the L* percentiles 25, 50 and 75, each held to the range of its fit."""
+    """A linear model per slider on the features the block names, each held to the range of its fit."""
     c = cfg["rich"]
     s = lab_statistics(np.asarray(m[..., :3], np.float64), primaries)
-    features = [s["L25"], s["L50"], s["L75"]]
+    features = [s[name] for name in c["features"].get("names", QUARTILES)]
     return {k: clamp(linear(model, c["features"], features), *model["range"]) for k, model in c["models"].items()}
 
 
@@ -425,6 +432,13 @@ def compute(measure: Measure, current: dict, primaries: str, exposure_bias_ev: f
     return compute_raw(measure, current, primaries, exposure_bias_ev, gain_map, cfg, method)[0]
 
 
+def filter_values(measure: Measure, primaries: str, model: dict) -> tuple[dict[str, int], dict[str, float]]:
+    """The slider values a filter computes for a photo, and the same before rounding: the block `model` of its
+    file under shader/looks, run as method "rich" on the photo with no edits."""
+    cfg = {"rich": model, "sliders": model["sliders"], "protect": model["protect"]}
+    return compute_raw(measure, {}, primaries, 0.0, False, cfg, "rich")
+
+
 # -- calibration of the Shadows table ----------------------------------------------------------------
 
 def calibrate(renderer, cfg: dict | None = None) -> list[list[float]]:
@@ -536,6 +550,52 @@ def check_file(renderer, cfg: dict | None = None) -> dict:
             "method": cfg["method"], "cases": cases}
 
 
+def filter_check_path(key: str) -> Path:
+    return HERE / "reference" / f"{key}-check.json"
+
+
+# Slider values a person may have set, and the strength, for the sum with the values of a filter.
+EFFECTIVE_CASES = (({}, 100), ({}, 0), ({"exposure": 10, "warmth": -5}, 100), ({"shadows": -20, "sharpness": 30}, 50),
+                   ({"exposure": 100, "black_point": -100}, 70), ({"highlights": 12}, 37))
+
+
+def filter_check_file(renderer, key: str) -> dict:
+    """The content of bench/reference/KEY-check.json: per scene every call of `measure` and the values the filter
+    computes, then sums of a person's sliders with the values of the first scene at a strength."""
+    import filtermap
+    import fructus_render as fr
+    model = filtermap.model(key)
+    if model is None:
+        raise ValueError(f"filter {key} has no block \"model\"")
+    cases = []
+    for scene in check_scenes():
+        src = _small(scene["image"])
+        h, w = src.shape[:2]
+        rgba = np.dstack([src, np.ones((h, w))]).astype(np.float32)
+        primaries = scene.get("primaries", "srgb")
+        calls = []
+
+        def measure(sliders, rgba=rgba, primaries=primaries, calls=calls):
+            m = _seven(renderer.measure(rgba, fr.Params(sliders=sliders, primaries=primaries, transfer=1)))
+            calls.append({"sliders": dict(sliders), "width": int(m.shape[1]), "height": int(m.shape[0]),
+                          "rgba": [float(f"{x:.7g}") for x in m.ravel()]})
+            return m
+
+        values, raw = filter_values(measure, primaries, model)
+        for name, v in raw.items():
+            if abs((v - math.floor(v)) - 0.5) < HALF_STEP_GAP:
+                raise ValueError(f"case {scene['name']}: {name} = {v} lies on a half step; change the scene")
+        cases.append({"name": scene["name"], "primaries": primaries, "calls": calls,
+                      "raw": {k: float(v) for k, v in raw.items()}, "values": values})
+    values = cases[0]["values"]
+    effective = [{"current": current, "strength": strength, "sliders": filtermap.effective(current, values, strength)}
+                 for current, strength in EFFECTIVE_CASES]
+    return {"comment": f"The sliders the filter {key} computes, on small synthetic sources, written by `automap.py "
+                       f"check-file --filter {key} --write`; FilterModelTest.kt and bench/tests/test_automap.py replay "
+                       "the recorded measure images and compare their values.",
+            "filter": key, "cases": cases, "effective": effective}
+
+
 # -- the command line ----------------------------------------------------------------------------------
 
 EPILOG = f"""examples:
@@ -545,6 +605,8 @@ EPILOG = f"""examples:
     python3 bench/{PROG} run --image PHOTO.jpg --current '{{"vignette": 20}}'
   Write the check file that AutoAdjustTest.kt reads:
     python3 bench/{PROG} check-file --write
+  Write the check file of the sliders a filter computes, which FilterModelTest.kt reads:
+    python3 bench/{PROG} check-file --filter athletic --write
   Measure the Shadows table and write it to auto.json:
     python3 bench/{PROG} calibrate --write
 
@@ -562,7 +624,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--gain-map", action="store_true", help="the photo carries an Ultra HDR gain map")
     r.add_argument("--method", choices=METHODS, help="method to use (default: that of auto.json)")
     k = sub.add_parser("check-file", help="record Auto on small synthetic sources for AutoAdjustTest.kt")
-    k.add_argument("--write", action="store_true", help=f"write {CHECK_PATH.name} instead of printing a summary")
+    k.add_argument("--write", action="store_true", help="write the check file instead of printing a summary")
+    k.add_argument("--filter", metavar="KEY", help="record the sliders the filter KEY computes (KEY-check.json)")
     c = sub.add_parser("calibrate", help="measure the Shadows table")
     c.add_argument("--write", action="store_true", help="write the table to auto.json instead of printing it")
     return p
@@ -574,13 +637,15 @@ def main(argv: list[str] | None = None) -> int:
         import fructus_render as fr
         cfg = load()
         if args.command == "check-file":
-            data = check_file(fr.Renderer(), cfg)
+            path = filter_check_path(args.filter) if args.filter else CHECK_PATH
+            data = filter_check_file(fr.Renderer(), args.filter) if args.filter else check_file(fr.Renderer(), cfg)
             if args.write:
-                CHECK_PATH.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8")
-                print(f"wrote {len(data['cases'])} cases to {CHECK_PATH}")
+                path.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8")
+                print(f"wrote {len(data['cases'])} cases to {path}")
             else:
                 for case in data["cases"]:
-                    print(f"{case['method']}  {case['name']:<14} {len(case['calls'])} measures  {json.dumps(case['values'])}")
+                    method = case.get("method", args.filter)
+                    print(f"{method}  {case['name']:<14} {len(case['calls'])} measures  {json.dumps(case['values'])}")
             return 0
         if args.command == "calibrate":
             table = calibrate(fr.Renderer(), cfg)

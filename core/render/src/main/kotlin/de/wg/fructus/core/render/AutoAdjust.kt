@@ -47,11 +47,16 @@ class AutoResult(val values: Map<String, Int>, val raw: Map<String, Double>)
  * `bench/reference/auto-check.json` binds the two. The rules match it exactly: double precision, percentiles
  * with linear interpolation, rounding as floor(x + 0.5), block means with a whole factor.
  *
+ * The sliders a filter computes for a photo ([FilterModel]) run by the rules of "rich" on a block of their own,
+ * which may name other features of the measure image.
+ *
  * [slidersJson] is `shader/sliders.json`, for the colour shift of Warmth and Tint.
  * [method] overrides the method `auto.json` names: the app's style, or a comparison.
  */
-class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
-    private val root = MiniJson.parse(json) as Map<*, *>
+class AutoAdjust internal constructor(private val root: Map<*, *>, slidersJson: String, method: String?) {
+    constructor(json: String, slidersJson: String, method: String? = null) :
+        this(MiniJson.parse(json) as Map<*, *>, slidersJson, method)
+
     private val method = method ?: root["method"] as String
 
     init {
@@ -368,19 +373,31 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
 
     // -- methods C and Rich -----------------------------------------------------------------------------
 
-    /** What the two methods read from the measure image: L* at the percentiles 25, 50 and 75, and the mean chroma. */
-    private class LabStatistics(val quartiles: DoubleArray, val chroma: Double)
+    /** What the models read from the measure image: L* at the percentiles 25, 50 and 75, the means of a* and b*
+     *  and the mean chroma. */
+    private class LabStatistics(val quartiles: DoubleArray, val a: Double, val b: Double, val chroma: Double) {
+        /** The feature of that name, as a block's `features.names` says it. */
+        fun named(name: String): Double = when (name) {
+            "L25" -> quartiles[0]
+            "L50" -> quartiles[1]
+            "L75" -> quartiles[2]
+            "a" -> a
+            "b" -> b
+            "chroma" -> chroma
+            else -> error("unknown feature \"$name\"")
+        }
+    }
 
     private fun labStatistics(m: Pixels, primaries: Primaries): LabStatistics {
         val n = m.width * m.height
         val lightness = DoubleArray(n)
+        val a = DoubleArray(n)
+        val b = DoubleArray(n)
         val chroma = DoubleArray(n)
-        slices(n) { from, until -> labInto(lightness, chroma, from, until, m.rgba, primaries) }
+        slices(n) { from, until -> labInto(lightness, a, b, chroma, from, until, m.rgba, primaries) }
         val ranks = doubleArrayOf(25.0, 50.0, 75.0)
         val ls = Ranks(lightness, ranks)
-        var sum = 0.0
-        for (c in chroma) sum += c
-        return LabStatistics(DoubleArray(ranks.size) { ls.percentile(ranks[it]) }, sum / n)
+        return LabStatistics(DoubleArray(ranks.size) { ls.percentile(ranks[it]) }, a.sum() / n, b.sum() / n, chroma.sum() / n)
     }
 
     /** One recipe of slider values, its light and its colour part each scaled by a strength read from the picture. */
@@ -399,9 +416,12 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
         return raw
     }
 
-    /** A linear model per slider on the L* percentiles, each held to its range. */
+    /** A linear model per slider on the features the block names, each held to its range. */
     private fun rulesRich(m: Pixels, primaries: Primaries, early: (Map<String, Double>) -> Unit): LinkedHashMap<String, Double> {
-        val features = labStatistics(m, primaries).quartiles
+        // A block that names no features has those of "rich": the three L* percentiles.
+        val names = (own["features"] as Map<*, *>)["names"] as List<*>? ?: QUARTILES
+        val statistics = labStatistics(m, primaries)
+        val features = DoubleArray(names.size) { statistics.named(names[it] as String) }
         val raw = LinkedHashMap<String, Double>()
         for ((name, model) in own["models"] as Map<*, *>) {
             val (lo, hi) = numbers(model as Map<*, *>, "range")
@@ -423,19 +443,24 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
         return x
     }
 
-    /** L* and the chroma of the pixels [from] until [until] in CIELAB (D65), as bench/auto/colour.py. */
-    private fun labInto(lightness: DoubleArray, chroma: DoubleArray, from: Int, until: Int, rgba: FloatArray, primaries: Primaries) {
+    /** L*, a*, b* and the chroma of the pixels [from] until [until] in CIELAB (D65), as bench/auto/colour.py. */
+    private fun labInto(
+        lightness: DoubleArray, a: DoubleArray, b: DoubleArray, chroma: DoubleArray, from: Int, until: Int,
+        rgba: FloatArray, primaries: Primaries,
+    ) {
         val m = if (primaries == Primaries.DISPLAY_P3) P3_TO_XYZ else SRGB_TO_XYZ
         val (m0, m1, m2) = m
         for (i in from until until) {
             val r = max(rgba[i * 4].toDouble(), 0.0)
             val g = max(rgba[i * 4 + 1].toDouble(), 0.0)
-            val b = max(rgba[i * 4 + 2].toDouble(), 0.0)
-            val fx = labCurve((m0[0] * r + m0[1] * g + m0[2] * b) / WHITE_D65[0])
-            val fy = labCurve((m1[0] * r + m1[1] * g + m1[2] * b) / WHITE_D65[1])
-            val fz = labCurve((m2[0] * r + m2[1] * g + m2[2] * b) / WHITE_D65[2])
+            val bl = max(rgba[i * 4 + 2].toDouble(), 0.0)
+            val fx = labCurve((m0[0] * r + m0[1] * g + m0[2] * bl) / WHITE_D65[0])
+            val fy = labCurve((m1[0] * r + m1[1] * g + m1[2] * bl) / WHITE_D65[1])
+            val fz = labCurve((m2[0] * r + m2[1] * g + m2[2] * bl) / WHITE_D65[2])
             lightness[i] = 116.0 * fy - 16.0
-            chroma[i] = norm(500.0 * (fx - fy), 200.0 * (fy - fz))
+            a[i] = 500.0 * (fx - fy)
+            b[i] = 200.0 * (fy - fz)
+            chroma[i] = norm(a[i], b[i])
         }
     }
 
@@ -565,6 +590,9 @@ class AutoAdjust(json: String, slidersJson: String, method: String? = null) {
     private companion object {
         /** The blocks of `auto.json` this class computes: each by its own rules. */
         val METHODS = setOf("a", "c", "rich")
+
+        /** The features of a block `rich` that names none. */
+        val QUARTILES = listOf("L25", "L50", "L75")
 
         const val SHADOW_EDGE = 128
         const val WB_EDGE = 128

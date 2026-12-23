@@ -11,7 +11,7 @@ import ctypes
 import json
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
@@ -351,6 +351,19 @@ class Renderer:
                 gl.glDeleteTextures(1, np.array([textures.pop(name)], np.uint32))
             if p["name"] not in last and p["name"] not in keep:  # nobody reads it
                 gl.glDeleteTextures(1, np.array([textures.pop(p["name"])], np.uint32))
+
+    def with_filter_values(self, source: np.ndarray, params: Params) -> Params:
+        """`params` with the sliders the app's editor adds for the filter: those the filter computes for `source`,
+        which is measured without any edit, scaled by its strength. Unchanged for a filter without a model."""
+        key, strength = params.filter or (None, 0.0)
+        model = filtermap.model(key)
+        if model is None or strength <= 0:
+            return params
+        import automap
+        bare = lambda sliders: self.measure(source, Params(sliders=sliders, primaries=params.primaries,  # noqa: E731
+                                                           transfer=params.transfer))
+        values, _ = automap.filter_values(bare, params.primaries, model)
+        return replace(params, sliders=filtermap.effective(params.sliders, values, int(strength)))
 
     def measure(self, source: np.ndarray, params: Params) -> np.ndarray:
         """The measure image of Auto: the analysis image after the local and tone passes (texture `an_tone`).

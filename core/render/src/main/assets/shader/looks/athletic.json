@@ -3,17 +3,17 @@
  "number": 1,
  "label": "Athletic",
  "kind": "gym",
- "origin": "own recipe of the body filter, tuned on public photos and one photo of the owner; see docs/development/decisions/filters.md",
+ "origin": "sharpening, local contrast and denoise of the own body recipe; the sliders come from a ridge model (block model) fitted to 15 body photos; see docs/development/decisions/filters.md",
  "params": {
   "denoise": 0.5,
   "shadow_offset": [
-   -1,
-   -4,
-   -8,
-   -8,
-   -5,
-   -2,
-   -1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
    0
   ],
   "local_gain": [
@@ -30,33 +30,51 @@
   "sharpen_threshold": 2.0,
   "sharpen_limit": 8.0,
   "skin_hue": 32.0,
-  "skin_warm": 16.0,
+  "skin_warm": 0.0,
   "skin_target": 40.0,
   "skin_ramp": [
    8.0,
    24.0
   ],
   "skin_hue_max": 46.0,
-  "skin_dark": -0.05,
+  "skin_dark": 0.0,
   "guide_sigma": 0.05,
   "skin_keep": 0.3,
   "local_share": 0.2,
   "flush_keep": 0.4,
-  "skin_chroma": 1.37,
-  "dark_chroma": 1.15,
-  "chroma": 1.1,
+  "skin_chroma": 1.0,
+  "dark_chroma": 1.0,
+  "chroma": 1.0,
   "shadow_tint": [
-   -0.004,
-   -0.008
+   0,
+   0
   ],
   "highlight_tint": [
-   0.006,
-   0.015
+   0,
+   0
   ],
-  "vignette": 0.18,
+  "vignette": 0.0,
   "vignette_r0": 0.55,
   "vignette_r1": 1.1,
   "sharpen_sigma_4032": 1.0,
   "guide_edge": 0.1
+ },
+ "model": {
+  "sliders": ["exposure", "brilliance", "highlights", "shadows", "contrast", "brightness", "black_point", "saturation", "vibrance", "warmth", "tint"],
+  "protect": {"clipCode": 250, "maxClipIncrease": 0.03, "p99Limit": 1.0, "lightFirst": 4},
+  "features": {"names": ["L25", "L50", "L75", "a", "b"], "mean": [27.3491, 42.858, 60.3215, 6.1597, 8.4834], "std": [12.3593, 9.1812, 7.5088, 4.5982, 5.488]},
+  "models": {
+   "exposure": {"weights": [1.5691, -0.5789, -2.2554, -1.4769, 2.113], "intercept": 17.5333, "range": [0, 32]},
+   "brilliance": {"weights": [0.0, 0.0, 0.0, 0.0, 0.0], "intercept": 0.0, "range": [0, 0]},
+   "highlights": {"weights": [-0.3194, -0.2484, -0.46, 0.176, 0.8056], "intercept": 0.8667, "range": [-7, 11]},
+   "shadows": {"weights": [-2.019, 3.3428, -0.5954, -0.3465, 1.7038], "intercept": 7.2667, "range": [-12, 59]},
+   "contrast": {"weights": [0.7817, 0.9088, 0.4343, 0.7267, 0.4391], "intercept": 0.2, "range": [-7, 14]},
+   "brightness": {"weights": [0.0, 0.0, 0.0, 0.0, 0.0], "intercept": 0.0, "range": [0, 0]},
+   "black_point": {"weights": [0.2669, -0.2974, -0.4859, -0.2047, 0.4508], "intercept": 4.9333, "range": [0, 9]},
+   "saturation": {"weights": [-1.8457, -1.059, 0.2398, -1.5344, -0.9189], "intercept": 11.4, "range": [2, 20]},
+   "vibrance": {"weights": [-0.0228, -0.1646, 0.3115, -0.315, 0.2706], "intercept": 1.3333, "range": [0, 6]},
+   "warmth": {"weights": [-2.6869, 1.885, 6.1149, -3.5083, -4.5492], "intercept": 27.7333, "range": [-2, 70]},
+   "tint": {"weights": [-0.0516, 0.2694, -0.6935, -0.8025, 1.0775], "intercept": -5.4667, "range": [-18, -1]}
+  }
  }
 }
