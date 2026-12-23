@@ -179,5 +179,6 @@ change in the beard colour.
   hand edit after use.
 - Athletic's sliders are fitted to 15 photos; how they do on other skin, other light and other kinds of photo is
   not measured. Without a mask its local contrast acts on the background too.
-- The reference images of the looks and of Athletic agree between Mesa and the phone's GPU (Mali-G715, 129 renders,
+- The reference images of the looks and of Athletic, its new form included (run again on 2026-12-23), agree between
+  Mesa and the phone's GPU (Mali-G715, 129 renders,
   largest difference 1 step in 8 bits, 12 half-float steps in the linear image).

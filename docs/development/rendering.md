@@ -44,7 +44,8 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   measure image while `AutoAdjust` still computes (`prepare`). The GL thread asks for higher clocks through a
   performance hint session. A tap may take 150 ms on a Pixel 8 Pro; with method C it takes
   87 ms in the median and about 100 ms at most (measure plus compute, ten taps on 12.5 MP, benchmark build,
-  2026-12-22; `auto measure=` in `adb logcat -s FructusPerf`).
+  2026-12-22; `auto measure=` in `adb logcat -s FructusPerf`). The style Rich takes 89 ms in the median and at most
+  113 ms (24 taps, same size and build, 2026-12-23).
 - The export is drawn in tiles of 2048 px. The dither depends on the position in the whole
   image, so tiles give the same bytes as one pass. The output has exactly the upright size of
   the source, or the crop size.
@@ -162,7 +163,8 @@ with the source and not with the crop), and Definition and Sharpness still see t
   `automap.filter_values`;
   `bench/reference/athletic-check.json` ties the two together). The app measures the photo without any edit once, when
   first needed, and renders preview, strip tile and export with the person's sliders plus these values, scaled by the
-  strength. The renderer itself does not know the block. Only Athletic has one.
+  strength. The renderer itself does not know the block. Only Athletic has one; its measurement took 82 ms once on a
+  Pixel 8 Pro (12.5 MP, 2026-12-23, `filter values=` in `adb logcat -s FructusPerf`).
 - A look is one pass (`look.frag`: channel mixer, tone curve in Oklab, chroma and hue per sector, white balance,
   split toning, grain, fade, vignette). The strength is the blend `u_blend` with the unfiltered image. Athletic
   runs the passes `gym_noise_*` (luma denoise), `gym_local` (the shader of step 6 with the guide `guide_gym`),
