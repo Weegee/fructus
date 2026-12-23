@@ -777,11 +777,14 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** [computeFilterValues] on the GPU, on the preview thread: the photo is measured without any edit. */
     private suspend fun measureFilterValues(source: Bitmap, model: FilterModel): Map<String, Int> = withContext(gl) {
         val size = ImageSize(source.width, source.height)
+        val start = System.nanoTime()
         glRenderer().measuring(source) { measure ->
             model.compute(Primaries.of(source.colorSpace)) { requested ->
                 val state = requested.entries.fold(EditState()) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
                 measure(state.toRenderParams(size, angleAndCrop = false))
             }.values
+        }.also {
+            if (Log.isLoggable(PERF_TAG, Log.DEBUG)) Log.d(PERF_TAG, "filter values=%.1f ms".format((System.nanoTime() - start) / 1e6))
         }
     }
 
