@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.render.FilterKeys
+import de.wg.fructus.core.render.RenderException
 import de.wg.fructus.core.render.RenderParams
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -74,6 +75,25 @@ class FilterThumbnailsTest {
         t.request("a", source, EditState.DEFAULT)
         waitFor("all tiles") { t.thumbnails.value.size == tiles }
         assertEquals(listOf("athletic"), renderer.calls.filter { it.second.sliders.exposure == 20 }.map { it.second.filter.key })
+    }
+
+    @Test
+    fun aTileThatFailedIsDrawnAgainOnceItCanBe() {
+        var broken = true
+        val t = FilterThumbnails(renderer, thread.asCoroutineDispatcher(), scope, 40, 160) { state ->
+            if (broken && state.filter == "athletic") throw RenderException("no GPU") else state
+        }
+        t.request("a", source, EditState.DEFAULT)
+        waitFor("the other tiles") { t.thumbnails.value.size == tiles - 1 && "dark" in t.thumbnails.value }
+        Thread.sleep(100)
+        broken = false
+        t.retryFailed()
+        waitFor("all tiles") { t.thumbnails.value.size == tiles }
+        Thread.sleep(100)
+        val calls = renderer.calls.size
+        t.retryFailed()
+        Thread.sleep(150)
+        assertEquals("nothing failed, nothing is drawn again", calls, renderer.calls.size)
     }
 
     @Test

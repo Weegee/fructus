@@ -185,6 +185,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** Counts surfaces coming and going, so that the preview renders again for the new place. */
     private var surfaces by mutableIntStateOf(0)
 
+    /** Counts the measurements that worked after one that failed: the preview draws again, to show what an export saves. */
+    private var remeasured by mutableIntStateOf(0)
+
     override val wanted: Boolean get() = previewPath != PreviewPath.BITMAP && !surfaceFailed
 
     override var frameSize by mutableStateOf<IntSize?>(null)
@@ -280,7 +283,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             // which changes the key once more, so the picture that stays is always an exact render.
             snapshotFlow {
                 Triple(controller.live, originalBitmap, controller.area == Area.CROP) to
-                    Way(surfaces, previewPath, dragging = controller.live != controller.history.present)
+                    Way(surfaces, previewPath, dragging = controller.live != controller.history.present, remeasured)
             }
                 .map { (key, way) ->
                     val (state, source, cropping) = key
@@ -660,8 +663,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** One step of the preview loop: what to render, which way it reaches the screen, and whether it only turns the crop view. */
     private class Wanted(val next: Pair<Bitmap, RenderParams>?, val way: Way, val cropping: Boolean, val turnOnly: Boolean)
 
-    /** How a render reaches the screen (a new surface or another path draws again) and whether a drag is under way. */
-    private data class Way(val surfaces: Int, val path: PreviewPath, val dragging: Boolean)
+    /**
+     * How a render reaches the screen (a new surface or another path draws again), whether a drag is under way and how
+     * often a filter's failed measurement was made up for.
+     */
+    private data class Way(val surfaces: Int, val path: PreviewPath, val dragging: Boolean, val remeasured: Int)
 
     /** True when [b] is [a] turned or mirrored and nothing else. */
     private fun onlyTurned(a: Pair<Bitmap, RenderParams>?, b: Pair<Bitmap, RenderParams>?): Boolean =
@@ -749,6 +755,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      */
     private val filterValues = HashMap<String, Deferred<Result<Map<String, Int>>>>()
 
+    /** The filters whose last measurement failed: what is on screen lacks their sliders. Main thread. */
+    private val unmeasured = HashSet<String>()
+
     /** Measures the photo for a filter's sliders. Tests, which have no GPU, put their own here. */
     internal var computeFilterValues: suspend (Bitmap, FilterModel) -> Map<String, Int> = ::measureFilterValues
 
@@ -765,11 +774,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 // Without the preview (memory was short) the session copy is decoded again at the same size.
                 val source = originalBitmap ?: withContext(io) { decode(store.sourceFile, PREVIEW_LONG_EDGE) }
                 computeFilterValues(source, model)
-            }
+            }.recoverCatching { e -> throw if (e is OutOfMemoryError) RenderException("not enough memory to measure the photo") else e }
         }.also { filterValues[key] = it }
         val values = job.await().getOrElse { e ->
             if (filterValues[key] === job) filterValues.remove(key)
+            unmeasured += key
             throw e
+        }
+        if (unmeasured.remove(key)) {
+            remeasured++
+            thumbnails.retryFailed()
         }
         return state.withFilterValues(values)
     }

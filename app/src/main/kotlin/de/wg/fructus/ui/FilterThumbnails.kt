@@ -58,6 +58,9 @@ class FilterThumbnails(
     /** Counts [clear] calls, so a request after a clear is never taken for the one before it. */
     private var epoch = 0
     private var rendered: Key? = null
+
+    /** Whether a tile of the last set could not be drawn. */
+    private var failed = false
     private var scaled: Pair<Bitmap, Bitmap>? = null
 
     init {
@@ -79,8 +82,14 @@ class FilterThumbnails(
         epoch++
         requests.value = null
         rendered = null
+        failed = false
         scaled = null
         _thumbnails.value = emptyMap()
+    }
+
+    /** Draws the tiles again if one of them failed; cheap to call otherwise. */
+    fun retryFailed() {
+        if (failed) requests.value = requests.value?.copy(epoch = ++epoch)
     }
 
     private suspend fun render(request: Request) {
@@ -88,7 +97,7 @@ class FilterThumbnails(
         val params = request.base.toRenderParams(ImageSize(size.width, size.height))
         val key = Key(request.sourceId, params)
         val previous = rendered
-        if (key == previous) return
+        if (key == previous && !failed) return
         // A change to the same image waits for the slider to rest; a new image starts at once.
         val sameImage = previous?.sourceId == request.sourceId
         if (sameImage) delay(debounceMs) else {
@@ -97,6 +106,7 @@ class FilterThumbnails(
         }
         val small = smallSource(request.source, size)
         val out = LinkedHashMap<String?, Bitmap>()
+        var missing = false
         for (filterKey in listOf<String?>(null) + FilterKeys.ALL) {
             val tile = try {
                 val filtered = shown(request.base.withFilter(filterKey, EditState.FILTER_FULL))
@@ -105,12 +115,13 @@ class FilterThumbnails(
             } catch (e: RenderException) {
                 null
             }
-            if (tile != null) out[filterKey] = tile
+            if (tile != null) out[filterKey] = tile else missing = true
             // A new image shows tiles as they arrive; a changed one swaps the whole set at the end.
             if (!sameImage) _thumbnails.value = LinkedHashMap(out)
         }
         _thumbnails.value = out
         rendered = key
+        failed = missing
     }
 
     private fun smallSource(source: Bitmap, size: PixelSize): Bitmap {

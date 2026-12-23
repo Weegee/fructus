@@ -153,8 +153,21 @@ class FilterValuesViewModelTest {
         model.controller.selectFilter("athletic")
         waitFor("the preview without the sliders") { previews.lastOrNull()?.filter?.key == "athletic" }
         assertEquals(0, previews.last().sliders.exposure)
-        assertEquals(20, export(model).sliders.exposure)
+        val exported = export(model)
+        assertEquals(20, exported.sliders.exposure)
+        waitFor("the preview with the sliders") { previews.last().sliders.exposure == 20 }
+        assertEquals(exported, previews.last())
         assertEquals(2, measured)
+    }
+
+    @Test
+    fun tooLittleMemoryForTheMeasurementShowsTheFilterWithoutItsSliders() {
+        val model = model()
+        model.computeFilterValues = { _, _ -> throw OutOfMemoryError("test") }
+        open(model)
+        model.controller.selectFilter("athletic")
+        waitFor("the preview without the sliders") { previews.lastOrNull()?.filter?.key == "athletic" }
+        assertEquals(0, previews.last().sliders.exposure)
     }
 
     @Test
