@@ -32,6 +32,8 @@ On the build machine with `make bench` (evidence: [encoder-measurement.md](encod
   4:2:0 0.36 s, platform JPEG quality 95 0.25 s; libwebp lossy 1.9 s, lossless 6.4 s; platform
   WebP lossless 2.4 s, PNG 2.1 s. Debug builds compile the codecs with `-O2` since then; without
   it jpegli took 15.5 s and libwebp lossy 34 s.
+  Again on 2026-12-22 (0.3.0): jpegli 1.4 s and 0.30 s, platform JPEG 0.23 s; libwebp lossy 3.3 s, lossless
+  6.5 s; platform WebP lossless 2.7 s, PNG 2.1 s. Why libwebp lossy took longer than before is not known.
 - **Quality search** (T-Q-2): 55 of 56 suggestions within ±3 points of the target on the whole
   image. **Size estimate** (T-Q-3): median error 5.0 % on the large images. **Repeatability**
   (T-Q-4): a second run gave the same sizes and scores for all 1456 measurements.

@@ -2,7 +2,7 @@
 
 What no JVM test can show: memory on the real device, the shrunk release APK, Android's own
 prompts. Connect the phone by adb, unlocked, with the screen kept on (`adb shell svc power stayon usb`).
-Give the screen back afterwards (`adb shell svc power stayon false`).
+If that setting was off before, give the screen back afterwards (`adb shell svc power stayon false`).
 
 When you start Fructus with an `am start` intent, force-stop it first and do not call it right after
 `adb install -r`: Android then restarts the old task with its old intent, without the read grant, and that
