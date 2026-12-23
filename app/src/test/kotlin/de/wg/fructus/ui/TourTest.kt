@@ -107,14 +107,14 @@ class TourTest {
         assertNull(TourState(prefs, all).automatic())
     }
 
-    private fun show(dark: Boolean = false, fontScale: Float = 1f): TourController {
+    private fun show(dark: Boolean = false, fontScale: Float = 1f, controller: EditorController = EditorController()): TourController {
         RuntimeEnvironment.setFontScale(fontScale)
         val tour = TourController(prefs)
         compose.setContent {
             FructusTheme(dark = dark) {
                 TourHost(tour) {
                     val photo = remember { samplePhoto().asImageBitmap() }
-                    EditorScreen(remember { EditorController() }, photo, photo, onClose = {}, onDone = {})
+                    EditorScreen(controller, photo, photo, onClose = {}, onDone = {})
                 }
             }
         }
@@ -235,6 +235,21 @@ class TourTest {
         assertEquals(TourStep.SETTINGS, tour.step)
         activate("settings")
         assertNull(tour.step)
+    }
+
+    /** TalkBack switches Compare on and off; leaving its step must not keep the original on screen. */
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun compareSwitchedOnEndsWithItsStep() {
+        val controller = EditorController()
+        val tour = show(controller = controller)
+        listOf("tour-next", "tour-back", "tour-end").forEach { button ->
+            compose.runOnIdle { tour.replay() }
+            compose.onNodeWithTag("tour-next").performClick()
+            compose.onNodeWithTag("compare").performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle { assertTrue("$button: Compare is not on", controller.comparing) }
+            compose.onNodeWithTag(button).performClick()
+            compose.runOnIdle { assertFalse("$button: the original is still shown", controller.comparing) }
+        }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

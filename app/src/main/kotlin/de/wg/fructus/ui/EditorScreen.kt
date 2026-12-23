@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -131,6 +132,8 @@ fun EditorScreen(
     // The first step shows Auto, which only the Adjust area has.
     val tourStep = tour?.step
     LaunchedEffect(tourStep) { if (tourStep == TourStep.AUTO) controller.selectArea(Area.ADJUST) }
+    // TalkBack switches Compare on; the next step locks the button, so leaving a step switches it off.
+    if (tourStep != null) DisposableEffect(tourStep) { onDispose { controller.comparing = false } }
     FramePerfLog()
     AutoMessage(controller, snackbar, autoOutcome, onAutoOutcomeShown)
     HighFrameRate()
