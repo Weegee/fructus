@@ -125,6 +125,8 @@ To test a build beside the signed release on your phone, build both with `-Pfruc
 To profile the same build, install `app/build/outputs/apk/benchmark/app-benchmark.apk` (`./gradlew
 :app:assembleBenchmark`) and use `adb shell simpleperf record --app de.wg.fructus`.
 
+Start time, slider with heavy edits, export and energy: [measure-phone.md](measure-phone.md).
+
 ## Encoder benchmark
 
 Measures quality against file size with SSIMULACRA2 on the build machine; the result decides the encoder

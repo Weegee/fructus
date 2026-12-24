@@ -6,20 +6,39 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
+import java.io.FileNotFoundException
 import kotlin.math.sin
 
-/** Serves one synthetic picture (gradients with fine detail, 2048 x 1536) so the gate never opens a photo of the phone. */
+/**
+ * Serves synthetic pictures (gradients with fine detail), so no measurement opens a photo of the phone: [NAME] at
+ * 2048 x 1536 for the frame gate, `12mp.jpg`, `12mp-p3.jpg` (Display P3) and `50mp.jpg` for tools/measure-phone.py.
+ */
 class PictureProvider : ContentProvider() {
-    private fun file(): File = File(context!!.cacheDir, NAME).also { if (!it.exists()) write(it) }
+    private class Picture(val width: Int, val height: Int, val space: ColorSpace.Named = ColorSpace.Named.SRGB)
 
-    private fun write(target: File) {
-        val w = 2048
-        val h = 1536
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    private val pictures = mapOf(
+        NAME to Picture(2048, 1536),
+        "12mp.jpg" to Picture(4080, 3072),
+        "12mp-p3.jpg" to Picture(4080, 3072, ColorSpace.Named.DISPLAY_P3),
+        "50mp.jpg" to Picture(8160, 6120),
+    )
+
+    @Synchronized
+    private fun file(uri: Uri): File {
+        val name = uri.lastPathSegment
+        val picture = pictures[name] ?: throw FileNotFoundException("no picture $name")
+        return File(context!!.cacheDir, name!!).also { if (!it.exists()) write(it, picture) }
+    }
+
+    private fun write(target: File, picture: Picture) {
+        val w = picture.width
+        val h = picture.height
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, false, ColorSpace.get(picture.space))
         val row = IntArray(w)
         for (y in 0 until h) {
             for (x in 0 until w) {
@@ -40,12 +59,12 @@ class PictureProvider : ContentProvider() {
     override fun getType(uri: Uri): String = "image/jpeg"
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file(), ParcelFileDescriptor.MODE_READ_ONLY)
+        ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
         val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         return MatrixCursor(columns).apply {
-            addRow(columns.map { if (it == OpenableColumns.DISPLAY_NAME) NAME else if (it == OpenableColumns.SIZE) file().length() else null })
+            addRow(columns.map { if (it == OpenableColumns.DISPLAY_NAME) uri.lastPathSegment else if (it == OpenableColumns.SIZE) file(uri).length() else null })
         }
     }
 
