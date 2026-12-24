@@ -15,6 +15,6 @@ class IoSlots {
     /** The draft, the session copy, opening a photo, the checks of the export sheet. */
     val session: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-    /** Exports and the files they leave in the cache; exports run one after the other, as they share their file names. */
+    /** Exports and the files they leave in the cache; exports run one after the other, as each needs the memory of a full-size photo. */
     val export: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 }

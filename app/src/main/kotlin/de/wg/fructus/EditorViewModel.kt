@@ -72,6 +72,8 @@ import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.io.FailureKind
 import de.wg.fructus.io.Failures
 import de.wg.fructus.io.ImageFailure
+import de.wg.fructus.io.ExportCache
+import de.wg.fructus.io.ExportOutcome
 import de.wg.fructus.io.IoSlots
 import de.wg.fructus.io.MemoryInfo
 import de.wg.fructus.io.ExportedFile
@@ -97,6 +99,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.StateFlow
@@ -134,9 +137,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private var renderer: GlesRenderer? = null
     private var draft: Draft? = null
     private val journal = ReplaceJournal(File(app.cacheDir, "replace"))
-
-    /** Why the last export failed, for the sheet's line; null while none did. */
-    private var exportFailure: FailureKind? = null
 
     /** The edit at the moment something was saved, replaced, shared or copied; closing the editor on it ends the session. */
     private var exportedState: EditState? = null
@@ -252,13 +252,18 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     var lastSaved by mutableStateOf<Uri?>(null)
         private set
 
-    private var exportJob: Deferred<ExportedFile?>? = null
-    private var otherJob: Deferred<ExportedFile?>? = null
+    /** The export the sheet acts on; it belongs to [exports], as does the one for the size of the other quality. */
+    private var exportJob: Deferred<ExportOutcome>? = null
+
+    /** What the other quality was last exported with, while its size is wanted. */
+    private var otherOptions: ExportOptions? = null
+    private val exports = ExportCache(::exportOf, ::deleteExport)
+
+    /** The action that reads the file of an export at the moment; the file stays until it is through. */
+    private var actionJob: Job? = null
 
     /** The source as it was before the last replace, and where it went; for Undo. */
     private var replaced: Pair<Uri, File>? = null
-    /** Session, edit and options of [exportJob]; another image or edit needs a new export. */
-    private var exportKey: Triple<String, Any, ExportOptions>? = null
 
     /** How the open photo is exported: the start values of [preferences] and what "Format and size" changed. */
     private var options = preferences.exportOptions
@@ -545,17 +550,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (TrimAction.DROP_CACHES in actions) {
             thumbnails.clear()
             glThread.execute { renderer?.releasePreviewCaches() }
-            otherJob?.cancel()
-            otherJob = null
+            otherOptions = null
             exportSheet = exportSheet?.copy(otherSizeText = null)
-            viewModelScope.launch(exportIo) { File(getApplication<Application>().cacheDir, "export").listFiles()?.filter { it.name.startsWith("other") }?.forEach { it.delete() } }
+            exports.trim(setOf(options), finished = 1)
         }
         if (TrimAction.SHRINK_PREVIEW in actions && originalBitmap != null && !trimmed) shrinkPreview()
         if (TrimAction.RELEASE_GL in actions) {
             // The export in flight keeps its own renderer use; closing waits behind it on the same thread.
             glThread.execute { renderer?.close(); renderer = null }
         }
-        if (TrimAction.RELEASE_IMAGES in actions && screen == Screen.EDITOR && exportJob?.isActive != true) {
+        if (TrimAction.RELEASE_IMAGES in actions && screen == Screen.EDITOR && !exports.running) {
             trimmed = true
             originalBitmap = null
             original = null
@@ -978,32 +982,35 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      */
     fun formatPageOpened() {
         val d = draft ?: return
-        val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(preferences.smallerQuality) else ExportQuality.Optimal
-        val opts = options.copy(quality = other)
-        val live = controller.live
-        otherJob?.cancel()
-        val job = exportOf(d, live, opts, "other")
-        otherJob = job
+        val opts = otherChoice()
+        otherOptions = opts
+        val job = exports.get(editOf(d), opts)
+        exports.trim(setOf(options, opts))
         viewModelScope.launch {
-            val file = job.await() ?: return@launch
-            val sheet = exportSheet ?: return@launch
-            if (sheet.options.quality == options.quality) {
-                exportSheet = sheet.copy(otherSizeText = sizeText(file.bytes))
-            }
+            val file = job.await().file ?: return@launch
+            // A choice made meanwhile asks for another size.
+            if (otherOptions == opts) exportSheet = exportSheet?.copy(otherSizeText = sizeText(file.bytes))
         }
     }
+
+    /** The quality that is not chosen, with the other options as they are. */
+    private fun otherChoice(): ExportOptions = options.copy(
+        quality = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(preferences.smallerQuality) else ExportQuality.Optimal,
+    )
 
     fun closeExport() {
         exportSheet = null
     }
 
-    /** Drops the export of the previous image, so nothing of it can be saved under the new one. */
-    private fun forgetExport() {
-        exportJob?.cancel()
-        otherJob?.cancel()
+    private fun dropExports() {
+        exports.clear()
         exportJob = null
-        otherJob = null
-        exportKey = null
+        otherOptions = null
+    }
+
+    /** Drops the exports of the previous image, so nothing of them can be saved under the new one. */
+    private fun forgetExport() {
+        dropExports()
         // What was picked for one photo ends with it.
         options = preferences.exportOptions
     }
@@ -1016,6 +1023,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         options = next
         exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false,
             otherSizeText = if (qualityChanged) null else exportSheet?.otherSizeText)
+        // Known before the export starts: often the two only change places, and neither is to be stopped then.
+        if (qualityChanged) otherOptions = otherChoice()
         startExport()
         if (replaceChanged) {
             exportSheet = exportSheet?.copy(replace = ReplaceState.Checking)
@@ -1093,7 +1102,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 exportSheet = exportSheet?.copy(replace = ReplaceState.Unavailable(Blocked.LOCATION_HIDDEN), busy = false)
                 return@launch
             }
-            exportKey = null
+            // The exports so far were made from the source without its location.
+            dropExports()
             exportSheet = exportSheet?.copy(sizeText = null, failed = false, busy = false)
             startExport()
             updateReplaceState(withFormat())
@@ -1234,8 +1244,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val sheet = exportSheet ?: return
         if (sheet.busy) return
         exportSheet = sheet.copy(busy = true)
-        viewModelScope.launch {
-            val file = exportJob?.await()
+        actionJob = viewModelScope.launch {
+            val file = exportJob?.await()?.file
             if (file == null) {
                 exportSheet = exportSheet?.copy(busy = false)
                 return@launch
@@ -1272,22 +1282,18 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private fun startExport() {
         val d = draft ?: return
-        val live = controller.live
-        val key = Triple(d.session, controller.live, options)
-        val running = exportJob
-        // A finished export that failed is not kept: opening the sheet again tries once more.
-        val failed = running != null && running.isCompleted && !running.isCancelled && running.getCompleted() == null
-        if (exportKey == key && running?.isCancelled == false && !failed) {
-            if (running.isCompleted) viewModelScope.launch { showExport(running.await()) }
-            return
-        }
-        exportJob?.cancel()
-        exportKey = key
-        val opts = options
-        val job = exportOf(d, live, opts, "export")
+        val job = exports.get(editOf(d), options)
         exportJob = job
-        viewModelScope.launch { showExport(job.await()) }
+        exports.trim(setOfNotNull(options, otherOptions))
+        viewModelScope.launch {
+            val outcome = job.await()
+            // The export may go on as the other quality while the sheet acts on a new one.
+            if (exportJob === job) showExport(outcome)
+        }
     }
+
+    /** What an export is made from besides its options: another image or edit needs a new one. */
+    private fun editOf(d: Draft): Any = d.session to controller.live
 
     /** Renders the full-size picture of an export. Tests, which have no GPU, put their own here. */
     internal var renderExport: suspend (Bitmap, RenderParams) -> Bitmap = { bitmap, params ->
@@ -1299,30 +1305,47 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
-    /** The export of [live], with the sliders its filter computes taken from the same place as the preview's. */
-    private fun exportOf(d: Draft, live: EditState, opts: ExportOptions, name: String): Deferred<ExportedFile?> {
+    /** Exports the open photo as it is edited now, with the sliders its filter computes taken from the same place as the preview's. */
+    private fun exportOf(opts: ExportOptions, name: String): Deferred<ExportOutcome> {
+        val d = checkNotNull(draft) { "an export needs an open photo" }
+        val live = controller.live
         // Asked for here, on the main thread and while [d] is the open photo; a failure fails the export.
         val seen = viewModelScope.async { runCatching { shownState(live) } }
         return viewModelScope.async(exportIo) { runExport(d, seen, opts, name, live.isDefault) }
     }
 
+    /**
+     * Deletes the files of the export [name] once no action reads them. On the export slot, so that an export that
+     * was cancelled while it wrote is through before.
+     */
+    private fun deleteExport(name: String) {
+        val reader = actionJob
+        viewModelScope.launch {
+            reader?.join()
+            withContext(exportIo) {
+                File(getApplication<Application>().cacheDir, CacheCleaner.EXPORT).listFiles()
+                    ?.filter { it.name.substringBefore('.') == name }?.forEach { it.delete() }
+            }
+        }
+    }
+
     private suspend fun runExport(
         d: Draft, seen: Deferred<Result<EditState>>, opts: ExportOptions, name: String, unchanged: Boolean,
-    ): ExportedFile? = try {
+    ): ExportOutcome = try {
         val state = seen.await().getOrThrow()
-        exporter.export(store.sourceFile, d.sourceName, { size -> state.toRenderParams(size) }, opts, name, unchanged, renderExport)
+        ExportOutcome(exporter.export(store.sourceFile, d.sourceName, { size -> state.toRenderParams(size) }, opts, name, unchanged, renderExport))
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Throwable) {
         // OutOfMemoryError included: the person gets a reason instead of a crash (T-MEM-1, T-SEC-1).
         Log.w(TAG, "export failed", e)
-        if (name == "export") exportFailure = Failures.kindOf(e)
-        null
+        ExportOutcome(null, Failures.kindOf(e))
     }
 
-    private fun showExport(file: ExportedFile?) {
+    private fun showExport(outcome: ExportOutcome) {
         val sheet = exportSheet ?: return
-        exportSheet = if (file == null) sheet.copy(failed = true, failure = exportFailure, sizeText = null)
+        val file = outcome.file
+        exportSheet = if (file == null) sheet.copy(failed = true, failure = outcome.failure, sizeText = null)
         else sheet.copy(failed = false, failure = null, sizeText = sizeText(file.bytes), canKeepHdr = file.canKeepHdr, note = file.note)
     }
 

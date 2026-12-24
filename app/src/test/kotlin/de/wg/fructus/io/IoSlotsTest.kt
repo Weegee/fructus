@@ -57,6 +57,6 @@ class IoSlotsTest {
                 running.decrementAndGet()
             }
         }.forEach { it.await() }
-        assertEquals("exports share their file names, so they never overlap", 1, most.get())
+        assertEquals("each export holds a full-size photo, so they never overlap", 1, most.get())
     }
 }
