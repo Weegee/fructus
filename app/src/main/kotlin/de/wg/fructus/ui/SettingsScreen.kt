@@ -111,7 +111,7 @@ fun SettingsScreen(preferences: Preferences, onChoose: (Preferences) -> Unit, on
                         ) { onChoose(preferences.copy(folder = folder)) }
                     }
                 }
-                HorizontalDivider()
+                HorizontalDivider(Modifier.padding(top = 8.dp))
                 Header(R.string.settings_export)
                 val smaller = preferences.quality as? ExportQuality.Smaller
                 Column(Modifier.selectableGroup()) {

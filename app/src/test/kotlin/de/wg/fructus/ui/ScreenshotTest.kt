@@ -209,7 +209,7 @@ class ScreenshotTest {
 
     /** The filter area as variant A shows it: Matte at 70 %, tiles from the sheet of the pick (the real shader on a synthetic image). */
     @Composable
-    private fun filterEditor(chosen: String? = "matte") {
+    private fun filterEditor(chosen: String? = "matte", area: Area = Area.FILTER, afterAuto: Boolean = false) {
         val photo = remember { samplePhoto().asImageBitmap() }
         val tiles = remember {
             val dir = java.io.File("../docs/development/views/filter/thumbs")
@@ -218,10 +218,29 @@ class ScreenshotTest {
             }.mapKeys { it.key as String? } + (null as String? to samplePhoto(160, 120))
         }
         val c = remember {
-            EditorController(History().commit(EditState.DEFAULT.withFilter(chosen, 70))).also { it.selectArea(Area.FILTER) }
+            EditorController(History().commit(EditState.DEFAULT.withFilter(chosen, 70))).also { it.selectArea(area) }
         }
-        EditorScreen(c, photo, photo, onClose = {}, onDone = {}, filterThumbnails = tiles)
+        val outcome = remember { if (afterAuto) c.applyAuto(mapOf(Adjustment.EXPOSURE to 18)) else null }
+        EditorScreen(c, photo, photo, onClose = {}, onDone = {}, filterThumbnails = tiles, autoOutcome = outcome)
     }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun filterBrightLight448() = shoot("filter-bright-light-448", dark = false) { filterEditor(chosen = "bright") }
+
+    /** A tap on Auto while Bright is on: the longest message of the editor. */
+    private fun shootAutoBlocked(name: String, fontScale: Float = 1f) {
+        compose.mainClock.autoAdvance = false
+        RuntimeEnvironment.setFontScale(fontScale)
+        compose.setContent { FructusTheme(dark = false) { filterEditor(chosen = "athletic", area = Area.ADJUST, afterAuto = true) } }
+        compose.mainClock.advanceTimeBy(1_000)
+        capture(name)
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun autoBlockedLight448() = shootAutoBlocked("auto-blocked-light-448")
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun autoBlockedFont200at360() = shootAutoBlocked("auto-blocked-font200-360", fontScale = 2f)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun filterLight448() = shoot("filter-light-448", dark = false) { filterEditor() }

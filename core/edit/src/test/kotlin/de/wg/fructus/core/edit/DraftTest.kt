@@ -190,7 +190,19 @@ class DraftTest {
             assertNull(s.filter)
             assertEquals(4, s[Adjustment.EXPOSURE])
         }
-        assertEquals(3, Draft.VERSION)
+    }
+
+    /** Older drafts do not say who set a slider: every value counts as set by hand, also after an Auto. */
+    @Test
+    fun draftsBeforeVersion4LoadAsSetByHand() {
+        for (v in 1..3) for (auto in listOf(true, false)) {
+            val json = """{"version":$v,"source":{"name":"a.png","mime":"image/png"},"saved_at":5,
+                "present":{"auto":$auto,"values":{"exposure":4,"warmth":-9}},"past":[],"future":[]}"""
+            val s = Draft.fromJson(json).history.present
+            assertEquals(4 to 0, s.hand(Adjustment.EXPOSURE) to s.auto(Adjustment.EXPOSURE))
+            assertEquals(-9 to 0, s.hand(Adjustment.WARMTH) to s.auto(Adjustment.WARMTH))
+        }
+        assertEquals(4, Draft.VERSION)
     }
 
     @Test
