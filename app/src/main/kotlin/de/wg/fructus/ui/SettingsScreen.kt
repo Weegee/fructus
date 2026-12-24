@@ -2,6 +2,7 @@
 package de.wg.fructus.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,14 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,9 +44,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import de.wg.fructus.R
+import de.wg.fructus.core.codec.ExportQuality
+import de.wg.fructus.core.io.CopyFolder
+import de.wg.fructus.io.Preferences
 
 /**
- * The settings page over the editor (variant B of the Auto style). The editor stays composed underneath, so that
+ * The settings page over the editor. The editor stays composed underneath, so that
  * Back finds it as it was, zoom and scroll included. While the page is [open] it covers the whole window: touches
  * end on it, Compose leaves covered content out of the accessibility tree, and focus does not enter the editor.
  */
@@ -55,8 +57,8 @@ import de.wg.fructus.R
 @Composable
 fun WithSettings(
     open: Boolean,
-    style: AutoStyle,
-    onStyle: (AutoStyle) -> Unit,
+    preferences: Preferences,
+    onChoose: (Preferences) -> Unit,
     onClose: () -> Unit,
     onTour: () -> Unit = {},
     editor: @Composable () -> Unit,
@@ -68,17 +70,18 @@ fun WithSettings(
         }
         if (open) {
             BackHandler(onBack = onClose)
-            SettingsScreen(style, onStyle, onClose, onTour)
+            SettingsScreen(preferences, onChoose, onClose, onTour)
         }
     }
 }
 
 /**
- * One page: the Auto style and the way back to the tour. A chosen style is kept at once; it leaves the open
- * photo as it is.
+ * One page: where copies go, how an export starts, and the way back to the tour. Every choice is kept at once. It is
+ * the start value of the export sheet, where one photo can differ. Which settings exist and why:
+ * docs/development/decisions/settings.md.
  */
 @Composable
-fun SettingsScreen(style: AutoStyle, onStyle: (AutoStyle) -> Unit, onBack: () -> Unit, onTour: () -> Unit = {}) {
+fun SettingsScreen(preferences: Preferences, onChoose: (Preferences) -> Unit, onBack: () -> Unit, onTour: () -> Unit = {}) {
     val title = stringResource(R.string.settings_title)
     // A keyboard starts on the page; in touch mode the request does nothing.
     val start = remember { FocusRequester() }
@@ -95,35 +98,57 @@ fun SettingsScreen(style: AutoStyle, onStyle: (AutoStyle) -> Unit, onBack: () ->
                 }
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {
-                Text(
-                    stringResource(R.string.auto_style),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
-                )
-                AutoStyle.entries.forEach { entry ->
-                    val on = entry == style
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 72.dp).chosen(on, MaterialTheme.colorScheme.primary)
-                            .selectable(selected = on, role = Role.RadioButton) { onStyle(entry) }
-                            .testTag("style-" + entry.method)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = on, onClick = null)
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(entry.title), style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(entry.line), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Header(R.string.settings_folder)
+                Column(Modifier.selectableGroup()) {
+                    CopyFolder.entries.forEach { folder ->
+                        Choice(
+                            selected = folder == preferences.folder,
+                            enabled = true,
+                            title = folder.path,
+                            detail = stringResource(folder.detail()),
+                            modifier = Modifier.testTag("folder-" + folder.key),
+                        ) { onChoose(preferences.copy(folder = folder)) }
                     }
                 }
                 HorizontalDivider()
+                Header(R.string.settings_export)
+                val smaller = preferences.quality as? ExportQuality.Smaller
+                Column(Modifier.selectableGroup()) {
+                    Choice(
+                        selected = smaller == null,
+                        enabled = true,
+                        title = stringResource(R.string.export_quality_optimal),
+                        detail = stringResource(R.string.format_optimal_detail),
+                        modifier = Modifier.testTag("quality-optimal"),
+                    ) { onChoose(preferences.copy(quality = ExportQuality.Optimal)) }
+                    Choice(
+                        selected = smaller != null,
+                        enabled = true,
+                        title = stringResource(R.string.format_smaller),
+                        detail = stringResource(R.string.format_smaller_detail),
+                        modifier = Modifier.testTag("quality-smaller"),
+                    ) { onChoose(preferences.copy(quality = ExportQuality.Smaller(preferences.smallerQuality))) }
+                }
+                if (smaller != null) {
+                    QualitySlider(smaller.value, sizeText = null) { onChoose(preferences.copy(quality = ExportQuality.Smaller(it))) }
+                }
+                Toggle(
+                    stringResource(R.string.format_location),
+                    stringResource(R.string.settings_location_detail),
+                    preferences.removeLocation,
+                    Modifier.testTag("remove-location"),
+                ) { onChoose(preferences.copy(removeLocation = it)) }
+                Text(
+                    stringResource(R.string.settings_export_note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp),
+                )
+                HorizontalDivider()
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onTour)
-                        .testTag("tour-replay").padding(horizontal = 16.dp, vertical = 8.dp),
+                        .testTag("tour-replay").padding(horizontal = 24.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(stringResource(R.string.tour_title), style = MaterialTheme.typography.bodyLarge)
@@ -133,4 +158,20 @@ fun SettingsScreen(style: AutoStyle, onStyle: (AutoStyle) -> Unit, onBack: () ->
             }
         }
     }
+}
+
+@Composable
+private fun Header(@StringRes text: Int) {
+    Text(
+        stringResource(text),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+    )
+}
+
+@StringRes
+private fun CopyFolder.detail(): Int = when (this) {
+    CopyFolder.FRUCTUS -> R.string.settings_folder_own
+    CopyFolder.CAMERA -> R.string.settings_folder_camera
 }

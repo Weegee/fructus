@@ -198,4 +198,14 @@ class EditorScreenTest {
         compose.onNodeWithText("Auto: nothing to change.").assertExists()
         compose.onNodeWithText("Undo").assertDoesNotExist()
     }
+
+    /** Under a filter that computes light and colour Auto changes nothing and says what to do. */
+    @Test
+    fun autoUnderAComputingFilterSaysWhy() {
+        compose.runOnIdle { controller.selectFilter("bright") }
+        compose.onNodeWithTag("auto").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Bright already sets light and colour. Take the filter off to use Auto.").assertExists()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
+    }
 }

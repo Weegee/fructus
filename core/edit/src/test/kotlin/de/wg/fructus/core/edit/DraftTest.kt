@@ -73,7 +73,16 @@ class DraftTest {
             "present":{"auto":true,"values":{"exposure":-26,"glow":40}},"past":[],"future":[]}"""
         val d = Draft.fromJson(json)
         assertEquals(-26, d.history.present[Adjustment.EXPOSURE])
-        assertFalse(d.history.present.auto)
+        // The switch "auto" of old drafts is gone, and their values count as set by hand.
+        assertEquals(0, d.history.present.auto(Adjustment.EXPOSURE))
+    }
+
+    @Test
+    fun theTwoPartsOfASliderSurvive() {
+        val state = EditState.DEFAULT.withParts(Adjustment.EXPOSURE, 90, 40).withParts(Adjustment.SHADOWS, -120, 23)
+            .withParts(Adjustment.TINT, 0, 7).with(Adjustment.CLARITY, 12).withFilter("bright", 60)
+        val d = Draft("a.jpg", "image/jpeg", 1L, History().commit(state))
+        assertEquals(state, Draft.fromJson(d.toJson()).history.present)
     }
 
     @Test(expected = IllegalArgumentException::class)

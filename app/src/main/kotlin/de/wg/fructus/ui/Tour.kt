@@ -90,8 +90,8 @@ enum class TourStep(val id: String, @StringRes val title: Int, @StringRes val bo
     AREAS("areas", R.string.tour_areas_title, R.string.tour_areas_body),
     DONE("done", R.string.editor_done, R.string.tour_done_body),
 
-    /** Last: the way back to the tour. */
-    SETTINGS("settings", R.string.settings_title, R.string.tour_settings_body),
+    /** Last: the way back to the tour. Until 0.5 the page held the Auto style; its step had the id "settings". */
+    SETTINGS("export-settings", R.string.settings_title, R.string.tour_settings_body),
 }
 
 /** The running tour: which step shows, and where its element is. */

@@ -6,8 +6,9 @@ the app and by this bench. A look runs `look.frag` (group `look`); the body filt
 the passes named `gym_*` in chain.json with the groups `gym_noise`, `gym_local`, `gym_sharpen`, `gym_finish` and the
 guide group `guide_gym`. Strength is 0 to 100; a strength of 0 or an unknown key runs nothing.
 
-A file may also hold a block `model`: slider values that the filter computes for each photo (automap.filter_values)
-and that come on top of the person's sliders, scaled by the strength (`effective`; in the app FilterModel.kt).
+A file may also hold a block `model`: slider values that the filter computes for each photo (automap.filter_values).
+Scaled by the strength they take the place of what Auto set, and the person's sliders come on top (`effective`; in the
+app FilterModel.kt and RenderMapping.kt). A file of `kind: model` ("bright") has only that block and runs no pass.
 """
 
 from __future__ import annotations
@@ -47,13 +48,16 @@ def scaled(value: int, strength: int) -> int:
     return math.floor(value * strength / 100 + 0.5)
 
 
-def effective(current: dict, values: dict, strength: int) -> dict:
-    """The sliders the renderer runs: the person's values plus those of the filter at `strength`, each held to its range."""
+def effective(current: dict, values: dict, strength: int, auto: dict | None = None) -> dict:
+    """The sliders the renderer runs, each held to its range: the person's values, plus those of the filter at
+    `strength`, plus what is left of those Auto set (`auto`): all of it at 0, none at 100."""
     from automap import RANGES
+    auto = auto or {}
     out = dict(current)
-    for key, value in values.items():
+    for key in (*values, *(k for k in auto if k not in values)):
         lo, hi = RANGES[key]
-        out[key] = min(hi, max(lo, out.get(key, 0) + scaled(value, strength)))
+        rest = auto.get(key, 0) - scaled(auto.get(key, 0), strength)
+        out[key] = min(hi, max(lo, out.get(key, 0) + rest + scaled(values.get(key, 0), strength)))
     return {k: v for k, v in out.items() if v}
 
 
@@ -68,6 +72,8 @@ def uniforms(key: str | None, strength: float, source: tuple[int, int], analysis
     if not key or strength <= 0 or not (LOOKS_DIR / f"{key}.json").is_file():
         return none()
     data = load_file(key)
+    if data.get("kind") == "model":
+        return none()
     if data.get("kind") == "gym":
         return _gym(data["params"], float(strength) / 100.0, source, analysis)
     from filter.model import Look
@@ -115,7 +121,7 @@ def _gym(p: dict, t: float, source: tuple[int, int], analysis: tuple[int, int]) 
 
 
 CHECK_CASES = (("strong", 100, (4032, 3024)), ("sunny", 35, (2048, 1536)), ("analog", 100, (4000, 3000)),
-               ("athletic", 100, (4032, 3024)), ("athletic", 30, (2048, 1536)), ("retro", 0, (4032, 3024)),
+               ("athletic", 100, (4032, 3024)), ("athletic", 30, (2048, 1536)), ("bright", 100, (4032, 3024)), ("retro", 0, (4032, 3024)),
                ("unknown", 100, (4032, 3024)))
 
 

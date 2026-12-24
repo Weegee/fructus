@@ -69,13 +69,25 @@ fun EditState.toRenderParams(source: ImageSize, angleAndCrop: Boolean = true): R
     },
 )
 
+/** True while a filter that computes light and colour itself takes the place of what Auto set. */
+val EditState.replacesAuto: Boolean get() = filter in FilterKeys.COMPUTED && filterStrength > 0
+
+/** What the slider of [tool] shows: its value or, while [replacesAuto], the person's part, which lies on top of the filter. */
+fun EditState.shown(tool: Adjustment): Int = if (replacesAuto) hand(tool).coerceIn(tool.range) else this[tool]
+
+/** The edit after the slider of [tool] was moved to [value], in the sense of [shown]. */
+fun EditState.withShown(tool: Adjustment, value: Int): EditState =
+    if (replacesAuto) withParts(tool, value.coerceIn(tool.range), auto(tool)) else with(tool, value)
+
 /**
  * The edit as it is rendered with a filter that computes sliders for the photo ([de.wg.fructus.core.render.FilterModel]):
- * each of [values] (keys of [Adjustment]), scaled by the filter strength, comes on top of the person's slider and
- * is held to its range. Only the render parameters are made from the result; the person's edit stays as it is.
+ * with the filter strength, [values] (keys of [Adjustment]) take the place of the part Auto set, so that light and
+ * colour are not corrected twice; what the person moved by hand comes on top. At 0 the result is the edit without the
+ * filter. Only the render parameters are made from the result; the person's edit stays as it is.
  */
-fun EditState.withFilterValues(values: Map<String, Int>): EditState = values.entries.fold(this) { state, (key, value) ->
-    Adjustment.ofKey(key)?.let { state.with(it, state[it] + FilterModel.scaled(value, filterStrength)) } ?: state
+fun EditState.withFilterValues(values: Map<String, Int>): EditState = Adjustment.entries.fold(this) { state, tool ->
+    val rest = auto(tool) - FilterModel.scaled(auto(tool), filterStrength)
+    state.with(tool, hand(tool) + rest + FilterModel.scaled(values[tool.key] ?: 0, filterStrength))
 }
 
 /** The same edit with the sliders of [keys] (keys of [Adjustment]) at 0: what Auto measures. Other keys are ignored. */

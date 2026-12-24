@@ -41,6 +41,7 @@ import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SourceKind
 import de.wg.fructus.core.edit.SourceRef
+import de.wg.fructus.core.io.CopyFolder
 import de.wg.fructus.core.io.Blocked
 import de.wg.fructus.core.io.CacheCleaner
 import de.wg.fructus.core.io.ReplaceJournal
@@ -75,12 +76,12 @@ import de.wg.fructus.io.IoSlots
 import de.wg.fructus.io.MemoryInfo
 import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
+import de.wg.fructus.io.Preferences
 import de.wg.fructus.io.Settings
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.io.Targets
 import de.wg.fructus.ui.Area
 import de.wg.fructus.ui.AutoOutcome
-import de.wg.fructus.ui.AutoStyle
 import de.wg.fructus.ui.DraftCard
 import de.wg.fructus.ui.EditorController
 import de.wg.fructus.ui.FilterThumbnails
@@ -159,8 +160,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     private val settings = Settings(app)
 
-    /** The style Auto uses, for every photo; kept across starts. */
-    var autoStyle by mutableStateOf(settings.autoStyle)
+    /** The choices on the settings page, for every photo; kept across starts. */
+    var preferences by mutableStateOf(settings.load())
         private set
 
     /** True while the settings page lies over the editor; kept across rotation and process death. */
@@ -253,7 +254,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private var replaced: Pair<Uri, File>? = null
     /** Session, edit and options of [exportJob]; another image or edit needs a new export. */
     private var exportKey: Triple<String, Any, ExportOptions>? = null
-    private var options = ExportOptions()
+
+    /** How the open photo is exported: the start values of [preferences] and what "Format and size" changed. */
+    private var options = preferences.exportOptions
     private val exporter = Exporter(app.cacheDir, "Fructus " + versionName(app)) { MemoryInfo.availableBytes(app) }
 
     private var originalBitmap by mutableStateOf<Bitmap?>(null)
@@ -697,20 +700,20 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** True while Auto measures; further taps are dropped meanwhile. */
     private var autoRunning = false
 
-    /** Auto's slider sets and constants (`shader/auto.json`) per style, read on first use on the preview thread. */
-    private val styledAuto by lazy {
+    /** Auto's sliders and constants (`shader/auto.json`), read on first use on the preview thread. */
+    private val autoRules by lazy {
         val assets = getApplication<Application>().assets
         fun read(name: String) = assets.open("shader/$name").bufferedReader().use { it.readText() }
-        StyledAuto(read("auto.json"), read("sliders.json"))
+        Auto(read("auto.json"), read("sliders.json"))
     }
 
-    /** Measures one Auto: the slider values for a photo, an edit and a style. Tests, which have no GPU, put their own here. */
-    internal var computeAuto: suspend (Bitmap, EditState, AutoStyle) -> Map<String, Int> = ::measureAuto
+    /** Measures one Auto: the slider values for a photo and an edit. Tests, which have no GPU, put their own here. */
+    internal var computeAuto: suspend (Bitmap, EditState) -> Map<String, Int> = ::measureAuto
 
     /**
      * Auto: measures the photo as it is now, with the sliders Auto sets at 0 and every other one as set, and sets
-     * those sliders to absolute values as one undo step, in the style that is chosen. Does nothing without a source
-     * or while a tap still measures.
+     * those sliders to absolute values as one undo step. Does nothing without a source or while a tap still
+     * measures, and only says why while a filter does the same work ([replacesAuto]).
      */
     fun auto() {
         val source = originalBitmap ?: return
@@ -719,15 +722,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         controller.commitPending()
         viewModelScope.launch {
             try {
-                var style: AutoStyle
-                var values: Map<String, Int>
-                do {
-                    style = autoStyle
-                    values = computeAuto(source, controller.live, style)
-                    // Another photo was opened meanwhile: these values belong to the old one.
-                    if (originalBitmap !== source) return@launch
-                    // The style was changed meanwhile: values of the old one are dropped and measured again.
-                } while (style != autoStyle)
+                val values = if (controller.live.replacesAuto) emptyMap() else computeAuto(source, controller.live)
+                // Another photo was opened meanwhile: these values belong to the old one.
+                if (originalBitmap !== source) return@launch
                 autoOutcome = controller.applyAuto(values.entries.mapNotNull { (key, v) -> Adjustment.ofKey(key)?.let { it to v } }.toMap())
             } catch (e: RenderException) {
                 Log.e(TAG, "auto measure failed; the edit stays as it was", e)
@@ -762,8 +759,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     internal var computeFilterValues: suspend (Bitmap, FilterModel) -> Map<String, Int> = ::measureFilterValues
 
     /**
-     * The edit as it is rendered: [state] with the sliders its filter computes for the open photo, scaled by the
-     * strength, on top of its own. Throws [RenderException] when the photo cannot be measured; the next call tries again.
+     * The edit as it is rendered: [state] with the sliders its filter computes for the open photo in the place of
+     * Auto's ([withFilterValues]). Throws [RenderException] when the photo cannot be measured; the next call tries again.
      */
     private suspend fun shownState(state: EditState): EditState {
         val key = state.filter ?: return state
@@ -802,23 +799,20 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
-    /** The choice on the settings page: kept for every photo; the open one stays as it is. */
-    fun chooseAutoStyle(style: AutoStyle) {
-        settings.autoStyle = style
-        autoStyle = style
-    }
-
     /**
-     * The choice in the menu on Auto: kept, and Auto applied in it at once. A tap that still measures takes the new
-     * style itself.
+     * A choice on the settings page: kept for every photo. The open one follows it too, but keeps what was changed
+     * for it alone under "Format and size".
      */
-    fun applyAutoStyle(style: AutoStyle) {
-        chooseAutoStyle(style)
-        auto()
+    fun choose(next: Preferences) {
+        val before = preferences
+        settings.save(next)
+        preferences = next
+        if (next.quality != before.quality) options = options.copy(quality = next.quality)
+        if (next.removeLocation != before.removeLocation) options = options.copy(removeLocation = next.removeLocation)
     }
 
     /** [computeAuto] on the GPU, on the preview thread. */
-    private suspend fun measureAuto(source: Bitmap, state: EditState, style: AutoStyle): Map<String, Int> {
+    private suspend fun measureAuto(source: Bitmap, state: EditState): Map<String, Int> {
         val sourceFile = store.sourceFile
         val bias = withContext(io) { exposureBiasEv(sourceFile) }
         return withContext(gl) {
@@ -833,8 +827,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 }.getOrNull()
             }
             autoPace?.reportActualWorkDuration(lastAutoNs)
-            val rules = styledAuto
-            val zeroed = state.withZeroed(rules.owned)
+            val rules = autoRules
+            val zeroed = state.withZeroed(Auto.OWNED)
             val size = ImageSize(source.width, source.height)
             val renderer = glRenderer()
             val start = System.nanoTime()
@@ -846,7 +840,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     requested.entries.fold(zeroed) { s, (key, v) -> Adjustment.ofKey(key)?.let { s.with(it, v) } ?: s }
                         .toRenderParams(size, angleAndCrop = false)
                 rules.compute(
-                    style,
                     state,
                     primaries = Primaries.of(source.colorSpace),
                     exposureBiasEv = bias,
@@ -928,6 +921,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportSheet = ExportSheetState(
             format = format,
             options = options,
+            folder = preferences.folder,
+            smallerQuality = preferences.smallerQuality,
             sizeText = null,
             failed = false,
             replace = ReplaceState.Checking,
@@ -968,7 +963,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      */
     fun formatPageOpened() {
         val d = draft ?: return
-        val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER) else ExportQuality.Optimal
+        val other = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(preferences.smallerQuality) else ExportQuality.Optimal
         val opts = options.copy(quality = other)
         val live = controller.live
         otherJob?.cancel()
@@ -994,6 +989,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         exportJob = null
         otherJob = null
         exportKey = null
+        // What was picked for one photo ends with it.
+        options = preferences.exportOptions
     }
 
     /** Changes quality, HDR or location for the next export. */
@@ -1006,12 +1003,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (qualityChanged) formatPageOpened()
     }
 
-    /** "Save as copy": a new image in Pictures/Fructus. */
+    /** "Save as copy": a new image in the chosen folder. */
     fun saveCopy() = action { file ->
-        val uri = withContext(io) { Targets.saveCopy(getApplication(), file.file, file.name, file.mimeType) }
+        val folder = preferences.folder
+        val uri = withContext(io) { Targets.saveCopy(getApplication(), file.file, file.name, file.mimeType, folder) }
         lastSaved = uri
         markExported()
-        done(R.string.export_saved)
+        done(if (folder == CopyFolder.CAMERA) R.string.export_saved_camera else R.string.export_saved)
     }
 
     /** "Replace original": directly, or after Android's prompt (PLAN 6.7, 8.3). */

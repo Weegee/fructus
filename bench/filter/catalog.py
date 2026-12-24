@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The looks of milestone M8: working names, where each one starts, and the build that fits them.
 
-The names are the owner's final choice (one English adjective each, the same in every language); the number is the place in the strip (1 is the body filter Athletic).
+The names are the owner's final choice (one English adjective each, the same in every language); the number is the place in the strip (1 is the body filter Athletic, 2 is Bright, which has no look).
 A look starts from one of two sources:
   table   a measured 33 x 33 x 33 table of the iPhone series (local only, never in the repo); the
           look is fitted to it and only the fitted parameters are kept (measurements-evidence.md, Filters)
@@ -35,19 +35,19 @@ class Entry:
 
 
 CATALOG = (
-    Entry(2, "strong", "Strong", table="D01"),
-    Entry(3, "sunny", "Sunny", table="D02"),
-    Entry(4, "cold", "Cold", table="D03"),
-    Entry(5, "moody", "Moody", table="D04"),
-    Entry(6, "analog", "Analog", recipe="film-warm"),
-    Entry(7, "matte", "Matte"),
-    Entry(8, "airy", "Airy"),
-    Entry(11, "nostalgic", "Nostalgic", recipe="split-retro"),
-    Entry(9, "rosy", "Rosy", recipe="rose"),
-    Entry(10, "gritty", "Gritty", recipe="rough"),
-    Entry(13, "classic", "Classic", table="D07", mono=(0.222, 0.707, 0.071)),
-    Entry(14, "dark", "Dark", table="D09", mono=(0.25, 0.80, -0.05)),
-    Entry(12, "retro", "Retro", recipe="compact-cam", optional=True),
+    Entry(3, "strong", "Strong", table="D01"),
+    Entry(4, "sunny", "Sunny", table="D02"),
+    Entry(5, "cold", "Cold", table="D03"),
+    Entry(6, "moody", "Moody", table="D04"),
+    Entry(7, "analog", "Analog", recipe="film-warm"),
+    Entry(8, "matte", "Matte"),
+    Entry(9, "airy", "Airy"),
+    Entry(12, "nostalgic", "Nostalgic", recipe="split-retro"),
+    Entry(10, "rosy", "Rosy", recipe="rose"),
+    Entry(11, "gritty", "Gritty", recipe="rough"),
+    Entry(14, "classic", "Classic", table="D07", mono=(0.222, 0.707, 0.071)),
+    Entry(15, "dark", "Dark", table="D09", mono=(0.25, 0.80, -0.05)),
+    Entry(13, "retro", "Retro", recipe="compact-cam", optional=True),
 )
 
 

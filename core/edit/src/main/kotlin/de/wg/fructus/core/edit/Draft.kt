@@ -45,9 +45,10 @@ data class Draft(
     companion object {
         /**
          * Bump when the meaning of a field changes; [fromJson] refuses newer versions. Version 3 added the
-         * optional `filter` node of a state; versions 1 and 2 still load, with no filter.
+         * optional `filter` node of a state, version 4 the optional `auto_values`, the part of the sliders Auto
+         * set; `values` holds the rest. Older versions still load: with no filter, and with every value as set by hand.
          */
-        const val VERSION = 3
+        const val VERSION = 4
 
         /** Reads a draft written by [toJson]; throws [IllegalArgumentException] if it cannot. */
         fun fromJson(text: String): Draft {
@@ -77,8 +78,9 @@ data class Draft(
         }
 
         private fun stateMap(s: EditState): Map<String, Any?> = buildMap {
-            put("auto", s.auto)
-            put("values", Adjustment.entries.filter { s[it] != 0 }.associate { it.key to s[it] })
+            put("values", Adjustment.entries.filter { s.hand(it) != 0 }.associate { it.key to s.hand(it) })
+            val auto = Adjustment.entries.filter { s.auto(it) != 0 }.associate { it.key to s.auto(it) }
+            if (auto.isNotEmpty()) put("auto_values", auto)
             if (!s.crop.isDefault) put("crop", cropMap(s.crop))
             s.filter?.let { put("filter", mapOf("key" to it, "strength" to s.filterStrength)) }
         }
@@ -117,14 +119,21 @@ data class Draft(
             return s.withFilter(key, strength)
         }
 
+        /** Slider values by tool; tools of a newer build are left out. */
+        private fun values(node: Any?): Map<Adjustment, Int> = buildMap {
+            for ((k, v) in (node as? Map<*, *>).orEmpty()) {
+                val tool = Adjustment.ofKey(k as String) ?: continue
+                put(tool, (v as? Long ?: throw IllegalArgumentException("value of $k")).toInt())
+            }
+        }
+
         private fun state(node: Any?): EditState {
             val m = node as? Map<*, *> ?: throw IllegalArgumentException("state is not an object")
             // "auto" of older drafts is ignored: the switch is gone and it never changed the picture.
             var s = EditState.DEFAULT.withCrop(crop(m["crop"]))
-            for ((k, v) in (m["values"] as? Map<*, *>).orEmpty()) {
-                val tool = Adjustment.ofKey(k as String) ?: continue // tool from a newer build
-                s = s.with(tool, (v as? Long ?: throw IllegalArgumentException("value of $k")).toInt())
-            }
+            val auto = values(m["auto_values"])
+            val hand = values(m["values"])
+            for (tool in auto.keys + hand.keys) s = s.withParts(tool, hand[tool] ?: 0, auto[tool] ?: 0)
             return filter(s, m["filter"])
         }
     }

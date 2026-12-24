@@ -2,25 +2,52 @@
 package de.wg.fructus.io
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
-import de.wg.fructus.ui.AutoStyle
-import java.util.Locale
+import de.wg.fructus.core.codec.ExportQuality
+import de.wg.fructus.core.io.CopyFolder
 
-/** What the person chose for the app as a whole, the same for every photo. */
+/** What the person chose for the app as a whole: where copies go and how each export starts. */
+data class Preferences(
+    val folder: CopyFolder = CopyFolder.DEFAULT,
+    val quality: ExportQuality = ExportQuality.Optimal,
+    val removeLocation: Boolean = false,
+) {
+    /** The quality "Smaller" starts with. */
+    val smallerQuality: Int get() = (quality as? ExportQuality.Smaller)?.value ?: ExportOptions.DEFAULT_SMALLER
+
+    /** What "Format and size" shows for a photo until the person changes it there. */
+    val exportOptions: ExportOptions get() = ExportOptions(quality = quality, removeLocation = removeLocation)
+}
+
+/** [Preferences] across starts. A value this version cannot read counts as not chosen. */
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** Stored by name; a name this version does not know counts as not chosen. */
-    var autoStyle: AutoStyle
-        get() {
-            val stored = prefs.getString(AUTO_STYLE, null)
-            return AutoStyle.entries.firstOrNull { it.key == stored } ?: AutoStyle.DEFAULT
-        }
-        set(value) = prefs.edit { putString(AUTO_STYLE, value.key) }
+    fun load(): Preferences = Preferences(
+        folder = CopyFolder.ofKey(read { getString(FOLDER, null) }),
+        // 0 stands for Optimal.
+        quality = read { getInt(SMALLER, 0) }?.takeIf { it in 1..100 }?.let { ExportQuality.Smaller(it) } ?: ExportQuality.Optimal,
+        removeLocation = read { getBoolean(REMOVE_LOCATION, false) } ?: false,
+    )
 
-    private val AutoStyle.key: String get() = name.lowercase(Locale.ROOT)
+    fun save(next: Preferences) = prefs.edit {
+        // The Auto style of version 0.5.
+        remove("auto_style")
+        putString(FOLDER, next.folder.key)
+        putInt(SMALLER, (next.quality as? ExportQuality.Smaller)?.value ?: 0)
+        putBoolean(REMOVE_LOCATION, next.removeLocation)
+    }
+
+    private fun <T> read(get: SharedPreferences.() -> T): T? = try {
+        prefs.get()
+    } catch (e: ClassCastException) {
+        null
+    }
 
     private companion object {
-        const val AUTO_STYLE = "auto_style"
+        const val FOLDER = "copy_folder"
+        const val SMALLER = "smaller_quality"
+        const val REMOVE_LOCATION = "remove_location"
     }
 }

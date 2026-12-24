@@ -1,0 +1,16 @@
+{
+ "id": "bright",
+ "number": 2,
+ "label": "Bright",
+ "kind": "model",
+ "origin": "the block c of auto.json, until 0.5 the Auto style Bright: sliders computed for each photo, no pass of its own; a test keeps the two equal; see docs/development/decisions/filters.md",
+ "model": {
+  "method": "c",
+  "sliders": ["exposure", "brilliance", "brightness", "black_point", "saturation", "vibrance", "tint", "contrast", "warmth"],
+  "protect": {"clipCode": 250, "maxClipIncrease": 0.002, "p99Limit": 0.9468},
+  "recipe": {"brilliance": 39.44, "brightness": 5.19, "contrast": 11.42, "black_point": 4.15, "saturation": 7.11, "vibrance": 6.09, "warmth": 2.0, "tint": -4.0},
+  "maxStrength": 4.0,
+  "light": {"mean": [24.033537973778117, 39.56608116905388, 57.820935907418274], "std": [16.211436029310555, 19.546292156320572, 21.035226395019333], "weights": [-0.1692848853108852, -0.019414200067467805, 0.004803642666477251], "intercept": 1.0000000000000002},
+  "colour": {"mean": [39.56608116905388, 17.5766632468428], "std": [19.546292156320572, 11.709506529187577], "weights": [-0.3603747013957878, 0.5872385596585525], "intercept": 1.0}
+ }
+}

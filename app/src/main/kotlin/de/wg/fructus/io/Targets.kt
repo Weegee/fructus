@@ -16,7 +16,7 @@ import android.provider.MediaStore
 import androidx.annotation.WorkerThread
 import androidx.core.content.FileProvider
 import de.wg.fructus.MainActivity
-import de.wg.fructus.core.io.ExportNames
+import de.wg.fructus.core.io.CopyFolder
 import java.io.File
 import java.io.IOException
 
@@ -27,16 +27,16 @@ object Targets {
     private const val CLIP_DIR = "clip"
 
     /**
-     * Saves [file] as a new MediaStore image in Pictures/Fructus under [name]. The entry stays
+     * Saves [file] as a new MediaStore image in [folder] under [name]. The entry stays
      * pending (hidden from galleries) until all bytes are written. Returns its URI.
      */
     @WorkerThread
-    fun saveCopy(context: Context, file: File, name: String, mimeType: String): Uri {
+    fun saveCopy(context: Context, file: File, name: String, mimeType: String, folder: CopyFolder = CopyFolder.DEFAULT): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, ExportNames.COPY_FOLDER)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder.relativePath)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

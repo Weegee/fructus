@@ -37,21 +37,21 @@ class AutoResult(val values: Map<String, Int>, val raw: Map<String, Double>)
  * ([GlesRenderer.measure]), linear light after the local and tone passes. The measure image is taken with every
  * slider of W at 0 and every other slider as the person set it, so a second Auto in a row gives the same values.
  *
- * Method "c", the one `auto.json` names, multiplies one recipe of slider values by two strengths per photo, one
- * for light and one for colour; two linear models read them from L* percentiles and the mean chroma of that image.
- * Method "rich" has a linear model per slider instead, on the same L* percentiles, each held to the range of the
- * values it was fitted to; the app offers the two as styles.
+ * Method "rich", the one `auto.json` names and the app's Auto uses, has a linear model per slider on L* percentiles
+ * of that image, each held to the range of the values it was fitted to.
+ * Method "c", the one of the filter Bright, multiplies one recipe of slider values by two strengths per photo, one
+ * for light and one for colour; two linear models read them from the same percentiles and the mean chroma.
  * Method "a", kept for comparison, computes every value in one pass from statistics of the image (median to mid
- * grey for Exposure, clip shares for Black Point, mid-tone chroma for Vibrance, shades of grey for Tint). Both then
+ * grey for Exposure, clip shares for Black Point, mid-tone chroma for Vibrance, shades of grey for Tint). All then
  * shrink the values until the highlight limit of their `protect` holds. `bench/automap.py` is the twin of this class;
  * `bench/reference/auto-check.json` binds the two. The rules match it exactly: double precision, percentiles
  * with linear interpolation, rounding as floor(x + 0.5), block means with a whole factor.
  *
- * The sliders a filter computes for a photo ([FilterModel]) run by the rules of "rich" on a block of their own,
- * which may name other features of the measure image.
+ * The sliders a filter computes for a photo ([FilterModel]) run by the rules of "rich" or "c" on a block of their
+ * own; one for "rich" may name other features of the measure image.
  *
  * [slidersJson] is `shader/sliders.json`, for the colour shift of Warmth and Tint.
- * [method] overrides the method `auto.json` names: the app's style, or a comparison.
+ * [method] overrides the method `auto.json` names, for a comparison.
  */
 class AutoAdjust internal constructor(private val root: Map<*, *>, slidersJson: String, method: String?) {
     constructor(json: String, slidersJson: String, method: String? = null) :

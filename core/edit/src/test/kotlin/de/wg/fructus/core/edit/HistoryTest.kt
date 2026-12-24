@@ -60,7 +60,7 @@ class HistoryTest {
 
     @Test
     fun resetIsUndoable() {
-        val edited = EditState.DEFAULT.with(Adjustment.WARMTH, -51).withAuto(true)
+        val edited = EditState.DEFAULT.withParts(Adjustment.WARMTH, -51, 20)
         val h = History().commit(edited).reset()
         assertTrue(h.present.isDefault)
         assertEquals(edited, h.undo().present)

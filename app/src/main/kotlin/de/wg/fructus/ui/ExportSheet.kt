@@ -74,6 +74,7 @@ import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.codec.SizeNote
 import de.wg.fructus.io.FailureKind
 import de.wg.fructus.core.io.Blocked
+import de.wg.fructus.core.io.CopyFolder
 import de.wg.fructus.io.ExportOptions
 import kotlin.math.roundToInt
 
@@ -103,6 +104,10 @@ data class ExportSheetState(
     val copyAndDelete: Boolean,
     /** An action is running; the buttons wait. */
     val busy: Boolean,
+    /** Where "Save as copy" puts the file. */
+    val folder: CopyFolder = CopyFolder.DEFAULT,
+    /** The quality "Smaller" starts with. */
+    val smallerQuality: Int = ExportOptions.DEFAULT_SMALLER,
     val originalSizeText: String? = null,
     /** The source has a gainmap that the export can keep. */
     val canKeepHdr: Boolean = false,
@@ -207,7 +212,7 @@ private fun MainPage(state: ExportSheetState, actions: ExportActions, onFormat: 
                 ActionButton(R.drawable.ic_copy, R.string.export_copy_delete, stringResource(R.string.export_copy_delete_detail),
                     Kind.FILLED, enabled, actions.onCopyAndDelete)
             }
-            ActionButton(R.drawable.ic_save, R.string.export_save, stringResource(R.string.export_save_detail),
+            ActionButton(R.drawable.ic_save, R.string.export_save, stringResource(R.string.export_save_detail, state.folder.path),
                 if (state.copyAndDelete) Kind.TONAL else Kind.FILLED, enabled, actions.onSaveCopy)
             val replaceOk = state.replace == ReplaceState.Direct || state.replace == ReplaceState.AfterPrompt ||
                 state.replace == ReplaceState.AskLocation
@@ -362,7 +367,7 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
         // sizeText belongs to the picked option, otherSizeText to the other one.
         val optimalSize = (if (smaller == null) state.sizeText else state.otherSizeText) ?: calculating
         val smallerSize = (if (smaller != null) state.sizeText else state.otherSizeText)
-        val smallerQuality = smaller?.value ?: ExportOptions.DEFAULT_SMALLER
+        val smallerQuality = smaller?.value ?: state.smallerQuality
         Column(Modifier.selectableGroup()) {
             Choice(
                 selected = smaller == null,
@@ -380,7 +385,7 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
                     stringResource(R.string.format_smaller_detail),
                     smallerSize?.let { stringResource(R.string.format_smaller_size, it, smallerQuality) } ?: calculating,
                 ),
-            ) { onOptions(options.copy(quality = ExportQuality.Smaller(ExportOptions.DEFAULT_SMALLER))) }
+            ) { onOptions(options.copy(quality = ExportQuality.Smaller(state.smallerQuality))) }
         }
         if (smaller != null) {
             QualitySlider(smaller.value, state.sizeText ?: calculating) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
@@ -411,12 +416,13 @@ private fun Note(text: String, start: Dp = 24.dp) {
 }
 
 @Composable
-private fun Choice(selected: Boolean, enabled: Boolean, title: String, detail: String, onSelect: () -> Unit) {
+internal fun Choice(selected: Boolean, enabled: Boolean, title: String, detail: String, modifier: Modifier = Modifier, onSelect: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .then(modifier)
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -432,7 +438,7 @@ private fun Choice(selected: Boolean, enabled: Boolean, title: String, detail: S
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QualitySlider(value: Int, sizeText: String, onChange: (Int) -> Unit) {
+internal fun QualitySlider(value: Int, sizeText: String?, onChange: (Int) -> Unit) {
     // The export runs again only on release; dragging just moves the number.
     // The state runs from 0 to 1 like the editor's sliders; 98 steps give the values 1 to 100.
     val state = remember(value) { SliderState(value = (value - 1) / 99f, steps = 98) }
@@ -442,8 +448,8 @@ private fun QualitySlider(value: Int, sizeText: String, onChange: (Int) -> Unit)
     Column(Modifier.padding(start = 64.dp, end = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            // The value and the live size of that value, side by side.
-            Text(stringResource(R.string.format_quality_value, shown, sizeText), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            // The value and, for an open photo, the live size of that value, side by side.
+            Text(if (sizeText == null) "$shown" else stringResource(R.string.format_quality_value, shown, sizeText), style = MaterialTheme.typography.labelLarge, color = colors.primary)
         }
         Slider(
             state = state,
@@ -470,12 +476,13 @@ private fun QualitySlider(value: Int, sizeText: String, onChange: (Int) -> Unit)
 }
 
 @Composable
-private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(title: String, detail: String, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .then(modifier)
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

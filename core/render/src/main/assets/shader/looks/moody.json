@@ -1,6 +1,6 @@
 {
  "id": "moody",
- "number": 5,
+ "number": 6,
  "label": "Moody",
  "origin": "fitted to the measured table D04 of the iPhone series; starting recipe in docs/development/measurements-evidence.md (Filters)",
  "tone": [

@@ -153,8 +153,8 @@ class Look:
 
 
 def load_looks(directory: Path = LOOKS_DIR) -> list[Look]:
-    """All looks of a folder (the look files; the Gym file is not a look) in the order of their number."""
-    looks = [Look.load(p) for p in Path(directory).glob("*.json") if json.loads(p.read_text(encoding="utf-8")).get("kind") != "gym"]
+    """All looks of a folder (files with a `kind` are no looks: they hold the body filter and Bright) in the order of their number."""
+    looks = [Look.load(p) for p in Path(directory).glob("*.json") if json.loads(p.read_text(encoding="utf-8")).get("kind") is None]
     return sorted(looks, key=lambda lk: lk.number)
 
 

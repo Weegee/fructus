@@ -5,10 +5,11 @@ import kotlin.math.floor
 
 /**
  * The slider values a filter computes for each photo: the block `model` of its file under `shader/looks`, in the
- * form of the block `rich` of `shader/auto.json` and run by the same rules ([AutoAdjust]) on the photo with no
- * edits. The values depend only on the photo. They come on top of the person's own sliders, scaled by the strength
- * of the filter ([scaled]); the filter's passes then run as for any other. `bench/filtermap.py` and
- * `automap.filter_values` are the twin; `bench/reference/athletic-check.json` binds the two.
+ * form of a method block of `shader/auto.json` and run by the same rules ([AutoAdjust]) on the photo with no edits:
+ * those of the method the block names, or of "rich". The values depend only on the photo. Scaled by the strength of
+ * the filter ([scaled]), they take the place of what Auto set, and the person's own sliders come on top; the
+ * filter's passes, if it has any, then run as for any other. `bench/filtermap.py` and `automap.filter_values` are
+ * the twin; `bench/reference/KEY-check.json` binds the two.
  */
 class FilterModel private constructor(private val rules: AutoAdjust) {
     /** The keys of `Adjustment.key` the filter sets. */
@@ -25,7 +26,8 @@ class FilterModel private constructor(private val rules: AutoAdjust) {
         /** The model in the text of a filter's file, or null when the file has no block `model`. */
         fun of(filterJson: String, slidersJson: String): FilterModel? {
             val block = (MiniJson.parse(filterJson) as Map<*, *>)["model"] as Map<*, *>? ?: return null
-            val root = mapOf("method" to "rich", "rich" to block, "a" to emptyMap<String, Any>())
+            val method = block["method"] ?: "rich"
+            val root = mapOf("method" to method, method to block, "a" to emptyMap<String, Any>())
             return FilterModel(AutoAdjust(root, slidersJson, null))
         }
 

@@ -25,7 +25,7 @@ class FilterUniforms(
 
 /**
  * Filter key and strength to shader numbers, from the files `shader/looks/KEY.json` (one per look, and
- * `athletic.json` for the body filter). `bench/filtermap.py` is the Python twin; both read the same files, and the
+ * `athletic.json` for the body filter). A file of the kind `model` only computes sliders ([FilterModel]) and runs no pass. `bench/filtermap.py` is the Python twin; both read the same files, and the
  * reference images tie them together. [read] returns the text of a file under `shader/` or null when there is none.
  * [noiseMargin] is the margin of the wavelet denoise in `sliders.json` (the body filter runs it).
  */
@@ -42,7 +42,11 @@ class FilterCatalog(private val read: (String) -> String?, private val noiseMarg
         if (key == null || params.strength <= 0) return FilterUniforms.NONE
         val data = file(key) ?: return FilterUniforms.NONE
         val t = params.strength.coerceAtMost(100) / 100.0
-        return if (data["kind"] == "gym") gym(data["params"] as Map<*, *>, t, source, analysis) else look(data, t, source)
+        return when (data["kind"]) {
+            "gym" -> gym(data["params"] as Map<*, *>, t, source, analysis)
+            "model" -> FilterUniforms.NONE
+            else -> look(data, t, source)
+        }
     }
 
     private fun num(m: Map<*, *>, key: String) = (m[key] as? Number ?: error("filter file: no number $key")).toDouble()

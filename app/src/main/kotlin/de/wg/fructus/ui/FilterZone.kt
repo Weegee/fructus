@@ -58,6 +58,7 @@ import kotlin.math.roundToInt
 @StringRes
 fun filterNameRes(key: String): Int = when (key) {
     "athletic" -> R.string.filter_name_athletic
+    "bright" -> R.string.filter_name_bright
     "strong" -> R.string.filter_name_strong
     "sunny" -> R.string.filter_name_sunny
     "cold" -> R.string.filter_name_cold

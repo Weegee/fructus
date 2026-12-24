@@ -7,7 +7,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -107,6 +106,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import de.wg.fructus.R
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.ImageSize
+import de.wg.fructus.shown
 
 /**
  * The editor, variant A of M0 (t2j-2y9): close and Done on top, the image, a row with undo, redo,
@@ -128,17 +128,11 @@ fun EditorScreen(
     onAuto: () -> Unit = {},
     autoOutcome: AutoOutcome? = null,
     onAutoOutcomeShown: () -> Unit = {},
-    autoStyle: AutoStyle = AutoStyle.DEFAULT,
-    onAutoStyle: (AutoStyle) -> Unit = {},
     onSettings: () -> Unit = {},
 ) {
     // The tour goes on when its element is used, by touch, key or TalkBack alike: the actions say so.
     val tour = LocalTour.current
-    val auto = AutoControl(
-        autoStyle,
-        { tour?.used(TourStep.AUTO); onAuto() },
-        { tour?.used(TourStep.AUTO); onAutoStyle(it) },
-    )
+    val autoTap = { tour?.used(TourStep.AUTO); onAuto() }
     // The first step shows Auto, which only the Adjust area has.
     val tourStep = tour?.step
     LaunchedEffect(tourStep) { if (tourStep == TourStep.AUTO) controller.selectArea(Area.ADJUST) }
@@ -172,7 +166,7 @@ fun EditorScreen(
                     Column(Modifier.width(PANEL_WIDTH).fillMaxHeight()) {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             EditorTopBar(changed, onClose, onSettings, onDone, insets = false)
-                            ToolChoice(controller, upright, filterThumbnails, auto)
+                            ToolChoice(controller, upright, filterThumbnails, autoTap)
                             // The crop area has more to reach than the tool areas, so its ruler scrolls with it.
                             if (controller.area == Area.CROP) ToolValue(controller, upright)
                         }
@@ -190,7 +184,7 @@ fun EditorScreen(
                     MessageOverImage(snackbar, Modifier.weight(1f).fillMaxWidth().tourLock()) {
                         ImageArea(controller, original, shown, upright, Modifier.fillMaxSize(), cropShown, cropShownIs, previewSurface)
                     }
-                    ToolZone(controller, upright, filterThumbnails, auto)
+                    ToolZone(controller, upright, filterThumbnails, autoTap)
                 }
             }
         }
@@ -227,17 +221,17 @@ private fun ImageArea(
 
 /** Action row and the controls of the active area. */
 @Composable
-private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, auto: AutoControl) {
-    ToolChoice(controller, upright, filterThumbnails, auto)
+private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
+    ToolChoice(controller, upright, filterThumbnails, onAuto)
     ToolValue(controller, upright)
 }
 
 /** Action row and the tool row of the active area. */
 @Composable
-private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, auto: AutoControl) {
+private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
     ActionRow(controller)
     when (controller.area) {
-        Area.ADJUST -> ToolRow(controller, auto)
+        Area.ADJUST -> ToolRow(controller, onAuto)
         Area.CROP -> Box(Modifier.tourLock()) { CropRow(controller, upright) }
         Area.FILTER -> Box(Modifier.tourLock()) { FilterRow(controller, filterThumbnails) }
         else -> Text(stringResource(R.string.area_later), style = MaterialTheme.typography.bodyLarge,
@@ -445,7 +439,7 @@ private fun CompareButton(controller: EditorController) {
 private val PRESS_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
 @Composable
-private fun ToolRow(controller: EditorController, auto: AutoControl) {
+private fun ToolRow(controller: EditorController, onAuto: () -> Unit) {
     val tools = Adjustment.entries
     val scroll = rememberLazyListState()
     // Auto leads the row; the tour brings it back into view.
@@ -457,69 +451,46 @@ private fun ToolRow(controller: EditorController, auto: AutoControl) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         // Actions lead the row (variant B of fkernd); a further action gets its own item here.
-        item(key = "auto") { AutoButton(auto, Modifier.padding(end = 4.dp).tourTarget(TourStep.AUTO)) }
+        item(key = "auto") { AutoButton(onAuto, Modifier.padding(end = 4.dp).tourTarget(TourStep.AUTO)) }
         itemsIndexed(tools) { _, tool ->
             Box(Modifier.tourLock()) { ToolButton(tool, controller) }
         }
     }
 }
 
-/** The Auto style in use and what the Auto button does: apply Auto, or apply it in another style. */
-private class AutoControl(val style: AutoStyle, val apply: () -> Unit, val applyStyle: (AutoStyle) -> Unit)
-
-/**
- * Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. The style
- * stands under it, and a long press opens the menu of the styles.
- */
+/** Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. */
 @Composable
-private fun AutoButton(auto: AutoControl, modifier: Modifier = Modifier) {
+private fun AutoButton(onAuto: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.adjust_auto_description)
-    val style = stringResource(auto.style.title)
-    val styleState = stringResource(R.string.auto_style_state, style)
-    var menu by rememberSaveable { mutableStateOf(false) }
-    Box(modifier) {
-        Column(
-            Modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
-                .combinedClickable(
-                    role = Role.Button,
-                    onLongClickLabel = stringResource(R.string.auto_style_choose),
-                    onLongClick = { menu = true },
-                    onClick = auto.apply,
-                )
-                .semantics(mergeDescendants = true) {
-                    contentDescription = description
-                    stateDescription = styleState
-                }
-                .testTag("auto")
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(if (menu) colors.primaryContainer else colors.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.ic_auto), null, tint = if (menu) colors.onPrimaryContainer else colors.onSecondaryContainer)
-            }
-            Text(stringResource(R.string.adjust_auto), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
-                color = colors.onSurface, modifier = Modifier.padding(top = 4.dp))
-            Text(style, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = colors.onSurfaceVariant)
+    Column(
+        modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onAuto)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .testTag("auto")
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_auto), null, tint = colors.onSecondaryContainer)
         }
-        if (menu) {
-            AutoStyleMenu(auto.style, onDismiss = { menu = false }) {
-                menu = false
-                auto.applyStyle(it)
-            }
-        }
+        Text(stringResource(R.string.adjust_auto), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
+            color = colors.onSurface, modifier = Modifier.padding(top = 4.dp))
+        // Room for the value the tools beside it show, so that all names share a line.
+        Text("", style = MaterialTheme.typography.labelMedium)
     }
 }
 
-/** After Auto: how many sliders it set, with Undo; or that there was nothing to change. */
+/** After Auto: how many sliders it set, with Undo; or why there was nothing to change. */
 @Composable
 private fun AutoMessage(controller: EditorController, snackbar: SnackbarHostState, outcome: AutoOutcome?, onShown: () -> Unit) {
     val count = outcome?.set ?: 0
-    val text = if (outcome?.changed == true) pluralStringResource(R.plurals.adjust_auto_done, count, count)
-        else stringResource(R.string.adjust_auto_nothing)
+    val blocked = outcome?.blockedBy
+    val text = when {
+        blocked != null -> stringResource(R.string.adjust_auto_blocked, stringResource(filterNameRes(blocked)))
+        outcome?.changed == true -> pluralStringResource(R.plurals.adjust_auto_done, count, count)
+        else -> stringResource(R.string.adjust_auto_nothing)
+    }
     val undo = stringResource(R.string.editor_undo)
     val context = LocalContext.current
     // Showing runs in its own scope: clearing the outcome restarts this effect, which would otherwise cancel the snackbar.
@@ -547,7 +518,7 @@ private fun AutoMessage(controller: EditorController, snackbar: SnackbarHostStat
 private fun ToolButton(tool: Adjustment, controller: EditorController) {
     val on = controller.selected == tool
     // Derived, so that a slider tick recomposes only the button whose value changed.
-    val value by remember(tool, controller) { derivedStateOf { controller.live[tool] } }
+    val value by remember(tool, controller) { derivedStateOf { controller.live.shown(tool) } }
     val name = stringResource(tool.label())
     val valueText = formatValue(value)
     val colors = MaterialTheme.colorScheme
@@ -579,7 +550,7 @@ private fun ToolButton(tool: Adjustment, controller: EditorController) {
 
 @Composable
 private fun SliderZone(controller: EditorController, tool: Adjustment) {
-    val value = controller.live[tool]
+    val value = controller.live.shown(tool)
     val name = stringResource(tool.label())
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

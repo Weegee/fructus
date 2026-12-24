@@ -12,12 +12,18 @@ import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.History
 import de.wg.fructus.core.edit.ImageSize
 import de.wg.fructus.core.edit.SliderMath
+import de.wg.fructus.replacesAuto
+import de.wg.fructus.shown
+import de.wg.fructus.withShown
 
 /** Areas of the bottom navigation bar. */
 enum class Area { ADJUST, FILTER, CROP }
 
-/** What one tap on Auto did: [changed] the picture, and [set] that many sliders to a value other than 0. */
-data class AutoOutcome(val changed: Boolean, val set: Int)
+/**
+ * What one tap on Auto did: [changed] the picture, and [set] that many sliders to a value other than 0. With
+ * [blockedBy], the key of a filter that computes light and colour itself, it did nothing.
+ */
+data class AutoOutcome(val changed: Boolean, val set: Int, val blockedBy: String? = null)
 
 /**
  * State and actions of the editor without Android dependencies, so Compose tests drive it
@@ -72,26 +78,32 @@ class EditorController(initial: History = History(), private val onCommit: (Hist
         area = next
     }
 
-    /** A drag moved the slider of [tool] to [value]; nothing is committed yet. */
+    /**
+     * A drag moved the slider of [tool] to [value]; nothing is committed yet. Each tick starts from the parts the
+     * slider had before the drag, so passing 0 on the way forgets nothing.
+     */
     fun slide(tool: Adjustment, value: Int) {
-        live = live.with(tool, value)
+        val before = history.present
+        live = live.withParts(tool, before.hand(tool), before.auto(tool)).withShown(tool, value)
     }
 
     /** The drag ended: one step on the undo stack. */
     fun commitPending() = commit(live)
 
-    fun step(tool: Adjustment, delta: Int) = commit(live.with(tool, SliderMath.step(tool, live[tool], delta)))
+    fun step(tool: Adjustment, delta: Int) = commit(live.withShown(tool, SliderMath.step(tool, live.shown(tool), delta)))
 
-    fun zero(tool: Adjustment) = commit(live.with(tool, 0))
+    fun zero(tool: Adjustment) = commit(live.withShown(tool, 0))
 
     /**
      * Auto: sets every slider of [values] to its absolute value as one undo step. A running drag is committed first;
-     * values equal to the current ones add no step. Sliders not in [values], the filter and the crop stay.
+     * values equal to the current ones add no step. Sliders not in [values], the filter and the crop stay. While a
+     * filter takes the place of Auto ([replacesAuto]) nothing would show, so nothing is changed.
      */
     fun applyAuto(values: Map<Adjustment, Int>): AutoOutcome {
         commitPending()
+        if (live.replacesAuto) return AutoOutcome(changed = false, set = 0, blockedBy = live.filter)
         val before = history
-        commit(values.entries.fold(live) { state, (tool, value) -> state.with(tool, value) })
+        commit(values.entries.fold(live) { state, (tool, value) -> state.withParts(tool, hand = 0, auto = value) })
         return AutoOutcome(changed = history != before, set = values.values.count { it != 0 })
     }
 

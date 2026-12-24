@@ -108,16 +108,40 @@ class FilterValuesViewModelTest {
         assertEquals("the photo is measured once", 1, measured)
     }
 
+    /** Auto, then Bright: preview and export show Bright alone; Auto is back without it, and says why it waits. */
+    @Test
+    fun autoAndAComputingFilterDoNotAddUp() {
+        val model = model()
+        model.computeAuto = { _, _ -> mapOf(Adjustment.EXPOSURE.key to 11, Adjustment.WARMTH.key to 5) }
+        open(model)
+        model.auto()
+        waitFor("Auto") { model.controller.live[Adjustment.EXPOSURE] == 11 }
+        model.controller.selectFilter("bright")
+        waitFor("the preview") { previews.lastOrNull()?.filter?.key == "bright" }
+        assertEquals(20 to -6, previews.last().exposureAndWarmth())
+        assertEquals(previews.last(), export(model))
+        val before = model.controller.history
+        model.autoOutcomeShown()
+        model.auto()
+        waitFor("the answer") { model.autoOutcome != null }
+        assertEquals("bright", model.autoOutcome?.blockedBy)
+        assertEquals(before, model.controller.history)
+        model.controller.undo()
+        waitFor("no filter") { previews.last().filter.key == null }
+        assertEquals(11 to 5, previews.last().exposureAndWarmth())
+        assertEquals(previews.last(), export(model))
+    }
+
     @Test
     fun theTileInTheStripHasTheSlidersToo() {
         val model = model()
         open(model)
         model.controller.selectArea(Area.FILTER)
-        waitFor("the measurement") { measured == 1 }
+        waitFor("the measurement") { measured == 2 }
         model.controller.selectFilter("athletic")
         waitFor("the preview") { previews.lastOrNull()?.filter?.key == "athletic" }
         assertEquals(20 to -6, previews.last().exposureAndWarmth())
-        assertEquals(1, measured)
+        assertEquals("once for each filter that computes", 2, measured)
     }
 
     @Test

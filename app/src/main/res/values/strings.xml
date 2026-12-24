@@ -41,7 +41,7 @@
     <string name="export_quality_lossless">lossless</string>
     <string name="export_quality_smaller">Smaller %1$d</string>
     <string name="export_save">Save as copy</string>
-    <string name="export_save_detail">in Pictures/Fructus</string>
+    <string name="export_save_detail">in %1$s</string>
     <string name="export_replace">Replace original</string>
     <string name="export_replace_direct">Overwrites the photo, no prompt</string>
     <string name="export_replace_prompt">Overwrites the photo after one prompt from Android</string>
@@ -65,6 +65,7 @@
     <string name="export_copy_delete">Copy and delete screenshot</string>
     <string name="export_copy_delete_detail">Image to the clipboard, screenshot to the trash</string>
     <string name="export_saved">Saved as a copy in Pictures/Fructus.</string>
+    <string name="export_saved_camera">Saved as a copy in DCIM/Camera.</string>
     <string name="export_replaced">Original replaced.</string>
     <string name="export_replace_failed">Couldn\'t replace the original; it is unchanged. Save a copy instead.</string>
     <string name="export_replace_damaged">Replacing failed and the original couldn\'t be written back. The unedited image is in the draft: tap Continue draft, Done, then Save as copy.</string>
@@ -151,6 +152,7 @@
 
     <!-- Filters: the names are English adjectives in every language, so they are not translated. -->
     <string name="filter_name_athletic" translatable="false">Athletic</string>
+    <string name="filter_name_bright" translatable="false">Bright</string>
     <string name="filter_name_strong" translatable="false">Strong</string>
     <string name="filter_name_sunny" translatable="false">Sunny</string>
     <string name="filter_name_cold" translatable="false">Cold</string>
@@ -182,14 +184,14 @@
         <item quantity="other">Auto set %d sliders.</item>
     </plurals>
     <string name="adjust_auto_nothing">Auto: nothing to change.</string>
+    <string name="adjust_auto_blocked">%1$s already sets light and colour. Take the filter off to use Auto.</string>
     <string name="settings_title">Settings</string>
-    <string name="auto_style">Auto style</string>
-    <string name="auto_style_choose">Choose Auto style</string>
-    <string name="auto_style_state">Style %1$s</string>
-    <string name="auto_style_bright" translatable="false">Bright</string>
-    <string name="auto_style_bright_line">Light and clear</string>
-    <string name="auto_style_rich" translatable="false">Rich</string>
-    <string name="auto_style_rich_line">Full, warm colours</string>
+    <string name="settings_folder">Save copies to</string>
+    <string name="settings_folder_own">An album of its own</string>
+    <string name="settings_folder_camera">With your camera photos</string>
+    <string name="settings_export">Every export starts with</string>
+    <string name="settings_location_detail">Also when you replace the original</string>
+    <string name="settings_export_note">To change this for one photo, tap Done, then Format and size.</string>
     <!-- Introduction tour (house HIG): at most 15 words per sentence. -->
     <string name="tour_title">Tour</string>
     <string name="tour_replay_line">See the main controls again</string>
@@ -202,10 +204,10 @@
     <string name="tour_position">%1$d of %2$d</string>
     <string name="tour_left_hint">Find the tour under Settings &gt; Tour.</string>
     <string name="tour_auto_title">Auto</string>
-    <string name="tour_auto_body">Improves your photo with one tap. Touch and hold to choose a style.</string>
+    <string name="tour_auto_body">Improves light and colour of your photo with one tap.</string>
     <string name="tour_compare_body">Hold to see your photo without your changes.</string>
     <string name="tour_areas_title">Crop and filters</string>
     <string name="tour_areas_body">Switch here to adjust, filter, crop or turn your photo.</string>
     <string name="tour_done_body">Save, share or copy your edited photo.</string>
-    <string name="tour_settings_body">You can find this tour again under Settings &gt; Tour.</string>
+    <string name="tour_settings_body">Choose where copies go and how photos are saved. This tour is here too.</string>
 </resources>

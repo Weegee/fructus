@@ -16,10 +16,10 @@ Method "c" multiplies one recipe of slider values, fitted to iPhone results by `
 strengths per photo, one for light and one for colour. Two linear models read the strengths from L* percentiles
 and the mean chroma of the measure image; the block "c" of auto.json holds all of its numbers.
 
-Method "rich", the second style of the app, has a linear model per slider on the same L* percentiles, fitted to
-the owner's own edits; the block "rich" holds its numbers. A filter may carry a block of the same form, named
-"model", in its file under shader/looks: its sliders are computed by the same rules (`filter_values`), with the
-features it names.
+Method "rich", the one the app's Auto uses, has a linear model per slider on the same L* percentiles, fitted to
+the owner's own edits; the block "rich" holds its numbers. A filter may carry a block of such a
+form, named "model", in its file under shader/looks: its sliders are computed by the same rules (`filter_values`),
+with the features it names. The filter Bright carries a copy of the block "c".
 """
 
 from __future__ import annotations
@@ -434,9 +434,10 @@ def compute(measure: Measure, current: dict, primaries: str, exposure_bias_ev: f
 
 def filter_values(measure: Measure, primaries: str, model: dict) -> tuple[dict[str, int], dict[str, float]]:
     """The slider values a filter computes for a photo, and the same before rounding: the block `model` of its
-    file under shader/looks, run as method "rich" on the photo with no edits."""
-    cfg = {"rich": model, "sliders": model["sliders"], "protect": model["protect"]}
-    return compute_raw(measure, {}, primaries, 0.0, False, cfg, "rich")
+    file under shader/looks, run on the photo with no edits as the method it names, or "rich"."""
+    method = model.get("method", "rich")
+    cfg = {method: model, "sliders": model["sliders"], "protect": model["protect"]}
+    return compute_raw(measure, {}, primaries, 0.0, False, cfg, method)
 
 
 # -- calibration of the Shadows table ----------------------------------------------------------------
@@ -554,9 +555,12 @@ def filter_check_path(key: str) -> Path:
     return HERE / "reference" / f"{key}-check.json"
 
 
-# Slider values a person may have set, and the strength, for the sum with the values of a filter.
-EFFECTIVE_CASES = (({}, 100), ({}, 0), ({"exposure": 10, "warmth": -5}, 100), ({"shadows": -20, "sharpness": 30}, 50),
-                   ({"exposure": 100, "black_point": -100}, 70), ({"highlights": 12}, 37))
+# Slider values a person may have set, the strength, and those Auto set, for the sum with the values of a filter.
+EFFECTIVE_CASES = (({}, 100, {}), ({}, 0, {}), ({"exposure": 10, "warmth": -5}, 100, {}),
+                   ({"shadows": -20, "sharpness": 30}, 50, {}), ({"exposure": 100, "black_point": -100}, 70, {}),
+                   ({"highlights": 12}, 37, {}), ({}, 100, {"exposure": 18, "highlights": -30, "warmth": 9}),
+                   ({"exposure": 7, "tint": -4}, 40, {"exposure": 18, "highlights": -31, "warmth": 9}),
+                   ({"contrast": 95}, 0, {"contrast": 20}))
 
 
 def filter_check_file(renderer, key: str) -> dict:
@@ -588,8 +592,9 @@ def filter_check_file(renderer, key: str) -> dict:
         cases.append({"name": scene["name"], "primaries": primaries, "calls": calls,
                       "raw": {k: float(v) for k, v in raw.items()}, "values": values})
     values = cases[0]["values"]
-    effective = [{"current": current, "strength": strength, "sliders": filtermap.effective(current, values, strength)}
-                 for current, strength in EFFECTIVE_CASES]
+    effective = [{"current": current, "strength": strength, "auto": auto,
+                  "sliders": filtermap.effective(current, values, strength, auto)}
+                 for current, strength, auto in EFFECTIVE_CASES]
     return {"comment": f"The sliders the filter {key} computes, on small synthetic sources, written by `automap.py "
                        f"check-file --filter {key} --write`; FilterModelTest.kt and bench/tests/test_automap.py replay "
                        "the recorded measure images and compare their values.",

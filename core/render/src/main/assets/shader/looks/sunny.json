@@ -1,6 +1,6 @@
 {
  "id": "sunny",
- "number": 3,
+ "number": 4,
  "label": "Sunny",
  "origin": "fitted to the measured table D02 of the iPhone series; starting recipe in docs/development/measurements-evidence.md (Filters)",
  "tone": [

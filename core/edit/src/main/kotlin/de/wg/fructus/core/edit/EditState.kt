@@ -4,10 +4,13 @@ package de.wg.fructus.core.edit
 /**
  * Everything the user has set for one image (PLAN 6.9). Immutable: every change makes a new
  * object, so undo is a stack of states. Values outside a tool's range are clamped.
+ *
+ * A slider value has two parts, the one Auto set ([auto]) and what the person moved by hand on top of it ([hand]);
+ * `state[tool]` is their sum. A filter that computes light and colour itself takes the place of Auto's part only.
  */
 class EditState private constructor(
-    private val values: IntArray,
-    val auto: Boolean,
+    private val hands: IntArray,
+    private val autos: IntArray,
     /** Turn, mirror, angle and crop (PLAN 2.5). */
     val crop: Crop,
     /**
@@ -18,19 +21,37 @@ class EditState private constructor(
     /** Strength of [filter], 0 to 100. Always [FILTER_FULL] while no filter is set, so equal edits are equal. */
     val filterStrength: Int,
 ) {
-    constructor() : this(IntArray(Adjustment.entries.size), false, Crop(), null, FILTER_FULL)
+    constructor() : this(IntArray(Adjustment.entries.size), IntArray(Adjustment.entries.size), Crop(), null, FILTER_FULL)
 
-    operator fun get(tool: Adjustment): Int = values[tool.ordinal]
+    /** The value of [tool]: Auto's part and the person's together, held to the range. */
+    operator fun get(tool: Adjustment): Int = (hands[tool.ordinal] + autos[tool.ordinal]).coerceIn(tool.range)
 
+    /** The part of [tool] that Auto set. */
+    fun auto(tool: Adjustment): Int = autos[tool.ordinal]
+
+    /** The part of [tool] the person set on top of [auto]; may lie outside the range as long as the sum does not. */
+    fun hand(tool: Adjustment): Int = hands[tool.ordinal]
+
+    /** Sets the value of [tool]: Auto's part stays and the person's makes up the rest. A value of 0 clears both. */
     fun with(tool: Adjustment, value: Int): EditState {
         val clamped = value.coerceIn(tool.range)
-        if (clamped == values[tool.ordinal]) return this
-        return EditState(values.copyOf().also { it[tool.ordinal] = clamped }, auto, crop, filter, filterStrength)
+        return when (clamped) {
+            0 -> withParts(tool, 0, 0)
+            this[tool] -> this
+            else -> withParts(tool, clamped - auto(tool), auto(tool))
+        }
     }
 
-    fun withAuto(on: Boolean): EditState = if (on == auto) this else EditState(values, on, crop, filter, filterStrength)
+    /** Sets both parts of [tool]: Auto's is held to the range, the person's to what can still change the sum. */
+    fun withParts(tool: Adjustment, hand: Int, auto: Int): EditState {
+        val i = tool.ordinal
+        val a = auto.coerceIn(tool.range)
+        val h = hand.coerceIn(minOf(tool.range.first - a, tool.range.first), maxOf(tool.range.last - a, tool.range.last))
+        if (h == hands[i] && a == autos[i]) return this
+        return EditState(hands.copyOf().also { it[i] = h }, autos.copyOf().also { it[i] = a }, crop, filter, filterStrength)
+    }
 
-    fun withCrop(next: Crop): EditState = if (next == crop) this else EditState(values, auto, next, filter, filterStrength)
+    fun withCrop(next: Crop): EditState = if (next == crop) this else EditState(hands, autos, next, filter, filterStrength)
 
     /**
      * Chooses the filter [key], or none with null (or an empty key). The first choice starts at full strength;
@@ -42,7 +63,7 @@ class EditState private constructor(
     fun withFilter(key: String?, strength: Int): EditState {
         val k = key?.takeIf { it.isNotEmpty() }
         val s = if (k == null) FILTER_FULL else strength.coerceIn(0, FILTER_FULL)
-        return if (k == filter && s == filterStrength) this else EditState(values, auto, crop, k, s)
+        return if (k == filter && s == filterStrength) this else EditState(hands, autos, crop, k, s)
     }
 
     /**
@@ -53,19 +74,19 @@ class EditState private constructor(
         if (filter == null) this else withFilter(filter, strength)
 
     /** True when nothing differs from the unedited image. */
-    val isDefault: Boolean get() = !auto && values.all { it == 0 } && crop.isDefault && filter == null
+    val isDefault: Boolean get() = Adjustment.entries.all { this[it] == 0 } && crop.isDefault && filter == null
 
     override fun equals(other: Any?): Boolean =
-        other is EditState && other.auto == auto && other.crop == crop && other.filter == filter &&
-            other.filterStrength == filterStrength && other.values.contentEquals(values)
+        other is EditState && other.crop == crop && other.filter == filter &&
+            other.filterStrength == filterStrength && other.hands.contentEquals(hands) && other.autos.contentEquals(autos)
 
     override fun hashCode(): Int =
-        (((values.contentHashCode() * 31 + auto.hashCode()) * 31 + crop.hashCode()) * 31 + filter.hashCode()) * 31 +
+        (((hands.contentHashCode() * 31 + autos.contentHashCode()) * 31 + crop.hashCode()) * 31 + filter.hashCode()) * 31 +
             filterStrength
 
     override fun toString(): String {
-        val head = Adjustment.entries.filter { this[it] != 0 }
-            .joinToString(", ", "EditState(auto=$auto, ", "") { "${it.key}=${this[it]}" }
+        val head = Adjustment.entries.filter { hand(it) != 0 || auto(it) != 0 }
+            .joinToString(", ", "EditState(", "") { "${it.key}=${hand(it)}" + if (auto(it) != 0) "+auto ${auto(it)}" else "" }
         val cropText = if (crop.isDefault) "" else ", $crop"
         val filterText = if (filter == null) "" else ", filter=$filter@$filterStrength"
         return "$head$cropText$filterText)"

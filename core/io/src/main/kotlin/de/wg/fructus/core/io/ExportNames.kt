@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.core.io
 
-/** File names and folders of exports. */
+/** File names of exports. */
 object ExportNames {
-    /** MediaStore folder of saved copies (PLAN 8.3). */
-    const val COPY_FOLDER = "Pictures/Fructus/"
-
     /** Longest base name kept; providers differ, 255 bytes is the usual file system limit. */
     const val MAX_BASE_LENGTH = 100
 

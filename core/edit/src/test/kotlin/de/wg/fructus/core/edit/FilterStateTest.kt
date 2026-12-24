@@ -79,7 +79,7 @@ class FilterStateTest {
 
     @Test
     fun otherEditsKeepTheFilter() {
-        val s = EditState.DEFAULT.withFilter("retro", 33).with(Adjustment.EXPOSURE, 10).withAuto(true)
+        val s = EditState.DEFAULT.withFilter("retro", 33).with(Adjustment.EXPOSURE, 10).withParts(Adjustment.TINT, 0, 4)
         assertEquals("retro", s.filter)
         assertEquals(33, s.filterStrength)
     }

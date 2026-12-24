@@ -1,6 +1,6 @@
 {
  "id": "matte",
- "number": 7,
+ "number": 8,
  "label": "Matte",
  "origin": "fitted to the CSS recipe in css_recipes.json (CSSgram values, MIT licence, bench/filter/CSSGRAM-LICENSE.md)",
  "tone": [

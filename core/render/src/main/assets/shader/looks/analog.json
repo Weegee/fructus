@@ -1,6 +1,6 @@
 {
  "id": "analog",
- "number": 6,
+ "number": 7,
  "label": "Analog",
  "origin": "fitted to the CSS recipe in css_recipes.json (CSSgram values, MIT licence, bench/filter/CSSGRAM-LICENSE.md)",
  "tone": [

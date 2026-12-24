@@ -11,10 +11,16 @@ data class FilterParams(val key: String? = null, val strength: Int = 100) {
     val isActive: Boolean get() = key != null && strength > 0
 }
 
-/** The filters in the order of the strip, as `shader/filters.json` lists them (a test keeps both in step). */
+/** The filters in the order of the strip, the number in each file under `shader/looks` (a test keeps both in step). */
 object FilterKeys {
     val ALL: List<String> = listOf(
-        "athletic", "strong", "sunny", "cold", "moody", "analog", "matte",
+        "athletic", "bright", "strong", "sunny", "cold", "moody", "analog", "matte",
         "airy", "rosy", "gritty", "nostalgic", "retro", "classic", "dark",
     )
+
+    /**
+     * The filters that compute light and colour for each photo ([FilterModel]). They do Auto's work, so they take
+     * the place of what Auto set instead of adding to it.
+     */
+    val COMPUTED: Set<String> = setOf("athletic", "bright")
 }
