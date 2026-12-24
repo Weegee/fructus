@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Check a release APK: no network or storage permission, the version of gradle.properties, the native
-# codec packaged, and a signature that is not the debug key (unless --debug-key is given). With
+# codec packaged without debug data, and a signature that is not the debug key (unless --debug-key is given). With
 # --cert-sha256 FILE the signing certificate must also match the fingerprint in FILE.
 set -euo pipefail
 
@@ -97,6 +97,16 @@ if grep -qx 'lib/arm64-v8a/libfructus_native.so' <<<"$entries"; then
   ok "native codec for arm64-v8a is packaged"
 else
   bad "libfructus_native.so for arm64-v8a is missing from the APK"
+fi
+unstripped=
+while IFS= read -r lib; do
+  # The section name stands as plain text in the library. Read to the end: grep -q would break the pipe.
+  if unzip -p "$apk" "$lib" | grep -a -F -c '.debug_info' >/dev/null; then unstripped+=" ${lib##*/}"; fi
+done < <(grep '^lib/.*\.so$' <<<"$entries" || true)
+if [ -z "$unstripped" ]; then
+  ok "no debug data in the native libraries"
+else
+  bad "debug data in$unstripped: install the NDK of fructus.ndkVersion in gradle.properties (tools/setup-android-sdk.sh) and build again"
 fi
 
 if certs=$("$tools/apksigner" verify --print-certs "$apk" 2>/dev/null); then

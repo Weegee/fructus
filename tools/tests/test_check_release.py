@@ -44,7 +44,8 @@ esac
 
 class CheckReleaseTest(unittest.TestCase):
     def run_check(
-        self, *args, signer=FINGERPRINT.replace(":", "").lower(), version=VERSION, code=None, script=CHECK_RELEASE
+        self, *args, signer=FINGERPRINT.replace(":", "").lower(), version=VERSION, code=None, script=CHECK_RELEASE,
+        library=b"",
     ):
         with tempfile.TemporaryDirectory() as tmp:
             tools = Path(tmp, "build-tools", "99.0.0")
@@ -54,7 +55,7 @@ class CheckReleaseTest(unittest.TestCase):
                 (tools / name).chmod(0o755)
             apk = Path(tmp, "app.apk")
             with zipfile.ZipFile(apk, "w") as z:
-                z.writestr("lib/arm64-v8a/libfructus_native.so", b"")
+                z.writestr("lib/arm64-v8a/libfructus_native.so", library)
             argv = [str(script)] + [str(apk) if a == "APK" else a for a in args]
             env = dict(
                 os.environ, ANDROID_HOME=tmp, FAKE_SIGNER=signer,
@@ -140,6 +141,17 @@ class CheckReleaseTest(unittest.TestCase):
         done = self.run_check("--cert-sha256", str(CERT_FILE), "APK", version="0.0.1")
         self.assertEqual(done.returncode, 1)
         self.assertIn(f"not version {VERSION}", done.stdout)
+
+    def test_a_library_with_debug_data_fails(self):
+        done = self.run_check("APK", library=b"\x7fELF\0.text\0" + b"\0" * 200_000 + b".debug_info\0.debug_line\0")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("FAIL  debug data in libfructus_native.so", done.stdout)
+        self.assertIn("setup-android-sdk.sh", done.stdout)
+
+    def test_a_stripped_library_passes(self):
+        done = self.run_check("APK", library=b"\x7fELF\0.text\0.debug_frame\0")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("PASS  no debug data", done.stdout)
 
     def test_the_two_modes_exclude_each_other(self):
         done = self.run_check("--debug-key", "--cert-sha256", str(CERT_FILE), "APK")

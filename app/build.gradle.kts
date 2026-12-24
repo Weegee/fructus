@@ -28,6 +28,11 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
+    ndkVersion = providers.gradleProperty("fructus.ndkVersion").get()
+    androidResources {
+        // The languages of res/values*; without this the APK carries about 80 more from the libraries.
+        localeFilters += listOf("en", "de")
+    }
     defaultConfig {
         applicationId = "de.wg.fructus"
         // A local build beside the installed app, for the phone: -Pfructus.appIdSuffix=.dev (docs/development/building.md).

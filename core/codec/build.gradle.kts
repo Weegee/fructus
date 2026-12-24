@@ -7,7 +7,7 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
-    ndkVersion = "30.0.16248370"
+    ndkVersion = providers.gradleProperty("fructus.ndkVersion").get()
     defaultConfig {
         minSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
