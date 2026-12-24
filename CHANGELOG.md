@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-24)
 
-- **Compare** now works with a keyboard: **Tab** reaches it, **Space** or **Enter** shows the original and pressed again your edit.
+- **Compare** now works with a keyboard: **Tab** reaches it, **Space** or **Enter** shows the original; press again to return to your edit.
 
 ## 0.5.0 (2026-12-23)
 
