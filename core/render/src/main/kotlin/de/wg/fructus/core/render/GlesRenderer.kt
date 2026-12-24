@@ -45,6 +45,12 @@ private val GUIDES = setOf("guide_local", "guide_definition", "guide_gym")
 /** The pass of the analysis whose result is the measure image of Auto. */
 private const val MEASURE = "an_tone"
 
+/**
+ * The passes that end a long stretch of the chain. The live cache keeps their results when there is room, so that
+ * the first step of another slider does not start from the source.
+ */
+private val STAGE_ENDS = GUIDES + setOf(MEASURE, "noise_final", "tone", "gym_finish", "geometry")
+
 /** The renderer could not set up OpenGL ES or a shader failed. */
 class RenderException(message: String) : RuntimeException(message)
 
@@ -452,6 +458,9 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
     private val liveCache = PassCache(LIVE_CACHE_BYTES)
     private var cache: PassCache? = null
     private val liveNames = HashSet<String>()
+
+    /** The key each pass had when the live preview last ran its chain: what differs is what the slider changes. */
+    private val lastKeys = HashMap<String, Long>()
     private var drawnCount = 0
     private var reusedCount = 0
 
@@ -673,6 +682,9 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     private fun dropLiveState() {
         liveCache.clear().forEach { delete(it.texture) }
+        lastKeys.clear()
+        analysisSpare = emptyList()
+        photoSpare = emptyList()
         drainPool()
         scaledFrom = null
         scaledTo = null
@@ -735,63 +747,102 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
 
     /**
      * Runs [run] on textures of [w] x [h]: the passes read what [resolve] says, every texture is freed after its
-     * last read except those in [keep], and [extra] sets uniforms on top of the common and pass ones. With the
-     * live cache on and [keys] given, a pass whose inputs and uniforms are unchanged since the last render is not
-     * drawn: its texture is taken from the cache and its key stored in [keys].
+     * last read except those in [keep], and [extra] sets uniforms on top of the common and pass ones. With [keys]
+     * given (the live preview) only what [keep] needs and the live cache does not have is drawn, see [runLive].
      */
     private fun runChain(
         run: List<PassDef>, textures: MutableMap<String, Int>, keep: Set<String>, w: Int, h: Int, first: String,
         frame: Frame, keys: MutableMap<String, Long>? = null, extra: (Int) -> Unit,
     ) {
         val reads = resolve(run, textures.keys.toSet(), first)
-        val lastRead = HashMap<String, Int>()
-        reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
-        run.forEachIndexed { i, pass ->
-            val setup = {
+        val steps = run.mapIndexed { i, pass ->
+            Step(pass, reads[i], w, h) {
                 commonUniforms(pass.program, frame)
                 passUniforms(pass, frame)
                 extra(pass.program)
             }
-            val key = if (keys != null) keyOf(pass, reads[i], keys, w, h, setup) else null
-            val target = produce(pass, key, w, h, reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }, setup) {
-                trace?.invoke("an:" + pass.name, w, h, readFloat(0, 0, w, h))
+        }
+        if (keys != null) {
+            analysisSpare = runLive(steps, textures, keep, keys, photoSpare, "an:")
+            return
+        }
+        val lastRead = HashMap<String, Int>()
+        reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
+        steps.forEachIndexed { i, step ->
+            val name = step.pass.name
+            textures[name] = drawStep(step, textures, "an:")
+            for ((input, last) in lastRead) {
+                if (last == i && input !in keep && input != name) textures.remove(input)?.let { release(it) }
             }
-            textures[pass.name] = target
-            if (keys != null) {
-                if (key != null) keys[pass.name] = key else keys.remove(pass.name)
-            }
-            for ((name, last) in lastRead) {
-                if (last == i && name !in keep && name != pass.name) textures.remove(name)?.let { release(it) }
-            }
-            if (pass.name !in lastRead && pass.name !in keep) textures.remove(pass.name)?.let { release(it) } // nobody reads it
+            if (name !in lastRead && name !in keep) textures.remove(name)?.let { release(it) } // nobody reads it
         }
     }
 
-    /** The key of [pass]: what it reads (their keys), its size and its uniforms; null when an input has no key. */
-    private fun keyOf(pass: PassDef, reads: Map<String, String>, keys: Map<String, Long>, w: Int, h: Int, setup: () -> Unit): Long? {
-        if (cache == null) return null
-        val seed = passSeed(pass.name, pass.program, w, h, reads, keys) ?: return null
-        liveNames += pass.name
-        return passKey(seed, setup)
+    /** One pass of a chain, ready to be drawn: what each sampler reads, the size and the uniforms. */
+    private class Step(val pass: PassDef, val reads: Map<String, String>, val w: Int, val h: Int, val setup: () -> Unit)
+
+    /** Draws [step] into a new texture; [traced] is the prefix of its name in the trace. */
+    private fun drawStep(step: Step, textures: Map<String, Int>, traced: String): Int {
+        val target = if (step.pass.name == "output") texture(step.w, step.h, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, null)
+        else target(step.pass, step.w, step.h)
+        draw(step.pass.program, step.reads.map { (sampler, name) -> sampler to textures.getValue(name) }, target, step.w, step.h, step.setup)
+        if (step.pass.name != "output") trace?.invoke(traced + step.pass.name, step.w, step.h, readFloat(0, 0, step.w, step.h))
+        drawnCount++
+        return target
     }
 
     /**
-     * The texture of [pass]: from the live cache when [key] is known there, else drawn with [setup] into a
-     * new one (and offered to the cache). [afterDraw] runs after a draw, for the trace.
+     * Runs the chain [steps] for the live preview: draws only the passes whose results lead to [goals] and are not in
+     * the live cache, and leaves the textures of the goals in [textures]. [keys] holds the keys of the inputs and
+     * gets those of the passes. What stays in the cache for the next render is what [planChain] calls steady, before
+     * the ends of the stages, before all other results. [spare] are passes of the other chain whose results may go for
+     * them; the return value names those of this chain.
      */
-    private fun produce(
-        pass: PassDef, key: Long?, w: Int, h: Int, inputs: List<Pair<String, Int>>, setup: () -> Unit, afterDraw: () -> Unit,
-    ): Int {
-        val drawn = {
-            val target = target(pass, w, h)
-            draw(pass.program, inputs, target, w, h, setup)
-            afterDraw()
-            drawnCount++
-            target
+    private fun runLive(
+        steps: List<Step>, textures: MutableMap<String, Int>, goals: Set<String>, keys: MutableMap<String, Long>,
+        spare: List<String>, traced: String,
+    ): List<String> {
+        val live = checkNotNull(cache) { "the live cache is off" }
+        val names = steps.map { it.pass.name }
+        val changed = BooleanArray(steps.size)
+        steps.forEachIndexed { i, step ->
+            val name = names[i]
+            liveNames += name
+            val key = passSeed(name, step.pass.program, step.w, step.h, step.reads, keys)?.let { passKey(it, step.setup) }
+            if (key != null) keys[name] = key else keys.remove(name)
+            changed[i] = key == null || lastKeys[name] != key
+            if (key != null) lastKeys[name] = key else lastKeys.remove(name)
+            if (live.peek(name)?.key != key) live.take(name)?.let { delete(it.texture) }
         }
-        val live = cache
-        if (live == null || key == null) return drawn()
-        return live.reuseOrDraw(pass.name, key, free = ::delete, bytesOf = ::textureBytes, onReuse = { reusedCount++ }, draw = drawn)
+        // Every entry left of these passes was made with the present key.
+        val plan = planChain(names, steps.map { it.reads.values }, goals, cached = { live.peek(names[it]) != null }, changed = { changed[it] })
+        plan.reused.forEach { textures[it] = live.peek(it)!!.texture }
+        reusedCount += plan.reused.size
+        steps.forEachIndexed { i, step ->
+            if (!plan.draw[i]) return@forEachIndexed
+            val name = names[i]
+            val texture = drawStep(step, textures, traced)
+            textures[name] = texture
+            val key = keys[name]
+            if (key != null && (name in plan.steady || name in STAGE_ENDS)) {
+                val bytes = textureBytes(texture)
+                val (ends, others) = (plan.spareAfter(i) + spare).partition { it in STAGE_ENDS }
+                live.makeRoom(bytes, if (name in plan.steady) others + ends else others).forEach { gone ->
+                    textures.values.remove(gone.texture)
+                    delete(gone.texture)
+                }
+                live.offer(name, PassCache.Entry(key, texture, bytes))
+            }
+            for ((input, last) in plan.lastRead) {
+                if (last != i || input !in names || input in goals) continue
+                val read = textures.remove(input) ?: continue
+                // Room nobody needs is used as well: a slider further up then starts from there.
+                val inputKey = keys[input]
+                val kept = !live.owns(read) && inputKey != null && live.offer(input, PassCache.Entry(inputKey, read, textureBytes(read)))
+                if (!kept) release(read)
+            }
+        }
+        return plan.spareAfter(steps.lastIndex)
     }
 
     private fun textureBytes(texture: Int): Long = textureInfo.getValue(texture).bytes
@@ -858,6 +909,13 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         }
         return guides
     }
+
+    /**
+     * The passes of the last live analysis, and of the last live run over the photo, whose results only fill free
+     * room. Each chain takes this room from the other for what it needs on every step.
+     */
+    private var analysisSpare: List<String> = emptyList()
+    private var photoSpare: List<String> = emptyList()
 
     /** What the last analysis of the live preview left in the cache, and when and from which pixels it was made. */
     private var analysisNames: Set<String> = emptySet()
@@ -1066,19 +1124,16 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
         val crop = geo.crop
         val run = passes.filter { runs(it, frame.active) }
         val reads = resolve(run, setOf("source") + guides.keys, "source")
-        // Each result is freed after the last pass that reads it, as a 50 MP export renders many tiles.
-        val lastRead = HashMap<String, Int>()
-        reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
         val textures = HashMap<String, Int>().apply { put("source", src); putAll(guides) }
         var w = region.width
         var h = region.height
         var linear: FloatArray? = null
-        run.forEachIndexed { i, pass ->
+        val steps = run.mapIndexed { i, pass ->
             if (pass.name == "geometry") {
                 w = area.width
                 h = area.height
             }
-            val setup = {
+            Step(pass, reads[i], w, h) {
                 val program = pass.program
                 commonUniforms(program, frame)
                 uniform2i(program, "u_offset", mapped.x - relative.x, mapped.y - relative.y)
@@ -1097,26 +1152,20 @@ class GlesRenderer(assets: AssetManager) : AutoCloseable {
                 // Set on every pass of every render, as the program keeps the value of the last one.
                 uniform1i(program, "u_premul", if (live != null || display) 1 else 0)
             }
-            val inputs = reads[i].map { (sampler, name) -> sampler to textures.getValue(name) }
-            val target: Int
-            if (pass.name == "output") {
+        }
+        if (keys != null) {
+            photoSpare = runLive(steps, textures, setOf("output"), keys, analysisSpare, "t:")
+        } else {
+            // Each result is freed after the last pass that reads it, as a 50 MP export renders many tiles.
+            val lastRead = HashMap<String, Int>()
+            reads.forEachIndexed { i, r -> r.values.forEach { lastRead[it] = i } }
+            steps.forEachIndexed { i, step ->
                 // The attachment still holds the result before step 15.
-                if (keepLinear) linear = readFloat(t.left - area.left, t.top - area.top, t.width, t.height)
-                target = texture(w, h, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE, null)
-                draw(pass.program, inputs, target, w, h, setup)
-                drawnCount++
-            } else {
-                val key = if (keys != null) keyOf(pass, reads[i], keys, w, h, setup) else null
-                target = produce(pass, key, w, h, inputs, setup) {
-                    if (trace != null) trace?.invoke("t:" + pass.name, w, h, readFloat(0, 0, w, h))
+                if (step.pass.name == "output" && keepLinear) linear = readFloat(t.left - area.left, t.top - area.top, t.width, t.height)
+                textures[step.pass.name] = drawStep(step, textures, "t:")
+                for ((name, last) in lastRead) {
+                    if (last == i && name !in guides) textures.remove(name)?.let { release(it) }
                 }
-                if (keys != null) {
-                    if (key != null) keys[pass.name] = key else keys.remove(pass.name)
-                }
-            }
-            textures[pass.name] = target
-            for ((name, last) in lastRead) {
-                if (last == i && name !in guides) textures.remove(name)?.let { release(it) }
             }
         }
         val out: ByteBuffer

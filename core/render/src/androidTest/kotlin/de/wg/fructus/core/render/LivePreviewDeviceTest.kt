@@ -99,6 +99,31 @@ class LivePreviewDeviceTest {
         }
     }
 
+    /** Noise Reduction and Athletic run over 20 passes each: a slider after them must not draw them on every step. */
+    @Test
+    fun aLongStageBeforeTheSliderIsNotDrawnOnEveryStep() {
+        val source = preview12Mp()
+        val noise = LocalSliders(noise = 40)
+        val athletic = FilterParams("athletic", 80)
+        GlesRenderer(assets).use { renderer ->
+            for ((name, base) in listOf(
+                "noise" to RenderParams(local = noise),
+                "athletic" to RenderParams(filter = athletic),
+                "both" to RenderParams(local = noise, filter = athletic),
+            )) {
+                fun step(vignette: Int, draft: Boolean) =
+                    renderer.renderLive(source, base.copy(spatial = SpatialSliders(vignette = vignette)), draft = draft)
+                step(10, draft = false)
+                step(11, draft = true)
+                val drag = step(12, draft = true)
+                assertEquals("$name: a step of the vignette draws the vignette and the output", 2, drag.stats.drawn)
+                val exact = step(12, draft = false)
+                val worst = worstStep(renderer.renderPreview(source, base.copy(spatial = SpatialSliders(vignette = 12))), exact.bitmap)
+                assertTrue("$name: live differs from the plain preview by $worst steps", worst <= 1)
+            }
+        }
+    }
+
     @Test
     fun aSliderDragOn12MpIsTimed() {
         val source = preview12Mp()

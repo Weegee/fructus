@@ -199,11 +199,18 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   `copyPixelsFromBuffer` into one of 4 ring bitmaps; there is no per-pixel loop. The output shader premultiplies
   (`u_premul`), so the CPU does not.
 - Pass cache (`PassCache.kt`). Each pass has a key from its inputs' keys, the size and its uniform values (found
-  by running the uniform setup dry). A pass whose key is unchanged is not drawn, so a late slider (Vignette) draws
-  few passes, an early one (Exposure) more. The guide image and the analysis passes are cached the same way, and so
+  by running the uniform setup dry). `planChain` goes backwards from the output: a pass is drawn only when its result
+  is needed and not kept, so a late slider (Vignette) draws few passes, an early one (Exposure) more, and nothing
+  before a kept result is drawn at all. The guide image and the analysis passes are cached the same way, and so
   are the pieces of the source the analysis reads (`an:src:*`), so a step of Exposure, Warmth, Tint or Black Point
   with Shadows, Brilliance or Definition set uploads no source pixels again. The key logic (`passSeed`, `regionKey`,
-  `accumulatorKey`, `reuseOrDraw` in `PassCache.kt`) has JVM tests.
+  `accumulatorKey`, `reuseOrDraw` in `PassCache.kt`) and `planChain` have JVM tests.
+- What stays in the cache. One pass takes 25 MB at 2048 px, Noise Reduction has 22 of them and Athletic 26, so not all
+  fit. First come the steady results: what the passes that changed since the last render read from passes that did
+  not. With them the next step of the same slider draws only the changed passes. Then come the ends of the long
+  stages (`STAGE_ENDS`), so that another slider does not start from the source; they make room when a steady result
+  needs it. Any other result only fills room that is free. A step never draws more passes than in 0.6.0 (52 cases
+  counted, 2026-12-24); the first step after a change of slider may draw up to 6 more.
 - Memory of the cache: 200 MB for pass results, and a pool of at most 96 MB of freed textures waiting for the next
   render. Four kinds of entry stay past the 200 MB because every later render needs them: the source texture, the
   summed analysis image and the uploaded analysis pieces (forced entries, about 4 MB per 1024 px piece, so at most
@@ -242,7 +249,7 @@ it runs with the cache off, and `u_premul` is 0 on every export pass.
   only `surface path on` or `off` is logged (checked on a Pixel 8 Pro with release 20261216.01, 2026-12-22). Debug builds always
   print them.
   Device tests: `LivePreviewDeviceTest` (core/render: live equals plain preview, the surface equals the bitmap,
-  export unchanged, a draft step keeps the guides, median at most 33 ms on 12 MP, both paths timed) and the
+  export unchanged, a draft step keeps the guides, a slider after Noise Reduction or Athletic does not draw them again, median at most 33 ms on 12 MP, both paths timed) and the
   frame-time gate (`make test-frames`, see [building.md](building.md): slider drag, turns and straighten on the
   release-like build, p90 at most 8.3 ms, at most 1 % late frames).
 - `bench/perf_passes.py [stage...]` times the chain pass by pass with Mesa (glFinish after each draw), to find the

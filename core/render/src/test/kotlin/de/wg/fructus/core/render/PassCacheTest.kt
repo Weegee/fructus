@@ -62,6 +62,19 @@ class PassCacheTest {
     }
 
     @Test
+    fun makeRoomTakesTheCandidatesInOrderAndOnlyAsManyAsNeeded() {
+        val cache = PassCache(300)
+        cache.offer("noise_final", entry(1, 1))
+        cache.offer("tone", entry(2, 2))
+        cache.offer("geometry", entry(3, 3))
+        assertEquals(listOf(3), cache.makeRoom(100, listOf("vignette", "geometry", "tone", "noise_final")).map { it.texture })
+        assertEquals(200, cache.usedBytes)
+        assertTrue(cache.makeRoom(100, listOf("tone")).isEmpty()) // it fits already
+        assertTrue(cache.makeRoom(400, listOf("tone", "noise_final")).isEmpty()) // it never will: nothing is lost for it
+        assertTrue(cache.owns(1) && cache.owns(2))
+    }
+
+    @Test
     fun retainOnlyDropsThePassesOfAStageThatWasSwitchedOff() {
         val cache = PassCache(1000)
         cache.offer("exposure", entry(1, 1))
