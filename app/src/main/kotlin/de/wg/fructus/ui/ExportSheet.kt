@@ -113,6 +113,8 @@ data class ExportSheetState(
     val canKeepHdr: Boolean = false,
     /** The source's EXIF holds a location. */
     val hasLocation: Boolean = false,
+    /** Android hides the location of the source, and the settings say to remove it: the switch is there too. */
+    val removesHidden: Boolean = false,
     /** Size of the quality choice that is not picked, once known ("Format and size"). */
     val otherSizeText: String? = null,
     /** Why the export failed, when it did; picks the line the sheet shows. */
@@ -239,9 +241,9 @@ private fun FormatRow(state: ExportSheetState, onClick: () -> Unit) {
             qualityLabel(state),
             state.sizeText ?: stringResource(R.string.export_size_calculating),
         ) + when {
-            !state.hasLocation -> ""
-            state.options.removeLocation -> " · " + stringResource(R.string.export_location_removed)
-            else -> " · " + stringResource(R.string.export_location_kept)
+            state.options.removeLocation && (state.hasLocation || state.removesHidden) -> " · " + stringResource(R.string.export_location_removed)
+            state.hasLocation -> " · " + stringResource(R.string.export_location_kept)
+            else -> ""
         }
     }
     // A filled field with a chevron, so that it reads as something to tap, not as a heading.
@@ -391,13 +393,13 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
             QualitySlider(smaller.value, state.sizeText ?: calculating) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
         }
         // A divider with nothing below reads as cut-off content, so it only separates the toggles.
-        if (state.canKeepHdr || state.hasLocation) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        if (state.canKeepHdr || state.hasLocation || state.removesHidden) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (state.canKeepHdr) {
             Toggle(stringResource(R.string.format_hdr), stringResource(R.string.format_hdr_detail), options.keepHdr) {
                 onOptions(options.copy(keepHdr = it))
             }
         }
-        if (state.hasLocation) {
+        if (state.hasLocation || state.removesHidden) {
             Toggle(stringResource(R.string.format_location), stringResource(R.string.format_location_detail), options.removeLocation) {
                 onOptions(options.copy(removeLocation = it))
             }

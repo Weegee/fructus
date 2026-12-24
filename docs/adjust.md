@@ -19,7 +19,7 @@ The **Adjust** tab holds 15 sliders. Each one shows its value; the preview follo
 
 Tap **Auto**, first in the row, to set light and colour for the photo in one step. The sliders it set get a ring, and you can move each of them afterwards. **Undo**, in the message or along the top, takes Auto back in one step. Auto leaves Sharpness, Clarity, Noise and Vignette as they are. A second tap that would change nothing says so and changes nothing.
 
-The filters **Bright** and **Athletic** set light and colour themselves. While one of them is on, it takes the place of Auto, and a tap on **Auto** only tells you so: see [filters.md](filters.md).
+The filters **Bright** and **Athletic** set light and colour themselves. While one of them is on, its name stands under **Auto** and it takes the place of Auto. A tap on **Auto** then offers **Take off filter**. More in [filters.md](filters.md).
 
 Along the top: **Undo** and **Redo** step through every change. Hold **Compare** to see the original; with a keyboard, **Space** or **Enter** switches it on and off. **Reset** puts all sliders back to 0. A ring around a slider name means it is changed.
 

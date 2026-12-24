@@ -105,8 +105,8 @@ fun SettingsScreen(preferences: Preferences, onChoose: (Preferences) -> Unit, on
                         Choice(
                             selected = folder == preferences.folder,
                             enabled = true,
-                            title = folder.path,
-                            detail = stringResource(folder.detail()),
+                            title = stringResource(folder.title()),
+                            detail = folder.path,
                             modifier = Modifier.testTag("folder-" + folder.key),
                         ) { onChoose(preferences.copy(folder = folder)) }
                     }
@@ -126,7 +126,7 @@ fun SettingsScreen(preferences: Preferences, onChoose: (Preferences) -> Unit, on
                         selected = smaller != null,
                         enabled = true,
                         title = stringResource(R.string.format_smaller),
-                        detail = stringResource(R.string.format_smaller_detail),
+                        detail = stringResource(R.string.settings_smaller_detail),
                         modifier = Modifier.testTag("quality-smaller"),
                     ) { onChoose(preferences.copy(quality = ExportQuality.Smaller(preferences.smallerQuality))) }
                 }
@@ -171,7 +171,7 @@ private fun Header(@StringRes text: Int) {
 }
 
 @StringRes
-private fun CopyFolder.detail(): Int = when (this) {
+private fun CopyFolder.title(): Int = when (this) {
     CopyFolder.FRUCTUS -> R.string.settings_folder_own
     CopyFolder.CAMERA -> R.string.settings_folder_camera
 }

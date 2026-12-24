@@ -23,7 +23,7 @@ replaces your new intent. The photo does not open and the start view shows the d
 4. Open a camera photo with HDR, save a copy with **Keep HDR** on.
    Expected: the copy still shows the bright areas glowing, as the original does.
 
-4a. Tap the gear, choose **DCIM/Camera**, go back, save a copy.
+4a. Tap the gear, choose **With your camera photos**, go back, save a copy.
    Expected: the message "Saved as a copy in DCIM/Camera." without a question from Android; the copy lies beside the camera photos.
 
 ## Large photos (T-MEM-1, T-MEM-2)
@@ -66,6 +66,9 @@ replaces your new intent. The photo does not open and the start view shows the d
     Expected: no location on the copy, still on the original.
 17. Trash a screenshot with **Copy and delete screenshot**, then check the trash in Photos.
     Expected: the screenshot is in the trash and can be restored from there.
+
+16a. Take the location access away again, switch on **Remove location** in the settings and open a photo with a location, tap **Done**.
+    Expected: "Location removed" in the line **Format and size**, and **Replace original** asks nothing about the location. Switch **Remove location** off under **Format and size**: the row asks for the access again.
 
 ## Accessibility
 

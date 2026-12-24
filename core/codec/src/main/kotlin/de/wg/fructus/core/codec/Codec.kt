@@ -159,6 +159,19 @@ object Codec {
         exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE) != null && exif.latLong.let { it == null || isZero(it) }
     }.getOrDefault(false)
 
+    /**
+     * Whether [source] says anything about a place: a GPS field in EXIF, also one Android zeroed, or one in XMP. Only
+     * then does "Remove location" need a new file. A file whose EXIF cannot be read counts as one that does.
+     */
+    fun mentionsLocation(source: ByteArray): Boolean = runCatching {
+        val exif = ExifInterface(source.inputStream())
+        ALL_TAGS.any { it.startsWith("GPS") && exif.getAttribute(it) != null } ||
+            exif.getAttribute(ExifInterface.TAG_XMP)?.contains("GPS") == true || contains(source, "GPSL".toByteArray())
+    }.getOrDefault(true)
+
+    private fun contains(bytes: ByteArray, part: ByteArray): Boolean =
+        (0..bytes.size - part.size).any { i -> part.indices.all { bytes[i + it] == part[it] } }
+
     /** 0° 0° lies in the open sea; a photo there is far less likely than a hidden location. */
     private fun isZero(latLong: DoubleArray) = latLong[0] == 0.0 && latLong[1] == 0.0
 

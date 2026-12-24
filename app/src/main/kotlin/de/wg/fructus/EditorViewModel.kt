@@ -938,14 +938,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private suspend fun updateReplaceState(format: ImageFormat?) {
         val app = getApplication<Application>()
         val ref = draft?.source
-        val (state, hasLocation) = withContext(io) {
+        val (state, located) = withContext(io) {
             val bytes = runCatching { store.sourceFile.readBytes() }.getOrNull()
             val hidden = bytes != null && Codec.locationHidden(bytes)
             val access = app.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
             val s = ref?.let {
-                SourceAccess.state(app, it, sameFormat = format != ImageFormat.HEIF, locationHidden = hidden).copy(locationAccess = access)
+                SourceAccess.state(app, it, sameFormat = format != ImageFormat.HEIF,
+                    // A location that is to go anyway needs no access and is no loss.
+                    locationHidden = hidden && !options.removeLocation).copy(locationAccess = access)
             }
-            s to (bytes != null && Codec.hasLocation(bytes))
+            s to Pair(bytes != null && Codec.hasLocation(bytes), hidden)
         }
         val replace = if (state == null) ReplaceState.Unavailable(null) else when (val a = TargetPolicy.replace(state)) {
             SourceAction.Direct -> ReplaceState.Direct
@@ -954,7 +956,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             is SourceAction.Unavailable -> ReplaceState.Unavailable(a.reason)
         }
         val copyAndDelete = state != null && TargetPolicy.offersCopyAndDelete(state)
-        exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete, hasLocation = hasLocation)
+        exportSheet = exportSheet?.copy(replace = replace, copyAndDelete = copyAndDelete,
+            hasLocation = located.first, removesHidden = located.second && preferences.removeLocation)
     }
 
     /**
@@ -996,10 +999,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** Changes quality, HDR or location for the next export. */
     fun setOptions(next: ExportOptions) {
         val qualityChanged = next.quality != options.quality
+        // Whether the original may be replaced can hang on it, when Android hides the location.
+        val replaceChanged = next.removeLocation != options.removeLocation && exportSheet?.removesHidden == true
         options = next
         exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false,
             otherSizeText = if (qualityChanged) null else exportSheet?.otherSizeText)
         startExport()
+        if (replaceChanged) {
+            exportSheet = exportSheet?.copy(replace = ReplaceState.Checking)
+            viewModelScope.launch { updateReplaceState(withFormat()) }
+        }
         if (qualityChanged) formatPageOpened()
     }
 

@@ -106,6 +106,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import de.wg.fructus.R
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.ImageSize
+import de.wg.fructus.replacesAuto
 import de.wg.fructus.shown
 
 /**
@@ -451,18 +452,24 @@ private fun ToolRow(controller: EditorController, onAuto: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         // Actions lead the row (variant B of fkernd); a further action gets its own item here.
-        item(key = "auto") { AutoButton(onAuto, Modifier.padding(end = 4.dp).tourTarget(TourStep.AUTO)) }
+        item(key = "auto") { AutoButton(controller, onAuto, Modifier.padding(end = 4.dp).tourTarget(TourStep.AUTO)) }
         itemsIndexed(tools) { _, tool ->
             Box(Modifier.tourLock()) { ToolButton(tool, controller) }
         }
     }
 }
 
-/** Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. */
+/**
+ * Auto: an action, not a tool. Filled, without a value, never selected; a tap sets the sliders at once. While a filter
+ * does its work ([replacesAuto]) it is pale and names that filter, which also explains sliders that went to 0.
+ */
 @Composable
-private fun AutoButton(onAuto: () -> Unit, modifier: Modifier = Modifier) {
+private fun AutoButton(controller: EditorController, onAuto: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val description = stringResource(R.string.adjust_auto_description)
+    val replacedBy by remember(controller) { derivedStateOf { controller.live.let { if (it.replacesAuto) it.filter else null } } }
+    val filter = replacedBy?.let { stringResource(filterNameRes(it)) }
+    val description = if (filter == null) stringResource(R.string.adjust_auto_description)
+        else stringResource(R.string.adjust_auto_blocked, filter)
     Column(
         modifier.widthIn(min = 64.dp).clip(MaterialTheme.shapes.medium)
             .clickable(role = Role.Button, onClick = onAuto)
@@ -471,17 +478,18 @@ private fun AutoButton(onAuto: () -> Unit, modifier: Modifier = Modifier) {
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_auto), null, tint = colors.onSecondaryContainer)
+        Box(Modifier.size(48.dp).clip(CircleShape)
+            .background(if (filter == null) colors.secondaryContainer else colors.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_auto), null, tint = if (filter == null) colors.onSecondaryContainer else colors.onSurfaceVariant)
         }
         Text(stringResource(R.string.adjust_auto), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
             color = colors.onSurface, modifier = Modifier.padding(top = 4.dp))
         // Room for the value the tools beside it show, so that all names share a line.
-        Text("", style = MaterialTheme.typography.labelMedium)
+        Text(filter.orEmpty(), style = MaterialTheme.typography.labelMedium, color = colors.primary)
     }
 }
 
-/** After Auto: how many sliders it set, with Undo; or why there was nothing to change. */
+/** After Auto: how many sliders it set, with Undo; or why there was nothing to change, and the way out of it. */
 @Composable
 private fun AutoMessage(controller: EditorController, snackbar: SnackbarHostState, outcome: AutoOutcome?, onShown: () -> Unit) {
     val count = outcome?.set ?: 0
@@ -491,7 +499,11 @@ private fun AutoMessage(controller: EditorController, snackbar: SnackbarHostStat
         outcome?.changed == true -> pluralStringResource(R.plurals.adjust_auto_done, count, count)
         else -> stringResource(R.string.adjust_auto_nothing)
     }
-    val undo = stringResource(R.string.editor_undo)
+    val action = when {
+        blocked != null -> stringResource(R.string.filter_remove)
+        outcome?.changed == true -> stringResource(R.string.editor_undo)
+        else -> null
+    }
     val context = LocalContext.current
     // Showing runs in its own scope: clearing the outcome restarts this effect, which would otherwise cancel the snackbar.
     val scope = rememberCoroutineScope()
@@ -500,16 +512,18 @@ private fun AutoMessage(controller: EditorController, snackbar: SnackbarHostStat
         onShown()
         snackbar.currentSnackbarData?.dismiss()
         scope.launch {
-            if (!outcome.changed) {
+            if (action == null) {
                 snackbar.showSnackbar(text)
                 return@launch
             }
             // With TalkBack the offer stays until it is closed, like the message after replacing the original.
             val reader = (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)
                 ?.isTouchExplorationEnabled == true
-            val result = snackbar.showSnackbar(text, actionLabel = undo, withDismissAction = reader,
+            val result = snackbar.showSnackbar(text, actionLabel = action, withDismissAction = reader,
                 duration = if (reader) SnackbarDuration.Indefinite else SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) controller.undo()
+            if (result == SnackbarResult.ActionPerformed) {
+                if (outcome.blockedBy != null) controller.selectFilter(null) else controller.undo()
+            }
         }
     }
 }

@@ -16,6 +16,9 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import androidx.exifinterface.media.ExifInterface
+import de.wg.fructus.core.codec.Codec
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,8 +58,22 @@ class SizedExportTest {
     fun removingTheLocationMeansANewFileEvenWithoutEdits() {
         val b = bitmap(64)
         val target = File(dir, "nolocation.png")
-        val result = SizedExport.export(png(b), image(b), ExportQuality.Optimal, target, "Fructus test", removeLocation = true, unchanged = true)
+        val located = File(dir, "located.png").apply { writeBytes(png(b)) }
+        ExifInterface(located).apply { setLatLong(52.5, 13.4); saveAttributes() }
+        val result = SizedExport.export(located.readBytes(), image(b), ExportQuality.Optimal, target, "Fructus test", removeLocation = true, unchanged = true)
         assertTrue(result.note != SizeNote.KEPT_ORIGINAL)
+        assertFalse(Codec.mentionsLocation(target.readBytes()))
+    }
+
+    /** "Remove location" can be on for every photo: one that names no place still comes back as it was. */
+    @Test
+    fun withoutALocationThereIsNothingToRemove() {
+        val b = bitmap(64)
+        val source = png(b)
+        val target = File(dir, "nothing.png")
+        val result = SizedExport.export(source, image(b), ExportQuality.Optimal, target, "Fructus test", removeLocation = true, unchanged = true)
+        assertEquals(SizeNote.KEPT_ORIGINAL, result.note)
+        assertArrayEquals(source, target.readBytes())
     }
 
     @Test

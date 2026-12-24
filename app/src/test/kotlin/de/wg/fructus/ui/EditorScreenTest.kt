@@ -205,7 +205,13 @@ class EditorScreenTest {
         compose.runOnIdle { controller.selectFilter("bright") }
         compose.onNodeWithTag("auto").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Bright already sets light and colour. Take the filter off to use Auto.").assertExists()
-        compose.onNodeWithText("Undo").assertDoesNotExist()
+        compose.onNodeWithText("Bright already sets light and colour.").assertExists()
+        compose.onNodeWithTag("auto").assertContentDescriptionEquals("Bright already sets light and colour.")
+        compose.onNodeWithText("Take off filter").performClick()
+        compose.waitForIdle()
+        assertEquals(null, controller.live.filter)
+        compose.onNodeWithTag("auto").assertContentDescriptionEquals("Set light and colour automatically")
+        compose.runOnIdle { controller.undo() }
+        assertEquals("bright", controller.live.filter)
     }
 }

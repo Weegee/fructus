@@ -27,10 +27,10 @@ Tap the gear at the top of the editor. Each choice is kept at once and holds for
 
 | Setting | Choices |
 | --- | --- |
-| **Save copies to** | **Pictures/Fructus** (preset), an album of its own, or **DCIM/Camera**, with your camera photos |
-| **Every export starts with** | **Optimal** (preset) or **Smaller** with its Quality; **Remove location** (off) |
+| **Save copies to** | **An album of its own**, Pictures/Fructus (preset), or **With your camera photos**, DCIM/Camera |
+| **Preset for Save and share** | **Optimal** (preset) or **Smaller** with its Quality; **Remove location** (off) |
 
-**Remove location** also applies when you replace the original.
+**Remove location** also applies when you share, copy or replace the original. A photo that names no place stays as it is.
 
 ## When saving fails
 

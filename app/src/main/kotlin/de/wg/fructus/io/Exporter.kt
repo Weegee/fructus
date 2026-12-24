@@ -131,7 +131,8 @@ class Exporter(
      * decode or render, which also spares a 50 MP photo its memory. Null when this does not apply.
      */
     private fun keepOriginal(bytes: ByteArray, sourceName: String, options: ExportOptions, fileName: String, dir: File, unchanged: Boolean): ExportedFile? {
-        if (!unchanged || options.quality != ExportQuality.Optimal || options.removeLocation || !options.keepHdr) return null
+        if (!unchanged || options.quality != ExportQuality.Optimal || !options.keepHdr) return null
+        if (options.removeLocation && Codec.mentionsLocation(bytes)) return null
         val format = ImageFormat.detect(bytes)?.takeIf { it == it.exportFormat } ?: return null
         val target = File(dir, "$fileName.${format.extension}")
         target.writeBytes(bytes)

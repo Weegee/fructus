@@ -167,18 +167,20 @@
         <item quantity="other">Auto hat %d Regler gesetzt.</item>
     </plurals>
     <string name="adjust_auto_nothing">Auto: nichts zu ändern.</string>
-    <string name="adjust_auto_blocked">%1$s stellt Licht und Farbe schon ein. Nimm den Filter heraus, um Auto zu nutzen.</string>
+    <string name="adjust_auto_blocked">%1$s stellt Licht und Farbe schon ein.</string>
+    <string name="filter_remove">Filter entfernen</string>
     <string name="settings_title">Einstellungen</string>
     <string name="settings_folder">Kopien speichern in</string>
     <string name="settings_folder_own">Ein eigenes Album</string>
     <string name="settings_folder_camera">Bei deinen Kamerafotos</string>
-    <string name="settings_export">Jeder Export beginnt mit</string>
-    <string name="settings_location_detail">Auch wenn du das Original ersetzt</string>
-    <string name="settings_export_note">Für ein einzelnes Foto änderst du das unter Fertig, dann Format und Größe.</string>
+    <string name="settings_export">Vorgabe für Speichern und teilen</string>
+    <string name="settings_smaller_detail">Kleinere Datei, kann feine Details kosten</string>
+    <string name="settings_location_detail">Beim Speichern, Teilen, Kopieren und Ersetzen</string>
+    <string name="settings_export_note">Für ein einzelnes Foto: Tippe auf Fertig, dann auf Format und Größe.</string>
     <!-- Introduction tour (house HIG): at most 15 words per sentence. -->
     <string name="tour_title">Einführung</string>
     <string name="tour_replay_line">Die wichtigsten Bedienelemente noch einmal ansehen</string>
-    <string name="tour_end">Tour beenden</string>
+    <string name="tour_end">Einführung beenden</string>
     <string name="tour_back">Zurück</string>
     <string name="tour_next">Weiter</string>
     <string name="tour_done">Fertig</string>

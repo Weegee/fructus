@@ -184,14 +184,16 @@
         <item quantity="other">Auto set %d sliders.</item>
     </plurals>
     <string name="adjust_auto_nothing">Auto: nothing to change.</string>
-    <string name="adjust_auto_blocked">%1$s already sets light and colour. Take the filter off to use Auto.</string>
+    <string name="adjust_auto_blocked">%1$s already sets light and colour.</string>
+    <string name="filter_remove">Take off filter</string>
     <string name="settings_title">Settings</string>
     <string name="settings_folder">Save copies to</string>
     <string name="settings_folder_own">An album of its own</string>
     <string name="settings_folder_camera">With your camera photos</string>
-    <string name="settings_export">Every export starts with</string>
-    <string name="settings_location_detail">Also when you replace the original</string>
-    <string name="settings_export_note">To change this for one photo, tap Done, then Format and size.</string>
+    <string name="settings_export">Preset for Save and share</string>
+    <string name="settings_smaller_detail">Smaller file, may cost fine detail</string>
+    <string name="settings_location_detail">Whether you save, share, copy or replace</string>
+    <string name="settings_export_note">To change this for one photo, tap Done, then tap Format and size.</string>
     <!-- Introduction tour (house HIG): at most 15 words per sentence. -->
     <string name="tour_title">Tour</string>
     <string name="tour_replay_line">See the main controls again</string>
