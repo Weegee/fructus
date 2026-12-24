@@ -20,7 +20,7 @@ class HistoryTest {
         for (i in 1..100) {
             // exposure changes every step, so each commit is a real step
             s = s.with(Adjustment.EXPOSURE, i - 50)
-                .with(Adjustment.entries[i % Adjustment.entries.size], (i * 37) % 201 - 100).withAuto(i % 7 == 0)
+                .with(Adjustment.entries[i % Adjustment.entries.size], (i * 37) % 201 - 100).withParts(Adjustment.TINT, 0, i % 7)
             h = h.commit(s)
             states += h.present
         }
@@ -40,7 +40,7 @@ class HistoryTest {
     @Test
     fun undoKeepsAtMostTheLimit() {
         var h = History()
-        for (i in 1..150) h = h.commit(EditState.DEFAULT.with(Adjustment.EXPOSURE, i % 100 + 1).withAuto(i % 2 == 0))
+        for (i in 1..150) h = h.commit(EditState.DEFAULT.with(Adjustment.EXPOSURE, i % 100 + 1).withParts(Adjustment.TINT, 0, i % 2))
         assertEquals(History.LIMIT, h.past.size)
     }
 

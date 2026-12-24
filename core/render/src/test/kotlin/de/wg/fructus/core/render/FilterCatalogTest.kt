@@ -49,7 +49,7 @@ class FilterCatalogTest {
         for (key in FilterKeys.ALL) {
             val u = catalog.uniforms(FilterParams(key, 100), size, analysisOf(size))
             assertEquals(key, key == "athletic", u.gym)
-            assertEquals(key, key != "athletic", u.look)
+            assertEquals(key, key != "athletic" && key != "bright", u.look)
         }
     }
 

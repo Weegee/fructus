@@ -23,7 +23,7 @@ in Obtainium and tap **Update** once.
 Closing the app keeps your edits as a draft for 7 days.
 
 <p>
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_adjust.jpg" alt="Adjust tab after a tap on Auto in the Rich style, on a photo of an old town street" width="24%">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_adjust.jpg" alt="Adjust tab after a tap on Auto, on a photo of an old town street" width="24%">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_filters.jpg" alt="Filters tab with the Strong filter applied to a fruit platter" width="24%">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_crop.jpg" alt="Crop tab with a 16:9 frame and the straighten dial on a mountain lake" width="24%">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_export.jpg" alt="Save and share sheet with Save as copy, Replace original, Share and Copy to clipboard" width="24%">

@@ -23,6 +23,9 @@ replaces your new intent. The photo does not open and the start view shows the d
 4. Open a camera photo with HDR, save a copy with **Keep HDR** on.
    Expected: the copy still shows the bright areas glowing, as the original does.
 
+4a. Tap the gear, choose **DCIM/Camera**, go back, save a copy.
+   Expected: the message "Saved as a copy in DCIM/Camera." without a question from Android; the copy lies beside the camera photos.
+
 ## Large photos (T-MEM-1, T-MEM-2)
 
 5. Copy a 50 megapixel photo to the phone, or use a large panorama. Open it, move three sliders, save a copy.

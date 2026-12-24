@@ -21,7 +21,7 @@ import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.edit.Crop
 import de.wg.fructus.core.edit.EditState
 import de.wg.fructus.core.edit.ImageSize
-import de.wg.fructus.core.io.ExportNames
+import de.wg.fructus.core.io.CopyFolder
 import de.wg.fructus.core.io.ReplaceResult
 import de.wg.fructus.core.io.SafeReplace
 import de.wg.fructus.core.render.BitmapTileSource
@@ -189,7 +189,7 @@ class TargetsDeviceTest {
         val uri = Targets.saveCopy(context, out.file, "fructus-device-test.jpg", out.mimeType).also { created += it }
         resolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_PENDING), null, null, null)!!.use { c ->
             assertTrue(c.moveToFirst())
-            assertEquals(ExportNames.COPY_FOLDER, c.getString(0))
+            assertEquals(CopyFolder.FRUCTUS.relativePath, c.getString(0))
             assertEquals(0, c.getInt(1))
         }
         val bytes = resolver.openInputStream(uri)!!.use { it.readBytes() }

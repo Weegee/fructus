@@ -3,14 +3,14 @@
 1. Tap **Done** in the editor. The sheet **Save and share** opens.
 2. Check the line **Format and size**: it shows the format, the size and whether the location stays in the file.
 3. Pick one action:
-   - **Save as copy** writes a new file to Pictures/Fructus. The original stays as it is.
+   - **Save as copy** writes a new file to Pictures/Fructus, or to the folder you chose in the settings. The original stays as it is.
    - **Share** sends the edited photo to another app.
    - **Copy to clipboard** lets you paste it into a chat or note.
    - **Replace original** overwrites the photo: see [replace-original.md](replace-original.md).
 
 ## Format and size
 
-Tap **Format and size** to change how the file is made.
+Tap **Format and size** to change how the file is made. What you change here holds for this photo.
 
 - **Optimal** keeps the quality. The file is never larger than the original of the same format: if the first result would be larger, Fructus keeps the original bytes (when you changed nothing) or lowers the quality just enough, and says so. A PNG cannot get smaller without losing detail, so it may stay larger; the sheet tells you.
 - **Smaller** gives you a Quality slider from a smaller file to better quality.
@@ -20,6 +20,17 @@ Tap **Format and size** to change how the file is made.
 Android hides the location of a photo from apps that have no location access, so a copy of such a photo has no location and the switch **Remove location** does not appear. Allow the access once, as described in [replace-original.md](replace-original.md); from then on Fructus sees the location of every photo you open, keeps it in copies and shows the switch.
 
 HEIC photos are saved as JPEG, because Android cannot write HEIC.
+
+## Choose where copies go and how every export starts
+
+Tap the gear at the top of the editor. Each choice is kept at once and holds for every photo.
+
+| Setting | Choices |
+| --- | --- |
+| **Save copies to** | **Pictures/Fructus** (preset), an album of its own, or **DCIM/Camera**, with your camera photos |
+| **Every export starts with** | **Optimal** (preset) or **Smaller** with its Quality; **Remove location** (off) |
+
+**Remove location** also applies when you replace the original.
 
 ## When saving fails
 

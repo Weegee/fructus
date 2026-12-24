@@ -27,7 +27,10 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.codec.SizeNote
 import de.wg.fructus.io.FailureKind
+import de.wg.fructus.core.codec.ExportQuality
+import de.wg.fructus.core.io.CopyFolder
 import de.wg.fructus.io.ExportOptions
+import de.wg.fructus.io.Preferences
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.edit.AspectRatio
 import de.wg.fructus.core.edit.Crop
@@ -140,34 +143,12 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
     fun autoLandscapeFont200Scrolled() = shootAuto("auto-landscape-font200-800-scrolled", dark = false, fontScale = 2f, scrollToAuto = true)
 
-    /** The menu on a long press of Auto, over the editor; a popup is its own window, so the whole screen is captured. */
-    @OptIn(ExperimentalRoborazziApi::class)
-    private fun shootAutoMenu(name: String, dark: Boolean, fontScale: Float = 1f, scrollToAuto: Boolean = false) {
-        RuntimeEnvironment.setFontScale(fontScale)
-        compose.setContent { FructusTheme(dark = dark) { editor() } }
-        if (scrollToAuto) {
-            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
-        }
-        compose.onNodeWithTag("auto").performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.waitForIdle()
-        captureScreenRoboImage("build/screenshots/$name.png")
-    }
+    private fun shootSettings(name: String, dark: Boolean, fontScale: Float = 1f, preferences: Preferences = Preferences()) =
+        shoot(name, dark, fontScale) { SettingsScreen(preferences, onChoose = {}, onBack = {}) }
 
-    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
-    fun autoMenuLight448() = shootAutoMenu("auto-menu-light-448", dark = false)
-
-    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
-    fun autoMenuDark448() = shootAutoMenu("auto-menu-dark-448", dark = true)
-
-    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
-    fun autoMenuFont200at360() = shootAutoMenu("auto-menu-font200-360", dark = false, fontScale = 2f)
-
-    @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
-    fun autoMenuLandscapeFont200() = shootAutoMenu("auto-menu-landscape-font200-800", dark = false, fontScale = 2f, scrollToAuto = true)
-
-    private fun shootSettings(name: String, dark: Boolean, fontScale: Float = 1f) =
-        shoot(name, dark, fontScale) { SettingsScreen(AutoStyle.RICH, onStyle = {}, onBack = {}) }
+    @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
+    fun settingsSmallerEnglish360() = shootSettings("settings-smaller-en-360", dark = false,
+        preferences = Preferences(CopyFolder.CAMERA, ExportQuality.Smaller(80), removeLocation = true))
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun settingsLight448() = shootSettings("settings-light-448", dark = false)

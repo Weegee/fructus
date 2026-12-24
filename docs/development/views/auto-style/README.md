@@ -1,5 +1,7 @@
 # Auto style: design variants
 
+**Superseded on 2026-12-24:** Auto has one look since 0.6.0 and Bright is a filter, at the owner's wish. The menu and the line under Auto are gone; the settings page stayed with other content ([settings.md](../../decisions/settings.md)).
+
 Status: **variant B picked by the user on 2026-12-22, built, accepted on 2026-12-23.** The built view is in `built-*.png`, the cold read in `cold-read.md`. Mock-up: `../draft/auto-style.html` (states `#a-rest`, `#a-menu`, `#b-settings`, `#c-sheet` and so on). App texts are German; the style names are the same in every language.
 
 ## Brief

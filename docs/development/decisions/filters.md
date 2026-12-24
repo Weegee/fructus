@@ -26,19 +26,20 @@ the strip, "None" comes first.
 | No | Name | Key | Old id | Origin | Error mean / p95 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Athletic | `athletic` | Gym | body filter | - |
-| 2 | Strong | `strong` | `punch` | measured table, fitted | 3.40 / 7.92 |
-| 3 | Sunny | `sunny` | `punch-warm` | measured table, fitted | 2.57 / 5.82 |
-| 4 | Cold | `cold` | `punch-cool` | measured table, fitted | 2.60 / 5.93 |
-| 5 | Moody | `moody` | `moody` | measured table, fitted | 1.13 / 2.38 |
-| 6 | Analog | `analog` | `film-warm` | CSS recipe, grain added | 1.73 / 3.38 |
-| 7 | Matte | `matte` | `matte` | CSS recipe | 2.42 / 5.18 |
-| 8 | Airy | `airy` | `airy` | CSS recipe | 2.28 / 4.59 |
-| 9 | Rosy | `rosy` | `rose` | CSS recipe, vignette by hand | 1.53 / 3.62 |
-| 10 | Gritty | `gritty` | `rough` | CSS recipe, vignette by hand | 3.93 / 7.38 |
-| 11 | Nostalgic | `nostalgic` | `split-retro` | CSS recipe | 1.90 / 3.69 |
-| 12 | Retro | `retro` | `compact-cam` | own recipe | 2.46 / 4.99 |
-| 13 | Classic | `classic` | `bw-soft` | measured table, fitted | 0.67 / 1.70 |
-| 14 | Dark | `dark` | `bw-hard` | measured table, fitted | 2.06 / 6.73 |
+| 2 | Bright | `bright` | - | method C of Auto | - |
+| 3 | Strong | `strong` | `punch` | measured table, fitted | 3.40 / 7.92 |
+| 4 | Sunny | `sunny` | `punch-warm` | measured table, fitted | 2.57 / 5.82 |
+| 5 | Cold | `cold` | `punch-cool` | measured table, fitted | 2.60 / 5.93 |
+| 6 | Moody | `moody` | `moody` | measured table, fitted | 1.13 / 2.38 |
+| 7 | Analog | `analog` | `film-warm` | CSS recipe, grain added | 1.73 / 3.38 |
+| 8 | Matte | `matte` | `matte` | CSS recipe | 2.42 / 5.18 |
+| 9 | Airy | `airy` | `airy` | CSS recipe | 2.28 / 4.59 |
+| 10 | Rosy | `rosy` | `rose` | CSS recipe, vignette by hand | 1.53 / 3.62 |
+| 11 | Gritty | `gritty` | `rough` | CSS recipe, vignette by hand | 3.93 / 7.38 |
+| 12 | Nostalgic | `nostalgic` | `split-retro` | CSS recipe | 1.90 / 3.69 |
+| 13 | Retro | `retro` | `compact-cam` | own recipe | 2.46 / 4.99 |
+| 14 | Classic | `classic` | `bw-soft` | measured table, fitted | 0.67 / 1.70 |
+| 15 | Dark | `dark` | `bw-hard` | measured table, fitted | 2.06 / 6.73 |
 
 The error is the distance to the target over all 35 937 nodes of the colour cube (dE_ok x 100, Oklab),
 before the output pass fits colours into sRGB. For the CSS and own recipes the target is the recipe, not the
@@ -80,15 +81,35 @@ What it does:
 
 - The block `model` of `looks/athletic.json` is a ridge model (lambda 10) per slider on L* at the percentiles 25, 50
   and 75 and the means of a* and b* of the measure image, held to the range of the values it was fitted to. It runs by
-  the rules of the Auto style Rich, with the same highlight limit. No gain factor.
+  the rules of Auto, with the same highlight limit. No gain factor.
 - The values depend only on the photo. They are measured once per open photo, when first needed.
-- Each slider of the render is the person's value plus `floor(value x strength / 100 + 0.5)`, held to the range of the
-  slider. The person's sliders on screen and in the draft do not change.
+- Until 0.5 each slider of the render was the person's value plus `floor(value x strength / 100 + 0.5)`, held to the range of the
+  slider, Auto's included; since 0.6.0 the filter takes the place of Auto (next section).
 - Of the fixed recipe, stages 1, 3 and 4 stay (denoise, local contrast, sharpening with less of it on skin). Deeper
   shadows, the skin rule, chroma, split toning and vignette are off (neutral values in `params`).
 - Edits saved with Athletic get the new form.
 - `bench/filter_ab.py render --gym` and its Gym sheets still run the fixed recipe (`GymParams`). The app's form is
   `Renderer.with_filter_values` in `bench/fructus_render.py`.
+
+## Bright, and computing filters in the place of Auto (2026-12-24)
+
+Bright was a style of Auto (method C, [auto.md](auto.md)). The owner's order: Auto uses Rich alone, Bright becomes a
+filter that computes like Athletic. At strength 100 on a photo without edits it gives what the style gave: the block
+`model` of `looks/bright.json` is the block `c` of `auto.json`, and tests on both sides compare them.
+
+Auto and a computing filter both answer "which light and colour does this photo need", so adding them corrected twice.
+Each slider now knows two parts, the one Auto set and the one set by hand. With a computing filter at strength s the
+render uses
+
+`hand + (auto - scaled(auto, s)) + scaled(filter, s)`
+
+so at 100 the filter replaces Auto, at 0 Auto is untouched, and between them one fades into the other. The sliders show
+the hand part while such a filter is on. A tap on Auto changes nothing then and says why. The looks do not compute, so
+they still lie on top of Auto.
+
+Weighed and not taken: setting Auto's sliders to 0 when the filter is tapped (taking the filter off would not bring them
+back), and measuring the photo with Auto's values for the filter (its model was fitted to photos without edits).
+Drafts of older versions do not know the two parts: their values count as set by hand.
 
 ## Fixed recipe of Athletic (working name Gym)
 

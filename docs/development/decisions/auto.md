@@ -1,22 +1,26 @@
 # Auto decision
 
-Status 2026-12-22: 0.3.0 ships **method C** (Bright) alone. In the first blind comparison it beat method A but missed the
-rule set beforehand; the owner chose to release it all the same. The second style, Rich, is on a branch until it passes
-a blind comparison. `"method": "a"` in `auto.json` brings method A back.
+Status 2026-12-24: from 0.6.0 Auto is **method rich** alone, and method C lives on as the filter **Bright**
+([filters.md](filters.md)). The owner's reason: with Bright as a filter that computes per photo like Athletic, Auto needs
+neither two styles nor a setting. The sections below tell how both came about.
 
-Pick: c
+0.3.0 shipped **method C** (Bright) alone. In the first blind comparison it beat method A but missed the
+rule set beforehand; the owner chose to release it all the same. 0.4.0 added Rich after
+it had won a blind comparison. `"method": "a"` in `auto.json` brings method A back.
+
+Pick: rich
 
 Method C multiplies one recipe of slider values by two strengths per photo: one for the light sliders, read from the
 L* percentiles 25, 50 and 75 of the measure image, and one for Saturation and Vibrance, read from its median L* and
 its mean chroma. Warmth and Tint are fixed, Exposure goes to 0. Every value lands on its slider and stays adjustable.
 
-## Two styles
+## Two styles (0.4.0 to 0.5.1)
 
 The owner picked on 2026-12-22 to offer two looks, chosen in the menu on a long press of Auto or on the settings
 page behind the gear (variant B of three rendered ones). **Bright** is block `c` of `auto.json`, **Rich** is block
 `rich`; Rich is preset.
-The app names the block itself; `"method"` in `auto.json` only picks the one the bench and
-`auto-check.json` use. A tap sets the sliders of both styles, so a change of style leaves no value of the other.
+A tap sets the sliders of both styles; that has stayed, so a second Auto gives the same values whatever light and colour
+held before. A stored choice of the style is ignored since 0.6.0.
 
 ## Rich
 

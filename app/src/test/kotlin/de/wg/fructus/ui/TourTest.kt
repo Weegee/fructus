@@ -53,6 +53,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import de.wg.fructus.io.Preferences
 import java.io.File
 
 /**
@@ -335,7 +336,7 @@ class TourTest {
         compose.setContent {
             input = LocalInputModeManager.current
             FructusTheme {
-                WithSettings(open, AutoStyle.DEFAULT, {}, { open = false }) {
+                WithSettings(open, Preferences(), {}, { open = false }) {
                     TourHost(tour) {
                         val photo = remember { samplePhoto().asImageBitmap() }
                         EditorScreen(remember { EditorController() }, photo, photo, onClose = {}, onDone = {}, onSettings = { open = true })
@@ -381,7 +382,7 @@ class TourTest {
         var open by mutableStateOf(true)
         compose.setContent {
             FructusTheme {
-                WithSettings(open, AutoStyle.DEFAULT, {}, { open = false }, onTour = { open = false; tour.replay() }) {
+                WithSettings(open, Preferences(), {}, { open = false }, onTour = { open = false; tour.replay() }) {
                     TourHost(tour) {
                         val photo = remember { samplePhoto().asImageBitmap() }
                         EditorScreen(controller, photo, photo, onClose = {}, onDone = {})

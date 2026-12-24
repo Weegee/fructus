@@ -2,16 +2,16 @@
 package de.wg.fructus.core.render
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** The sliders a filter computes, against bench/automap.py: the recorded measure images of athletic-check.json. */
+/** The sliders a filter computes, against bench/automap.py: the recorded measure images of KEY-check.json. */
 class FilterModelTest {
     private val slidersJson = File("src/main/assets/shader/sliders.json").readText()
-    private val check = MiniJson.parse(File("../../bench/reference/athletic-check.json").readText()) as Map<*, *>
-    private val cases = (check["cases"] as List<*>).map { it as Map<*, *> }
+
+    private fun check(key: String) = MiniJson.parse(File("../../bench/reference/$key-check.json").readText()) as Map<*, *>
+    private fun cases(key: String) = (check(key)["cases"] as List<*>).map { it as Map<*, *> }
 
     private fun file(key: String) = File("src/main/assets/shader/looks/$key.json").readText()
 
@@ -22,18 +22,43 @@ class FilterModelTest {
         (call["rgba"] as List<*>).let { v -> FloatArray(v.size) { (v[it] as Number).toFloat() } },
     )
 
+    /** [FilterKeys.COMPUTED] names the filters with a model, so that each of them takes the place of Auto. */
     @Test
-    fun onlyAthleticHasAModel() {
-        for (key in FilterKeys.ALL.filter { it != "athletic" }) assertNull(key, FilterModel.of(file(key), slidersJson))
-        assertEquals("athletic", check["filter"])
+    fun theComputingFiltersAreThoseWithAModel() {
+        assertEquals(FilterKeys.COMPUTED, FilterKeys.ALL.filter { FilterModel.of(file(it), slidersJson) != null }.toSet())
+        for (key in FilterKeys.COMPUTED) assertEquals(key, check(key)["filter"])
+    }
+
+    /** Bright at full strength is what the Auto style Bright was: its model is the block `c` of auto.json. */
+    @Test
+    fun brightIsTheMethodCOfAuto() {
+        val autoJson = File("src/main/assets/shader/auto.json").readText()
+        val c = (MiniJson.parse(autoJson) as Map<*, *>)["c"] as Map<*, *>
+        val model = (MiniJson.parse(file("bright")) as Map<*, *>)["model"] as Map<*, *>
+        assertEquals(c + ("method" to "c"), model)
+        val auto = AutoAdjust(autoJson, slidersJson, "c")
+        val bright = FilterModel.of(file("bright"), slidersJson)!!
+        for (case in cases("bright")) {
+            val images = (case["calls"] as List<*>).map { it as Map<*, *> }.associate { ints(it["sliders"]) to image(it) }
+            val primaries = if (case["primaries"] == "p3") Primaries.DISPLAY_P3 else Primaries.SRGB
+            // The style knew the exposure bias and the gain map of a photo; the method reads neither.
+            val input = AutoInput(emptyMap(), primaries, exposureBiasEv = -1.0, gainMap = true)
+            val style = auto.compute(input) { sliders: Map<String, Int> -> images.getValue(sliders) }
+            assertEquals("${case["name"]}", style.values, bright.compute(primaries) { images.getValue(it) }.values)
+        }
     }
 
     @Test
     fun everyCaseGivesTheValuesOfThePythonTwin() {
-        val model = FilterModel.of(file("athletic"), slidersJson)!!
+        for (key in FilterKeys.COMPUTED) replay(key)
+    }
+
+    private fun replay(key: String) {
+        val model = FilterModel.of(file(key), slidersJson)!!
+        val cases = cases(key)
         assertEquals(8, cases.size)
         for (case in cases) {
-            val name = case["name"] as String
+            val name = "$key: ${case["name"]}"
             val calls = (case["calls"] as List<*>).map { it as Map<*, *> }
             var next = 0
             val primaries = if (case["primaries"] == "p3") Primaries.DISPLAY_P3 else Primaries.SRGB
@@ -45,8 +70,8 @@ class FilterModelTest {
             assertEquals("$name: measures left over", calls.size, next)
             assertEquals(name, ints(case["values"]), result.values)
             assertEquals(name, model.sliders, result.values.keys.toList())
-            for ((key, v) in case["raw"] as Map<*, *>) {
-                assertEquals("$name: $key", (v as Number).toDouble(), result.raw.getValue(key as String), 1e-9)
+            for ((slider, v) in case["raw"] as Map<*, *>) {
+                assertEquals("$name: $slider", (v as Number).toDouble(), result.raw.getValue(slider as String), 1e-9)
             }
         }
     }
@@ -54,7 +79,7 @@ class FilterModelTest {
     /** A check of the file itself: a filter that computed nothing would make the comparison above empty. */
     @Test
     fun theCasesSetSliders() {
-        assertTrue(cases.all { case -> ints(case["values"]).values.any { it != 0 } })
+        for (key in FilterKeys.COMPUTED) assertTrue(key, cases(key).all { case -> ints(case["values"]).values.any { it != 0 } })
     }
 
     @Test

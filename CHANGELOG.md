@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 (2026-12-24)
+
+- Changed: **Auto** has one look again, the one that was called **Rich**. The choice of a style is gone.
+- New: the filter **Bright**. It works out light and colour for each photo and gives what the **Bright** style of Auto gave; **Strength** makes it weaker.
+- Fixed: **Athletic** no longer adds its light and colour on top of **Auto**. While **Athletic** or **Bright** is on, it takes the place of Auto; what you set by hand stays. In drafts from older versions every slider counts as set by hand.
+- New in the settings: the folder for copies (**Pictures/Fructus** or **DCIM/Camera**), the quality every export starts with, and **Remove location** for every photo.
+- Changed: what you pick under **Format and size** now holds for that photo only.
+
 ## 0.5.1 (2026-12-24)
 
 - **Compare** now works with a keyboard: **Tab** reaches it, **Space** or **Enter** shows the original; press again to return to your edit.

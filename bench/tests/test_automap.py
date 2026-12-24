@@ -258,14 +258,21 @@ class CheckFileTest(unittest.TestCase):
 
 
 class FilterCheckFileTest(unittest.TestCase):
-    """bench/reference/athletic-check.json, replayed without rendering: the sliders the filter computes and their
+    """bench/reference/KEY-check.json, replayed without rendering: the sliders the filter computes and their
     sum with the person's."""
 
     def test_the_recorded_cases_give_the_same_values(self):
         import json
 
         import filtermap
-        data = json.loads(automap.filter_check_path("athletic").read_text(encoding="utf-8"))
+        computed = [key for key in filtermap.keys() if filtermap.model(key)]
+        self.assertEqual(computed, ["athletic", "bright"])
+        for key in computed:
+            with self.subTest(key):
+                self.replay(json.loads(automap.filter_check_path(key).read_text(encoding="utf-8")))
+
+    def replay(self, data):
+        import filtermap
         model = filtermap.model(data["filter"])
         self.assertEqual(len(data["cases"]), 8)
         for case in data["cases"]:
@@ -284,7 +291,20 @@ class FilterCheckFileTest(unittest.TestCase):
                 self.assertAlmostEqual(raw[key], v, delta=1e-9, msg=f"{case['name']}: {key}")
         values = data["cases"][0]["values"]
         for case in data["effective"]:
-            self.assertEqual(filtermap.effective(case["current"], values, case["strength"]), case["sliders"])
+            self.assertEqual(filtermap.effective(case["current"], values, case["strength"], case["auto"]), case["sliders"])
+
+    def test_bright_is_the_block_c_of_auto(self):
+        import filtermap
+        model = dict(filtermap.model("bright"))
+        self.assertEqual(model.pop("method"), "c")
+        self.assertEqual(model, automap.load()["c"])
+
+    def test_the_filter_takes_the_place_of_auto(self):
+        import filtermap
+        auto, values = {"exposure": 18, "shadows": -30}, {"exposure": 40}
+        self.assertEqual(filtermap.effective({"exposure": 5}, values, 100, auto), {"exposure": 45})
+        self.assertEqual(filtermap.effective({"exposure": 5}, values, 50, auto), {"exposure": 34, "shadows": -15})
+        self.assertEqual(filtermap.effective({"exposure": 5}, values, 0, auto), {"exposure": 23, "shadows": -30})
 
     def test_the_sum_scales_with_the_strength_and_holds_the_ranges(self):
         import filtermap

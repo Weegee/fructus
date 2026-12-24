@@ -1,0 +1,31 @@
+# Settings decision
+
+Status 2026-12-24: built for 0.6.0. The settings page held the Auto style until 0.5; Auto has one look now
+([auto.md](auto.md)), and the page serves the export instead.
+
+A setting has to pass three questions: does someone want the same answer for nearly every photo, does it save a step
+often, and is it impossible to guess? The sheet **Format and size** stays the place for one photo; the page only sets
+what it starts with.
+
+| Setting | Preset | Why |
+| --- | --- | --- |
+| Folder for copies: Pictures/Fructus or DCIM/Camera | Pictures/Fructus | An album of its own keeps edits apart; beside the camera photos they are in the same timeline and folder. Nobody can guess which is wanted. Android allows both without a permission. |
+| Quality: Optimal or Smaller with a value | Optimal | Who always wants small files had to open the sheet and choose for each photo. |
+| Remove location | off | A privacy habit that is easily forgotten once; keeping the location is what a photo app is expected to do. |
+| Tour | | The way back to the introduction. |
+
+A choice in the sheet ends with the photo. Before 0.6 it lasted until the app was closed, so a photo could be exported
+small because the one before was.
+
+## Not built
+
+- **Keep HDR as a preset**: turning it off for good takes quality away unnoticed; one tap in the sheet does it for a photo.
+- **File format**: it follows the original, which is what the sheet says; another format has no task yet.
+- **Any folder, or the folder of the original**: needs a permission or a file picker for each save.
+- **File name**: the name says already that the photo was edited; nobody asked for another.
+- **Remove all metadata**: would be a new feature of the export, not a preset for one that exists.
+- **Theme and language**: Android sets both.
+- **Auto when a photo opens**: changes photos nobody asked to change; Auto is one tap.
+- **Remember the last filter**: the same, and a filter depends on the photo.
+- **How long a draft is kept**: 7 days fit; a number to choose helps nobody decide.
+- **Version and licence**: Android's app info shows the version, the README the rest.
