@@ -184,12 +184,18 @@ class TargetsDeviceTest {
     }
 
     @Test
-    fun saveCopyLandsInPicturesFructus() {
+    fun saveCopyLandsInPicturesFructus() = assertCopyLandsIn(CopyFolder.FRUCTUS)
+
+    /** The other folder of the settings; Android lets an app put its own images there without a permission. */
+    @Test
+    fun saveCopyLandsBesideTheCameraPhotos() = assertCopyLandsIn(CopyFolder.CAMERA)
+
+    private fun assertCopyLandsIn(folder: CopyFolder) {
         val out = export(jpeg(800, 600), RenderParams())
-        val uri = Targets.saveCopy(context, out.file, "fructus-device-test.jpg", out.mimeType).also { created += it }
+        val uri = Targets.saveCopy(context, out.file, "fructus-device-test.jpg", out.mimeType, folder).also { created += it }
         resolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_PENDING), null, null, null)!!.use { c ->
             assertTrue(c.moveToFirst())
-            assertEquals(CopyFolder.FRUCTUS.relativePath, c.getString(0))
+            assertEquals(folder.relativePath, c.getString(0))
             assertEquals(0, c.getInt(1))
         }
         val bytes = resolver.openInputStream(uri)!!.use { it.readBytes() }

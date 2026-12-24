@@ -11,8 +11,11 @@ what it starts with.
 | --- | --- | --- |
 | Folder for copies: Pictures/Fructus or DCIM/Camera | Pictures/Fructus | An album of its own keeps edits apart; beside the camera photos they are in the same timeline and folder. Nobody can guess which is wanted. Android allows both without a permission. |
 | Quality: Optimal or Smaller with a value | Optimal | Who always wants small files had to open the sheet and choose for each photo. |
-| Remove location | off | A privacy habit that is easily forgotten once; keeping the location is what a photo app is expected to do. |
+| Remove location | off | Holds for saving, sharing, copying and replacing. A privacy habit that is easily forgotten once; keeping the location is what a photo app is expected to do. |
 | Tour | | The way back to the introduction. |
+
+The page names the folders by what they are for; the path stands below. "Remove location" leaves a photo that names no
+place untouched, and with it on, replacing a photo whose location Android hides needs no access to locations.
 
 A choice in the sheet ends with the photo. Before 0.6 it lasted until the app was closed, so a photo could be exported
 small because the one before was.
@@ -22,7 +25,7 @@ small because the one before was.
 - **Keep HDR as a preset**: turning it off for good takes quality away unnoticed; one tap in the sheet does it for a photo.
 - **File format**: it follows the original, which is what the sheet says; another format has no task yet.
 - **Any folder, or the folder of the original**: needs a permission or a file picker for each save.
-- **File name**: the name says already that the photo was edited; nobody asked for another.
+- **File name**: a copy keeps the name of the photo, and Android adds " (1)" when it is taken; nobody asked for another.
 - **Remove all metadata**: would be a new feature of the export, not a preset for one that exists.
 - **Theme and language**: Android sets both.
 - **Auto when a photo opens**: changes photos nobody asked to change; Auto is one tap.

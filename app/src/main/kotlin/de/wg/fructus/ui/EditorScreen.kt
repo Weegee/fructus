@@ -49,12 +49,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -203,7 +205,11 @@ private val PANEL_WIDTH = 400.dp
 private fun MessageOverImage(snackbar: SnackbarHostState, modifier: Modifier, image: @Composable () -> Unit) {
     Box(modifier) {
         image()
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        // Beside a long action large text would be left with a column of single words.
+        val largeText = LocalDensity.current.fontScale > 1.3f
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) {
+            Snackbar(it, actionOnNewLine = largeText && it.visuals.actionLabel != null)
+        }
     }
 }
 

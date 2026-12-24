@@ -104,7 +104,8 @@ render uses
 `hand + (auto - scaled(auto, s)) + scaled(filter, s)`
 
 so at 100 the filter replaces Auto, at 0 Auto is untouched, and between them one fades into the other. The sliders show
-the hand part while such a filter is on. A tap on Auto changes nothing then and says why. The looks do not compute, so
+the hand part while such a filter is on. The name of the filter stands under Auto, and a tap on Auto
+changes nothing, says why and offers to take the filter off. The looks do not compute, so
 they still lie on top of Auto.
 
 Weighed and not taken: setting Auto's sliders to 0 when the filter is tapped (taking the filter off would not bring them
