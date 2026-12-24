@@ -125,7 +125,7 @@ fun EditorScreen(
     onClose: () -> Unit,
     onDone: () -> Unit,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
-    filterThumbnails: Map<String?, android.graphics.Bitmap> = emptyMap(),
+    filterThumbnails: Map<String, android.graphics.Bitmap> = emptyMap(),
     previewOrientation: Orientation? = null,
     previewSurface: PreviewSurfaceHost? = null,
     onAuto: () -> Unit = {},
@@ -228,14 +228,14 @@ private fun ImageArea(
 
 /** Action row and the controls of the active area. */
 @Composable
-private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
+private fun ToolZone(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String, android.graphics.Bitmap>, onAuto: () -> Unit) {
     ToolChoice(controller, upright, filterThumbnails, onAuto)
     ToolValue(controller, upright)
 }
 
 /** Action row and the tool row of the active area. */
 @Composable
-private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String?, android.graphics.Bitmap>, onAuto: () -> Unit) {
+private fun ToolChoice(controller: EditorController, upright: ImageSize?, filterThumbnails: Map<String, android.graphics.Bitmap>, onAuto: () -> Unit) {
     ActionRow(controller)
     when (controller.area) {
         Area.ADJUST -> ToolRow(controller, onAuto)

@@ -77,7 +77,7 @@ fun filterNameRes(key: String): Int = when (key) {
 
 /** The filter strip: one row of looks, "None" first (variant A). */
 @Composable
-fun FilterRow(controller: EditorController, thumbnails: Map<String?, Bitmap>) {
+fun FilterRow(controller: EditorController, thumbnails: Map<String, Bitmap>) {
     val keys = remember { listOf<String?>(null) + FilterKeys.ALL }
     // Derived, so that dragging the strength does not recompose the strip.
     val chosen by remember(controller) { derivedStateOf { controller.live.filter } }
@@ -89,7 +89,7 @@ fun FilterRow(controller: EditorController, thumbnails: Map<String?, Bitmap>) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("filters"),
     ) {
-        itemsIndexed(keys) { _, key -> FilterTile(key, key == chosen, thumbnails[key], controller) }
+        itemsIndexed(keys) { _, key -> FilterTile(key, key == chosen, key?.let { thumbnails[it] }, controller) }
     }
 }
 

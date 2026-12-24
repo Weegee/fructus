@@ -213,9 +213,9 @@ class ScreenshotTest {
         val photo = remember { samplePhoto().asImageBitmap() }
         val tiles = remember {
             val dir = java.io.File("../docs/development/views/filter/thumbs")
-            FilterKeys.ALL.associate<String, String?, android.graphics.Bitmap> { key ->
-                key to (dir.resolve("$key.png").takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } ?: samplePhoto(160, 120))
-            }.mapKeys { it.key as String? } + (null as String? to samplePhoto(160, 120))
+            FilterKeys.ALL.associateWith { key ->
+                dir.resolve("$key.png").takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } ?: samplePhoto(160, 120)
+            }
         }
         val c = remember {
             EditorController(History().commit(EditState.DEFAULT.withFilter(chosen, 70))).also { it.selectArea(area) }

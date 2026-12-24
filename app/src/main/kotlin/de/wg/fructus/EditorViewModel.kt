@@ -148,12 +148,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** The tiles of the filter strip; they render on the preview thread, so the renderer is never shared. */
     private val thumbnails = FilterThumbnails(
-        PreviewRenderer { source, params, longEdge -> glRenderer().renderPreview(source, params, longEdge) },
+        PreviewRenderer { source, params, longEdge -> renderThumbnail(source, params, longEdge) },
         gl, viewModelScope, shown = { shownState(it) },
     )
 
-    /** Tiles in strip order, null is the unfiltered one; they follow the current adjustments and crop. */
-    val filterThumbnails: StateFlow<Map<String?, Bitmap>> get() = thumbnails.thumbnails
+    /** Draws one tile of the filter strip. Tests, which have no GPU, put their own here. */
+    internal var renderThumbnail: (Bitmap, RenderParams, Int) -> Bitmap = { source, params, longEdge ->
+        glRenderer().renderPreview(source, params, longEdge)
+    }
+
+    /** Tiles by filter key, in strip order; they follow the current adjustments and crop. */
+    val filterThumbnails: StateFlow<Map<String, Bitmap>> get() = thumbnails.thumbnails
 
     var screen by mutableStateOf(Screen.START)
         private set
@@ -336,10 +341,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 .collect { (open, image, state) ->
                     val source = originalBitmap
                     if (image == null || source == null) thumbnails.clear()
-                    else if (open) thumbnails.request(draft?.session ?: "", source, state)
+                    else if (open) requestThumbnails(source, state)
                 }
         }
     }
+
+    private fun requestThumbnails(source: Bitmap, state: EditState) = thumbnails.request(draft?.session ?: "", source, state)
 
     /**
      * Copies the image at [uri] into the session folder and opens it; the old draft is replaced.
@@ -556,8 +563,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
-    /** The app is shown again after [onTrimMemory] released the photo: decode it from the session copy once more. */
+    /**
+     * The app is shown again after [onTrimMemory]: draw the tiles of an open filter area again, as nothing else
+     * changed that would ask for them, and decode a released photo from the session copy once more.
+     */
     fun restoreAfterTrim() {
+        // Without the photo the tiles follow when it is back.
+        originalBitmap?.let { if (controller.area == Area.FILTER) requestThumbnails(it, controller.live) }
         if (!trimmed || screen != Screen.EDITOR || draft == null) return
         trimmed = false
         viewModelScope.launch {

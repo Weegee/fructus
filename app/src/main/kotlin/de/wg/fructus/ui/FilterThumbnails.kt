@@ -26,8 +26,8 @@ fun interface PreviewRenderer {
 }
 
 /**
- * The tiles of the filter strip: the image once without a filter (key null) and once with each filter of
- * [FilterKeys.ALL] at full strength, in that order, small and with the current adjustments and crop applied.
+ * The tiles of the filter strip: the image once with each filter of [FilterKeys.ALL] at full strength, in that
+ * order, small and with the current adjustments and crop applied. The strip shows "None" as an icon, without a tile.
  * [shown] gives the edit as it is rendered with a filter: with the sliders that filter computes for the photo.
  *
  * Renders go through [dispatcher], which must be the thread that owns the renderer (it is not thread safe);
@@ -50,10 +50,10 @@ class FilterThumbnails(
     private data class Key(val sourceId: Any, val params: RenderParams)
 
     private val requests = MutableStateFlow<Request?>(null)
-    private val _thumbnails = MutableStateFlow<Map<String?, Bitmap>>(emptyMap())
+    private val _thumbnails = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
 
-    /** The tiles in strip order (null is the unfiltered one); empty until the first set is rendering. */
-    val thumbnails: StateFlow<Map<String?, Bitmap>> = _thumbnails
+    /** The tiles by filter key, in strip order; empty until the first set is rendering. */
+    val thumbnails: StateFlow<Map<String, Bitmap>> = _thumbnails
 
     /** Counts [clear] calls, so a request after a clear is never taken for the one before it. */
     private var epoch = 0
@@ -105,9 +105,9 @@ class FilterThumbnails(
             _thumbnails.value = emptyMap()
         }
         val small = smallSource(request.source, size)
-        val out = LinkedHashMap<String?, Bitmap>()
+        val out = LinkedHashMap<String, Bitmap>()
         var missing = false
-        for (filterKey in listOf<String?>(null) + FilterKeys.ALL) {
+        for (filterKey in FilterKeys.ALL) {
             val tile = try {
                 val filtered = shown(request.base.withFilter(filterKey, EditState.FILTER_FULL))
                     .toRenderParams(ImageSize(size.width, size.height))

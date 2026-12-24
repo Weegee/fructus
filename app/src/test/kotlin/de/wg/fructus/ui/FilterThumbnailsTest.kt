@@ -48,7 +48,7 @@ class FilterThumbnailsTest {
     private val thread = Executors.newSingleThreadExecutor()
     private val scope = CoroutineScope(Job() + Dispatchers.Default)
     private val source = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
-    private val tiles = FilterKeys.ALL.size + 1
+    private val tiles = FilterKeys.ALL.size
 
     private fun make(debounce: Long = 40) = FilterThumbnails(renderer, thread.asCoroutineDispatcher(), scope, debounce, 160)
 
@@ -97,12 +97,12 @@ class FilterThumbnailsTest {
     }
 
     @Test
-    fun rendersTheUnfilteredTileFirstThenEveryFilterInOrder() {
+    fun rendersEveryFilterInOrderAndNoTileForNone() {
         val t = make()
         t.request("a", source, EditState.DEFAULT)
         waitFor("all tiles") { t.thumbnails.value.size == tiles }
-        assertEquals(listOf<String?>(null) + FilterKeys.ALL, t.thumbnails.value.keys.toList())
-        assertEquals(listOf<String?>(null) + FilterKeys.ALL, renderer.calls.map { it.second.filter.key })
+        assertEquals(FilterKeys.ALL, t.thumbnails.value.keys.toList())
+        assertEquals(FilterKeys.ALL, renderer.calls.map { it.second.filter.key })
         assertTrue(renderer.calls.all { it.second.filter.strength == 100 && it.third == 160 })
         // the source is scaled once to the tile size
         assertEquals(160, renderer.calls.first().first.width)
@@ -140,7 +140,7 @@ class FilterThumbnailsTest {
         assertEquals(2 * tiles, renderer.calls.size)
         assertEquals(25, renderer.calls.last().second.sliders.exposure)
         assertEquals("dark", renderer.calls.last().second.filter.key)
-        assertNotSame(first[null], t.thumbnails.value[null])
+        assertNotSame(first["sunny"], t.thumbnails.value["sunny"])
     }
 
     @Test
