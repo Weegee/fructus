@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 (2026-12-24)
+
+- Fixed: the looks under **Filters** stayed grey after you left the app and came back.
+- Changed: with **Noise** or **Athletic** on, a slider that acts after them no longer makes the preview work them out again on every step. The pictures stay the same.
+- Changed: going back to a choice under **Format and size** uses the file that is already there.
+- Changed: the app is smaller, about 3 MB instead of 8 MB.
+
 ## 0.6.0 (2026-12-24)
 
 - Changed: **Auto** has one look again, the one that was called **Rich**. The choice of a style is gone.
