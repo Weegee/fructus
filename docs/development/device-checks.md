@@ -23,8 +23,11 @@ replaces your new intent. The photo does not open and the start view shows the d
 4. Open a camera photo with HDR, save a copy with **Keep HDR** on.
    Expected: the copy still shows the bright areas glowing, as the original does.
 
-4a. Tap the gear, choose **With your camera photos**, go back, save a copy.
-   Expected: the message "Saved as a copy in DCIM/Camera." without a question from Android; the copy lies beside the camera photos.
+4a. Tap the gear, **Save copies to**, pick or create a folder such as Pictures/Trips, go back, save a copy twice.
+   Expected: the message "Saved as a copy in Pictures/Trips."; both copies are in that folder and in the gallery, the second with a number. Delete the folder and save again: "Saved as a copy in Pictures/Fructus, because Pictures/Trips is unavailable.", and the settings show the folder as not available.
+
+4b. Tap the gear, **Language**, choose **Deutsch**. Then open Android's app settings for Fructus, **Language**.
+   Expected: Fructus is German at once and keeps the photo; Android shows Deutsch. The draft date and the file sizes are German too.
 
 ## Large photos (T-MEM-1, T-MEM-2)
 
