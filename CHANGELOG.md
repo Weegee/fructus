@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (2026-12-25)
+
+- New in the settings: **Save copies to** takes any folder you pick. Pictures/Fructus stays the preset; a phone that saved to DCIM/Camera keeps doing so. If the folder is gone, the copy goes to Pictures/Fructus and Fructus says so.
+- New: the **Quality** slider is always there, in the settings and under **Format and size**. **Optimal** and **Smaller** are presets on it.
+- New in the settings: **Language** (system default, English, Deutsch).
+
 ## 0.6.1 (2026-12-24)
 
 - Fixed: the looks under **Filters** stayed grey after you left the app and came back.
