@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Signs and attaches the APK when a GitHub release is published. Only this workflow sees the keystore.
+# With the variable P94_RUNNER (any value) the jobs wait for p94-runner on a machine of the owner, else they run at GitHub.
 name: release
 
 on:
@@ -25,7 +26,7 @@ jobs:
   build:
     # Secrets do not reach forks, and a fork has nothing to release.
     if: github.repository == 'Weegee/fructus'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.P94_RUNNER && format('p94-runner-{0}', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -93,7 +94,7 @@ jobs:
 
   publish:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.P94_RUNNER && format('p94-runner-{0}', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: write

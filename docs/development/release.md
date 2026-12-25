@@ -69,6 +69,29 @@ version number: a tag is not reused. If the test release is the one to ship, edi
 `gh release edit vMAJOR.MINOR.PATCH --prerelease=false`. The workflow does not run again, and the APK
 stays the tested one.
 
+## Without GitHub's machines
+
+The same workflow can run on a machine of the owner with `p94-runner` (package `p94-client`), each job in a throwaway
+VM; the keys stay repository secrets. The repository is public, so `p94-runner` refuses a run unless all of this holds:
+
+- the owner started it, by publishing the release or by starting **release** by hand;
+- its workflow is `release.yml` and its commit is on `master`;
+- every workflow of outside contributors waits for approval. Set this once:
+
+```sh
+gh api -X PUT repos/Weegee/fructus/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+```
+
+A start by hand builds the tag you enter, which `p94-runner` does not see: enter only a tag of a commit on `master`.
+
+Set the variable before step 3, then work on the run; delete the variable to go back.
+
+```sh
+gh variable set P94_RUNNER -R Weegee/fructus --body on
+p94-runner run Weegee/fructus RUN
+gh variable delete P94_RUNNER -R Weegee/fructus
+```
+
 ## Obtainium
 
 The badge in the README adds the app with these settings through an Obtainium app link
