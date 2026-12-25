@@ -17,7 +17,7 @@ class ExportCacheTest {
     private val discarded = ArrayList<String>()
     private val cache = ExportCache({ _, name -> CompletableDeferred<ExportOutcome>().also { started[name] = it } }, { discarded += it })
     private val optimal = ExportOptions()
-    private fun smaller(value: Int) = optimal.copy(quality = ExportQuality.Smaller(value))
+    private fun smaller(value: Int) = optimal.copy(quality = ExportQuality.Level(value))
 
     private fun finish(name: String) {
         started.getValue(name).complete(ExportOutcome(ExportedFile(File("$name.jpg"), ImageFormat.JPEG, "a.jpg", 1, hasGainmap = false, canKeepHdr = false)))

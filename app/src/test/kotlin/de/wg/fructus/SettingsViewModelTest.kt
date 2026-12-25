@@ -61,7 +61,7 @@ class SettingsViewModelTest {
 
     @Test
     fun aChoiceStaysAcrossStarts() {
-        val chosen = Preferences(CopyFolder.CAMERA, ExportQuality.Smaller(60), removeLocation = true)
+        val chosen = Preferences(CopyFolder.CAMERA, ExportQuality.Level(60), removeLocation = true)
         model().choose(chosen)
         assertEquals(chosen, model().preferences)
     }
@@ -70,17 +70,16 @@ class SettingsViewModelTest {
     @Test
     fun theSheetStartsWithTheSettingsForEveryPhoto() {
         val model = model()
-        model.choose(Preferences(CopyFolder.CAMERA, ExportQuality.Smaller(60), removeLocation = true))
+        model.choose(Preferences(CopyFolder.CAMERA, ExportQuality.Level(60), removeLocation = true))
         open(model)
         model.openExport()
         assertEquals(CopyFolder.CAMERA, model.exportSheet!!.folder)
-        assertEquals(60, model.exportSheet!!.smallerQuality)
-        assertEquals(ExportOptions(ExportQuality.Smaller(60), removeLocation = true), model.exportSheet!!.options)
+        assertEquals(ExportOptions(ExportQuality.Level(60), removeLocation = true), model.exportSheet!!.options)
         model.setOptions(ExportOptions(ExportQuality.Optimal, keepHdr = false))
         model.closeExport()
         assertEquals("the same photo", ExportOptions(ExportQuality.Optimal, keepHdr = false), model.sheetOptions())
         open(model)
-        assertEquals("another photo", ExportOptions(ExportQuality.Smaller(60), removeLocation = true), model.sheetOptions())
+        assertEquals("another photo", ExportOptions(ExportQuality.Level(60), removeLocation = true), model.sheetOptions())
     }
 
     /** A choice reaches the open photo too, and leaves alone what was picked for it otherwise. */
@@ -89,10 +88,10 @@ class SettingsViewModelTest {
         val model = model()
         open(model)
         model.openExport()
-        model.setOptions(ExportOptions(ExportQuality.Smaller(40)))
+        model.setOptions(ExportOptions(ExportQuality.Level(40)))
         model.closeExport()
         model.choose(model.preferences.copy(removeLocation = true))
-        assertEquals(ExportOptions(ExportQuality.Smaller(40), removeLocation = true), model.sheetOptions())
+        assertEquals(ExportOptions(ExportQuality.Level(40), removeLocation = true), model.sheetOptions())
         assertTrue("settings change no picture", model.controller.live.isDefault)
     }
 

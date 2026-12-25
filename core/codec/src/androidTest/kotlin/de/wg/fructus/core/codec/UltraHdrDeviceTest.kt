@@ -66,7 +66,7 @@ class UltraHdrDeviceTest {
         val image = Bitmap.createBitmap(decoded.bitmap, 0, 0, 600, 900)
         val gm = Gainmap(gainmap, Bitmap.createBitmap(gainmap.gainmapContents, 0, 0, 150, 225))
         val edited = DecodedImage(image, decoded.format, 600, 900, decoded.icc, decoded.xmp, gm)
-        for (quality in listOf(ExportQuality.Optimal, ExportQuality.Smaller(80))) {
+        for (quality in listOf(ExportQuality.Optimal, ExportQuality.Level(80))) {
             val target = File(outDir, "hdr-crop-${if (quality == ExportQuality.Optimal) "optimal" else "q80"}.jpg")
             Codec.export(source, edited, quality, target, "Fructus test")
             val bytes = target.readBytes()

@@ -6,11 +6,25 @@ sealed interface ExportQuality {
     /** Default: lossless for PNG and WebP, visually lossless JPEG. */
     data object Optimal : ExportQuality
 
-    /** Smaller file with the quality slider value 1 to 100. */
-    data class Smaller(val value: Int) : ExportQuality {
+    /** Exactly the value of the quality slider, 1 to 100. */
+    data class Level(val value: Int) : ExportQuality {
         init {
             require(value in 1..100) { "quality must be 1..100, was $value" }
         }
+    }
+
+    companion object {
+        /** The preset "Smaller". */
+        val SMALLER = Level(80)
+
+        /**
+         * What the slider means when it is set to [value] for a photo exported as [format], null when no photo is
+         * open. Where [Optimal] stands on the slider (JPEG), that value is Optimal again. PNG and WebP are lossless
+         * in Optimal, so there every value is its own.
+         */
+        fun ofSlider(value: Int, format: ImageFormat?): ExportQuality =
+            if (value == EncodeSpec.OPTIMAL_JPEG_QUALITY && (format == null || format.exportFormat == ImageFormat.JPEG)) Optimal
+            else Level(value)
     }
 }
 
@@ -36,7 +50,7 @@ data class EncodeSpec(
         /** SSIMULACRA2 score that counts as visually lossless. */
         const val OPTIMAL_TARGET: Double = 90.0
 
-        /** Below this "Smaller" value JPEG uses 4:2:0 chroma subsampling. */
+        /** Below this slider value JPEG uses 4:2:0 chroma subsampling. */
         const val CHROMA_444_MIN_QUALITY: Int = 85
 
         /** Settings for a source of [source] format with [quality]; the format follows the source. */
@@ -47,7 +61,7 @@ data class EncodeSpec(
                     ImageFormat.JPEG -> EncodeSpec(format, lossless = false, quality = OPTIMAL_JPEG_QUALITY)
                     else -> EncodeSpec(format, lossless = true, quality = 75)
                 }
-                is ExportQuality.Smaller -> when (format) {
+                is ExportQuality.Level -> when (format) {
                     ImageFormat.JPEG -> EncodeSpec(
                         format,
                         lossless = false,

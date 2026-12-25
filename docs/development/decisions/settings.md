@@ -1,6 +1,6 @@
 # Settings decision
 
-Status 2026-12-25: language is chosen in the app too. built for 0.6.0. The settings page held the Auto style until 0.5; Auto has one look now
+Status 2026-12-25: quality is freely selectable and language is chosen in the app. built for 0.6.0. The settings page held the Auto style until 0.5; Auto has one look now
 ([auto.md](auto.md)), and the page serves the export instead.
 
 A setting has to pass three questions: does someone want the same answer for nearly every photo, does it save a step
@@ -10,7 +10,7 @@ what it starts with.
 | Setting | Preset | Why |
 | --- | --- | --- |
 | Folder for copies: Pictures/Fructus or DCIM/Camera | Pictures/Fructus | An album of its own keeps edits apart; beside the camera photos they are in the same timeline and folder. Nobody can guess which is wanted. Android allows both without a permission. |
-| Quality: Optimal or Smaller with a value | Optimal | Who always wants small files had to open the sheet and choose for each photo. |
+| Quality: the slider from 1 to 100, with the presets Optimal and Smaller (80) | Optimal | Who always wants small files had to open the sheet and choose for each photo. How small is small enough differs. |
 | Remove location | off | Holds for saving, sharing, copying and replacing. A privacy habit that is easily forgotten once; keeping the location is what a photo app is expected to do. |
 | Language: system default, English, Deutsch | system default | The same choice as in Android's settings, where it is hard to find. |
 | Tour | | The way back to the introduction. |
@@ -20,6 +20,14 @@ place untouched, and with it on, replacing a photo whose location Android hides 
 
 A choice in the sheet ends with the photo. Before 0.6 it lasted until the app was closed, so a photo could be exported
 small because the one before was.
+
+## Quality
+
+- **Optimal** keeps its meaning: lossless for PNG and WebP, visually lossless JPEG, never larger than the original.
+  The slider then stands at the JPEG value behind it (97), for a lossless format at 100.
+- **Smaller** sets 80.
+- Any other value is used exactly, without the size limit of Optimal. A preset is marked only on its own value; 97 on
+  a JPEG is Optimal again.
 
 ## Language
 

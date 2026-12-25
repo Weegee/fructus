@@ -25,7 +25,7 @@ class SettingsTest {
 
     @Test
     fun everyChoiceIsReadAgain() {
-        for (folder in CopyFolder.entries) for (quality in listOf(ExportQuality.Optimal, ExportQuality.Smaller(1), ExportQuality.Smaller(100))) {
+        for (folder in CopyFolder.entries) for (quality in listOf(ExportQuality.Optimal, ExportQuality.Level(1), ExportQuality.Level(100))) {
             val chosen = Preferences(folder, quality, removeLocation = folder == CopyFolder.CAMERA)
             Settings(context).save(chosen)
             assertEquals(chosen, Settings(context).load())
@@ -38,6 +38,15 @@ class SettingsTest {
         stored.edit().putString("copy_folder", "cloud").putInt("smaller_quality", 700).putString("remove_location", "yes").commit()
         assertEquals(Preferences(), Settings(context).load())
         stored.edit().putInt("copy_folder", 3).putString("smaller_quality", "80").commit()
+        assertEquals(Preferences(), Settings(context).load())
+    }
+
+    /** Version 0.6 stored "camera" for DCIM/Camera and 0 or the value of "Smaller": both are read as before. */
+    @Test
+    fun whatVersion06StoredIsStillRead() {
+        stored.edit().putString("copy_folder", "camera").putInt("smaller_quality", 60).commit()
+        assertEquals(Preferences(CopyFolder.CAMERA, ExportQuality.Level(60)), Settings(context).load())
+        stored.edit().putString("copy_folder", "fructus").putInt("smaller_quality", 0).commit()
         assertEquals(Preferences(), Settings(context).load())
     }
 

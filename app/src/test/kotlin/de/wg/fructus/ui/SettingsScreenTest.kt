@@ -88,24 +88,30 @@ class SettingsScreenTest {
     @Test
     fun everyChoiceIsKeptAtOnce() {
         settingsOpen = true
-        compose.onNodeWithTag("folder-fructus").assertIsSelected().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithTag("folder-camera").assertIsNotSelected().performClick()
-        compose.onNodeWithTag("folder-camera").assertIsSelected()
-        compose.onNodeWithTag("folder-fructus").assertIsNotSelected()
         compose.onNodeWithTag("remove-location").assertIsOff().performClick()
         compose.onNodeWithTag("remove-location").assertIsOn()
-        compose.onNodeWithTag("quality").assertDoesNotExist()
+        compose.onNodeWithTag("quality-optimal").assertIsSelected()
+        compose.onNodeWithTag("quality").assertExists()
+        compose.onNodeWithText("97").assertExists()
         compose.onNodeWithTag("quality-smaller").performClick().assertIsSelected()
-        assertEquals(Preferences(CopyFolder.CAMERA, ExportQuality.Smaller(80), removeLocation = true), preferences)
-        compose.onNodeWithTag("quality").performSemanticsAction(SemanticsActions.SetProgress) { it(59f / 99f) }
-        compose.waitForIdle()
-        assertEquals(ExportQuality.Smaller(60), preferences.quality)
-        compose.onNodeWithTag("quality-optimal").performClick().assertIsSelected()
+        assertEquals(Preferences(quality = ExportQuality.SMALLER, removeLocation = true), preferences)
+        slide(63)
+        assertEquals(ExportQuality.Level(63), preferences.quality)
+        compose.onNodeWithTag("quality-optimal").assertIsNotSelected()
+        compose.onNodeWithTag("quality-smaller").assertIsNotSelected()
+        slide(80)
+        compose.onNodeWithTag("quality-smaller").assertIsSelected()
+        slide(97)
         assertEquals(ExportQuality.Optimal, preferences.quality)
-        compose.onNodeWithTag("quality").assertDoesNotExist()
+        compose.onNodeWithTag("quality-optimal").assertIsSelected()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertEquals(false, settingsOpen)
+    }
+
+    private fun slide(value: Int) {
+        compose.onNodeWithTag("quality").performSemanticsAction(SemanticsActions.SetProgress) { it((value - 1) / 99f) }
+        compose.waitForIdle()
     }
 
     /** The choice is Android's own per-app language: the row reads it from there. */

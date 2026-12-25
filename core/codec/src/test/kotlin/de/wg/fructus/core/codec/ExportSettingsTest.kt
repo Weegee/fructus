@@ -30,16 +30,16 @@ class ExportSettingsTest {
 
     @Test
     fun smallerUses420BelowTheThreshold() {
-        val high = EncodeSpec.forExport(ImageFormat.JPEG, ExportQuality.Smaller(EncodeSpec.CHROMA_444_MIN_QUALITY))
-        val mid = EncodeSpec.forExport(ImageFormat.JPEG, ExportQuality.Smaller(EncodeSpec.CHROMA_444_MIN_QUALITY - 1))
+        val high = EncodeSpec.forExport(ImageFormat.JPEG, ExportQuality.Level(EncodeSpec.CHROMA_444_MIN_QUALITY))
+        val mid = EncodeSpec.forExport(ImageFormat.JPEG, ExportQuality.Level(EncodeSpec.CHROMA_444_MIN_QUALITY - 1))
         assertTrue(high.chroma444)
         assertFalse(mid.chroma444)
-        assertFalse(EncodeSpec.forExport(ImageFormat.WEBP, ExportQuality.Smaller(70)).lossless)
-        assertTrue(EncodeSpec.forExport(ImageFormat.PNG, ExportQuality.Smaller(70)).lossless)
+        assertFalse(EncodeSpec.forExport(ImageFormat.WEBP, ExportQuality.Level(70)).lossless)
+        assertTrue(EncodeSpec.forExport(ImageFormat.PNG, ExportQuality.Level(70)).lossless)
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun smallerRejectsValuesOutsideTheRange() {
-        ExportQuality.Smaller(0)
+        ExportQuality.Level(0)
     }
 }

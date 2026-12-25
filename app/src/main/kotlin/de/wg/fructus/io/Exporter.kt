@@ -25,12 +25,7 @@ data class ExportOptions(
     val quality: ExportQuality = ExportQuality.Optimal,
     val keepHdr: Boolean = true,
     val removeLocation: Boolean = false,
-) {
-    companion object {
-        /** Proposed "Smaller" value until M4's quality search runs on the device (PLAN 6.7). */
-        const val DEFAULT_SMALLER = 80
-    }
-}
+)
 
 /** One finished export in the cache; every target writes exactly these bytes. */
 data class ExportedFile(

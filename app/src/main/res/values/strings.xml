@@ -40,6 +40,7 @@
     <string name="export_quality_optimal">Optimal</string>
     <string name="export_quality_lossless">lossless</string>
     <string name="export_quality_smaller">Smaller %1$d</string>
+    <string name="export_quality_level">Quality %1$d</string>
     <string name="export_save">Save as copy</string>
     <string name="export_save_detail">in %1$s</string>
     <string name="export_replace">Replace original</string>
@@ -81,7 +82,6 @@
     <string name="format_quality">Quality</string>
     <string name="format_quality_smaller_end">Smaller file</string>
     <string name="format_quality_better_end">Better quality</string>
-    <string name="format_quality_value">%1$d · %2$s</string>
     <string name="format_detail_join">%1$s · %2$s</string>
     <string name="format_hdr">Keep HDR</string>
     <string name="format_hdr_detail">Bright areas glow on HDR screens</string>
@@ -214,5 +214,5 @@
     <string name="tour_areas_title">Crop and filters</string>
     <string name="tour_areas_body">Switch here to adjust, filter, crop or turn your photo.</string>
     <string name="tour_done_body">Save, share or copy your edited photo.</string>
-    <string name="tour_settings_body">Choose copies, quality and language here. This tour is here too.</string>
+    <string name="tour_settings_body">Choose folder, quality and language here. This tour is here too.</string>
 </resources>

@@ -13,7 +13,8 @@
 Tap **Format and size** to change how the file is made. What you change here holds for this photo.
 
 - **Optimal** keeps the quality. The file is never larger than the original of the same format: if the first result would be larger, Fructus keeps the original bytes (when you changed nothing) or lowers the quality just enough, and says so. A PNG cannot get smaller without losing detail, so it may stay larger; the sheet tells you.
-- **Smaller** gives you a Quality slider from a smaller file to better quality.
+- **Smaller** sets the quality to 80.
+- **Quality** is the slider below: from 1 (smallest file) to 100. It uses exactly the value you set, and the sheet shows the size. PNG is always saved lossless, so the slider is off.
 - **Keep HDR** keeps the bright areas of an HDR photo glowing on HDR screens.
 - **Remove location** deletes the place the photo was taken. Other metadata, such as the date and the camera, is kept.
 
@@ -28,7 +29,7 @@ Tap the gear at the top of the editor. Each choice is kept at once and holds for
 | Setting | Choices |
 | --- | --- |
 | **Save copies to** | **An album of its own**, Pictures/Fructus (preset), or **With your camera photos**, DCIM/Camera |
-| **Preset for Save and share** | **Optimal** (preset) or **Smaller** with its Quality; **Remove location** (off) |
+| **Preset for Save and share** | **Optimal** (preset), **Smaller** or your own Quality; **Remove location** (off) |
 | **Language** | **System default** (preset), **English** or **Deutsch**; Android's app settings show the same choice |
 
 **Remove location** also applies when you share, copy or replace the original. A photo that names no place stays as it is.

@@ -13,9 +13,6 @@ data class Preferences(
     val quality: ExportQuality = ExportQuality.Optimal,
     val removeLocation: Boolean = false,
 ) {
-    /** The quality "Smaller" starts with. */
-    val smallerQuality: Int get() = (quality as? ExportQuality.Smaller)?.value ?: ExportOptions.DEFAULT_SMALLER
-
     /** What "Format and size" shows for a photo until the person changes it there. */
     val exportOptions: ExportOptions get() = ExportOptions(quality = quality, removeLocation = removeLocation)
 }
@@ -27,7 +24,7 @@ class Settings(context: Context) {
     fun load(): Preferences = Preferences(
         folder = CopyFolder.ofKey(read { getString(FOLDER, null) }),
         // 0 stands for Optimal.
-        quality = read { getInt(SMALLER, 0) }?.takeIf { it in 1..100 }?.let { ExportQuality.Smaller(it) } ?: ExportQuality.Optimal,
+        quality = read { getInt(QUALITY, 0) }?.takeIf { it in 1..100 }?.let { ExportQuality.Level(it) } ?: ExportQuality.Optimal,
         removeLocation = read { getBoolean(REMOVE_LOCATION, false) } ?: false,
     )
 
@@ -35,7 +32,7 @@ class Settings(context: Context) {
         // The Auto style of version 0.5.
         remove("auto_style")
         putString(FOLDER, next.folder.key)
-        putInt(SMALLER, (next.quality as? ExportQuality.Smaller)?.value ?: 0)
+        putInt(QUALITY, (next.quality as? ExportQuality.Level)?.value ?: 0)
         putBoolean(REMOVE_LOCATION, next.removeLocation)
     }
 
@@ -47,7 +44,8 @@ class Settings(context: Context) {
 
     private companion object {
         const val FOLDER = "copy_folder"
-        const val SMALLER = "smaller_quality"
+        /** The key of version 0.6, which knew one value beside Optimal. */
+        const val QUALITY = "smaller_quality"
         const val REMOVE_LOCATION = "remove_location"
     }
 }

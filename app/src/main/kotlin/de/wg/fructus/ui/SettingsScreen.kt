@@ -132,26 +132,32 @@ fun SettingsScreen(
                 }
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 Header(R.string.settings_export)
-                val smaller = preferences.quality as? ExportQuality.Smaller
+                val quality = preferences.quality
                 Column(Modifier.selectableGroup()) {
                     Choice(
-                        selected = smaller == null,
+                        selected = quality == ExportQuality.Optimal,
                         enabled = true,
                         title = stringResource(R.string.export_quality_optimal),
                         detail = stringResource(R.string.format_optimal_detail),
                         modifier = Modifier.testTag("quality-optimal"),
                     ) { onChoose(preferences.copy(quality = ExportQuality.Optimal)) }
                     Choice(
-                        selected = smaller != null,
+                        selected = quality == ExportQuality.SMALLER,
                         enabled = true,
                         title = stringResource(R.string.format_smaller),
                         detail = stringResource(R.string.settings_smaller_detail),
                         modifier = Modifier.testTag("quality-smaller"),
-                    ) { onChoose(preferences.copy(quality = ExportQuality.Smaller(preferences.smallerQuality))) }
+                    ) { onChoose(preferences.copy(quality = ExportQuality.SMALLER)) }
                 }
-                if (smaller != null) {
-                    QualitySlider(smaller.value, sizeText = null) { onChoose(preferences.copy(quality = ExportQuality.Smaller(it))) }
+                QualitySlider(sliderValue(quality, null), sizeText = null) {
+                    onChoose(preferences.copy(quality = ExportQuality.ofSlider(it, null)))
                 }
+                Text(
+                    stringResource(R.string.format_smaller_png),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 64.dp, end = 24.dp, top = 4.dp),
+                )
                 Toggle(
                     stringResource(R.string.format_location),
                     stringResource(R.string.settings_location_detail),

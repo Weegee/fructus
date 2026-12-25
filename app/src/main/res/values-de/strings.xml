@@ -38,6 +38,7 @@
     <string name="export_quality_optimal">Optimal</string>
     <string name="export_quality_lossless">verlustfrei</string>
     <string name="export_quality_smaller">Kleiner %1$d</string>
+    <string name="export_quality_level">Qualität %1$d</string>
     <string name="export_save">Als Kopie speichern</string>
     <string name="export_save_detail">in %1$s</string>
     <string name="export_replace">Original ersetzen</string>
@@ -79,7 +80,6 @@
     <string name="format_quality">Qualität</string>
     <string name="format_quality_smaller_end">Kleinere Datei</string>
     <string name="format_quality_better_end">Bessere Qualität</string>
-    <string name="format_quality_value">%1$d · %2$s</string>
     <string name="format_detail_join">%1$s · %2$s</string>
     <string name="format_hdr">HDR behalten</string>
     <string name="format_hdr_detail">Helle Stellen leuchten auf HDR-Bildschirmen</string>
@@ -197,5 +197,5 @@
     <string name="tour_areas_title">Zuschneiden und Filter</string>
     <string name="tour_areas_body">Wechsle hier zwischen Anpassen, Filtern, Zuschneiden und Drehen.</string>
     <string name="tour_done_body">Speichere, teile oder kopiere dein bearbeitetes Foto.</string>
-    <string name="tour_settings_body">Hier wählst du Kopien, Qualität und Sprache. Auch diese Einführung ist hier.</string>
+    <string name="tour_settings_body">Hier wählst du Ordner, Qualität und Sprache. Auch diese Einführung ist hier.</string>
 </resources>

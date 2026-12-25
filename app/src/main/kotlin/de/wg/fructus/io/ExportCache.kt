@@ -75,7 +75,7 @@ class ExportCache(
         !job.isCancelled && (!job.isCompleted || job.getCompleted().file != null)
 
     companion object {
-        /** Finished files kept for one edit: Optimal, two values of "Smaller" and one with another switch. */
+        /** Finished files kept for one edit: Optimal, "Smaller", one other slider value and one with another switch. */
         const val MAX_FILES = 4
 
         private const val PREFIX = "export-"

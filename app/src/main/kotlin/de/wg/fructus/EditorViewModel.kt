@@ -256,8 +256,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** The export the sheet acts on; it belongs to [exports], as does the one for the size of the other quality. */
     private var exportJob: Deferred<ExportOutcome>? = null
 
-    /** What the other quality was last exported with, while its size is wanted. */
-    private var otherOptions: ExportOptions? = null
+    /** The exports of the presets that are not picked, while their sizes are wanted. */
+    private var presets: List<ExportOptions> = emptyList()
     private val exports = ExportCache(::exportOf, ::deleteExport)
 
     /** The action that reads the file of an export at the moment; the file stays until it is through. */
@@ -551,8 +551,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (TrimAction.DROP_CACHES in actions) {
             thumbnails.clear()
             glThread.execute { renderer?.releasePreviewCaches() }
-            otherOptions = null
-            exportSheet = exportSheet?.copy(otherSizeText = null)
+            presets = emptyList()
             exports.trim(setOf(options), finished = 1)
         }
         if (TrimAction.SHRINK_PREVIEW in actions && originalBitmap != null && !trimmed) shrinkPreview()
@@ -944,7 +943,6 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             format = format,
             options = options,
             folder = preferences.folder,
-            smallerQuality = preferences.smallerQuality,
             sizeText = null,
             failed = false,
             replace = ReplaceState.Checking,
@@ -983,26 +981,31 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     }
 
     /**
-     * The page "Format and size" opened: export the other quality choice too, so that both
-     * show their size before the person picks.
+     * The page "Format and size" opened: export the presets that are not picked too, so that each
+     * shows its size before the person picks.
      */
     fun formatPageOpened() {
         val d = draft ?: return
-        val opts = otherChoice()
-        otherOptions = opts
-        val job = exports.get(editOf(d), opts)
-        exports.trim(setOf(options, opts))
-        viewModelScope.launch {
-            val file = job.await().file ?: return@launch
-            // A choice made meanwhile asks for another size.
-            if (otherOptions == opts) exportSheet = exportSheet?.copy(otherSizeText = sizeText(file.bytes))
+        val wanted = otherPresets()
+        presets = wanted
+        val jobs = wanted.map { it to exports.get(editOf(d), it) }
+        exports.trim((wanted + options).toSet())
+        jobs.forEach { (opts, job) ->
+            viewModelScope.launch {
+                val file = job.await().file ?: return@launch
+                // A choice made meanwhile asks for other sizes.
+                if (opts !in presets) return@launch
+                val size = sizeText(file.bytes)
+                exportSheet = exportSheet?.let {
+                    if (opts.quality == ExportQuality.Optimal) it.copy(optimalSizeText = size) else it.copy(smallerSizeText = size)
+                }
+            }
         }
     }
 
-    /** The quality that is not chosen, with the other options as they are. */
-    private fun otherChoice(): ExportOptions = options.copy(
-        quality = if (options.quality == ExportQuality.Optimal) ExportQuality.Smaller(preferences.smallerQuality) else ExportQuality.Optimal,
-    )
+    /** Optimal and Smaller as far as they are not picked, with the other options as they are. */
+    private fun otherPresets(): List<ExportOptions> =
+        listOf(ExportQuality.Optimal, ExportQuality.SMALLER).map { options.copy(quality = it) }.filter { it != options }
 
     fun closeExport() {
         exportSheet = null
@@ -1011,7 +1014,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private fun dropExports() {
         exports.clear()
         exportJob = null
-        otherOptions = null
+        presets = emptyList()
     }
 
     /** Drops the exports of the previous image, so nothing of them can be saved under the new one. */
@@ -1027,10 +1030,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         // Whether the original may be replaced can hang on it, when Android hides the location.
         val replaceChanged = next.removeLocation != options.removeLocation && exportSheet?.removesHidden == true
         options = next
-        exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false,
-            otherSizeText = if (qualityChanged) null else exportSheet?.otherSizeText)
-        // Known before the export starts: often the two only change places, and neither is to be stopped then.
-        if (qualityChanged) otherOptions = otherChoice()
+        exportSheet = exportSheet?.copy(options = next, sizeText = null, failed = false)
+        // Known before the export starts: often the picked one is among them, and none of them is to be stopped then.
+        if (qualityChanged) presets = otherPresets()
         startExport()
         if (replaceChanged) {
             exportSheet = exportSheet?.copy(replace = ReplaceState.Checking)
@@ -1290,7 +1292,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val d = draft ?: return
         val job = exports.get(editOf(d), options)
         exportJob = job
-        exports.trim(setOfNotNull(options, otherOptions))
+        exports.trim((presets + options).toSet())
         viewModelScope.launch {
             val outcome = job.await()
             // The export may go on as the other quality while the sheet acts on a new one.

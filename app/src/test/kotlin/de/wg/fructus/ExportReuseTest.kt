@@ -12,6 +12,7 @@ import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.io.TrimPlan
 import de.wg.fructus.io.ExportOptions
+import de.wg.fructus.ui.ExportSheetState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,14 +62,19 @@ class ExportReuseTest {
         return model
     }
 
-    /** Runs [block], waits until both sizes are there and returns how many full-size pictures it took. */
+    /** Runs [block], waits until the sizes are there and returns how many full-size pictures it took. */
     private fun rendersOf(model: EditorViewModel, other: Boolean = true, block: () -> Unit): Int {
         val before = renders.get()
         block()
-        waitFor("the sizes") { model.exportSheet?.let { it.sizeText != null && (!other || it.otherSizeText != null) } == true }
+        waitFor("the sizes") { model.exportSheet?.let { it.sizeText != null && (!other || presetSizes(it)) } == true }
         repeat(5) { turn() }
         return renders.get() - before
     }
+
+    /** The sizes of the presets that are not picked. */
+    private fun presetSizes(sheet: ExportSheetState): Boolean =
+        (sheet.options.quality == ExportQuality.Optimal || sheet.optimalSizeText != null) &&
+            (sheet.options.quality == ExportQuality.SMALLER || sheet.smallerSizeText != null)
 
     private fun exportFiles() = File(app.cacheDir, "export").listFiles().orEmpty().map { it.name }.sorted()
 
@@ -79,7 +85,7 @@ class ExportReuseTest {
         assertEquals("open the sheet", 1, rendersOf(model, other = false) { model.openExport() })
         assertEquals("open Format and size", 1, rendersOf(model) { model.formatPageOpened() })
         val optimal = model.exportSheet!!.options
-        fun smaller(value: Int) = optimal.copy(quality = ExportQuality.Smaller(value))
+        fun smaller(value: Int) = optimal.copy(quality = ExportQuality.Level(value))
         fun pick(options: ExportOptions) = rendersOf(model) { model.setOptions(options) }
         assertEquals("Smaller, whose size is on screen", 0, pick(smaller(80)))
         assertEquals("80 to 70", 1, pick(smaller(70)))
@@ -97,7 +103,7 @@ class ExportReuseTest {
         waitFor("the files of the edit before are gone") { exportFiles().size == 1 }
     }
 
-    /** A choice made while the other size is still being worked out must not show that size as its own. */
+    /** A choice made while another size is still being worked out must not show that size as its own. */
     @Test
     fun aQuickChangeShowsTheSizeOfWhatIsChosen() {
         val model = open()
@@ -105,9 +111,9 @@ class ExportReuseTest {
         model.openExport()
         model.formatPageOpened()
         val optimal = model.exportSheet!!.options
-        model.setOptions(optimal.copy(quality = ExportQuality.Smaller(80)))
+        model.setOptions(optimal.copy(quality = ExportQuality.Level(80)))
         model.setOptions(optimal)
-        waitFor("the sizes") { model.exportSheet?.let { it.sizeText != null && it.otherSizeText != null } == true }
+        waitFor("the sizes") { model.exportSheet?.let { it.sizeText != null && it.smallerSizeText != null } == true }
         assertEquals(optimal, model.exportSheet!!.options)
         assertEquals(2, renders.get())
     }

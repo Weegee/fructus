@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.ModalBottomSheetProperties
 import de.wg.fructus.R
+import de.wg.fructus.core.codec.EncodeSpec
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.codec.SizeNote
@@ -106,8 +107,6 @@ data class ExportSheetState(
     val busy: Boolean,
     /** Where "Save as copy" puts the file. */
     val folder: CopyFolder = CopyFolder.DEFAULT,
-    /** The quality "Smaller" starts with. */
-    val smallerQuality: Int = ExportOptions.DEFAULT_SMALLER,
     val originalSizeText: String? = null,
     /** The source has a gainmap that the export can keep. */
     val canKeepHdr: Boolean = false,
@@ -115,8 +114,9 @@ data class ExportSheetState(
     val hasLocation: Boolean = false,
     /** Android hides the location of the source, and the settings say to remove it: the switch is there too. */
     val removesHidden: Boolean = false,
-    /** Size of the quality choice that is not picked, once known ("Format and size"). */
-    val otherSizeText: String? = null,
+    /** Sizes of the presets "Optimal" and "Smaller" where they are not picked, once known ("Format and size"). */
+    val optimalSizeText: String? = null,
+    val smallerSizeText: String? = null,
     /** Why the export failed, when it did; picks the line the sheet shows. */
     val failure: FailureKind? = null,
     /** What the rule "Optimal is never larger than the original" did to the finished file. */
@@ -293,7 +293,8 @@ private fun qualityLabel(state: ExportSheetState): String {
     val q = state.options.quality
     val format = state.format?.exportFormat ?: ImageFormat.JPEG
     return when {
-        q is ExportQuality.Smaller && format != ImageFormat.PNG -> stringResource(R.string.export_quality_smaller, q.value)
+        q == ExportQuality.SMALLER && format != ImageFormat.PNG -> stringResource(R.string.export_quality_smaller, ExportQuality.SMALLER.value)
+        q is ExportQuality.Level && format != ImageFormat.PNG -> stringResource(R.string.export_quality_level, q.value)
         format == ImageFormat.JPEG -> stringResource(R.string.export_quality_optimal)
         else -> stringResource(R.string.export_quality_lossless)
     }
@@ -363,35 +364,40 @@ private fun FormatPage(state: ExportSheetState, onOptions: (ExportOptions) -> Un
         val same = if (state.format == ImageFormat.HEIF) stringResource(R.string.format_heic) else stringResource(R.string.format_same, format.label())
         // The original's size appears once here; each option carries its own size in its detail line.
         Note(state.originalSizeText?.let { stringResource(R.string.format_detail_join, same, it) } ?: same)
-        val smallerOk = format != ImageFormat.PNG
-        val smaller = (options.quality as? ExportQuality.Smaller)?.takeIf { smallerOk }
+        // PNG has no lossy mode: it is Optimal whatever is stored.
+        val png = format == ImageFormat.PNG
+        val picked = if (png) ExportQuality.Optimal else options.quality
         val calculating = stringResource(R.string.export_size_calculating)
-        // sizeText belongs to the picked option, otherSizeText to the other one.
-        val optimalSize = (if (smaller == null) state.sizeText else state.otherSizeText) ?: calculating
-        val smallerSize = (if (smaller != null) state.sizeText else state.otherSizeText)
-        val smallerQuality = smaller?.value ?: state.smallerQuality
+        // The picked preset shows the size of the finished export, the other one its own.
+        val optimalSize = (if (picked == ExportQuality.Optimal) state.sizeText ?: state.optimalSizeText else state.optimalSizeText) ?: calculating
+        val smallerSize = if (picked == ExportQuality.SMALLER) state.sizeText ?: state.smallerSizeText else state.smallerSizeText
         Column(Modifier.selectableGroup()) {
             Choice(
-                selected = smaller == null,
+                selected = picked == ExportQuality.Optimal,
                 enabled = true,
                 title = stringResource(R.string.export_quality_optimal),
                 detail = stringResource(R.string.format_detail_join, stringResource(R.string.format_optimal_detail), optimalSize),
             ) { onOptions(options.copy(quality = ExportQuality.Optimal)) }
             Choice(
-                selected = smaller != null,
-                enabled = smallerOk,
+                selected = picked == ExportQuality.SMALLER,
+                enabled = !png,
                 title = stringResource(R.string.format_smaller),
-                detail = if (!smallerOk) stringResource(R.string.format_smaller_png)
+                detail = if (png) stringResource(R.string.format_smaller_png)
                 else stringResource(
                     R.string.format_detail_join,
                     stringResource(R.string.format_smaller_detail),
-                    smallerSize?.let { stringResource(R.string.format_smaller_size, it, smallerQuality) } ?: calculating,
+                    smallerSize?.let { stringResource(R.string.format_smaller_size, it, ExportQuality.SMALLER.value) } ?: calculating,
                 ),
-            ) { onOptions(options.copy(quality = ExportQuality.Smaller(state.smallerQuality))) }
+            ) { onOptions(options.copy(quality = ExportQuality.SMALLER)) }
         }
-        if (smaller != null) {
-            QualitySlider(smaller.value, state.sizeText ?: calculating) { onOptions(options.copy(quality = ExportQuality.Smaller(it))) }
-        }
+        // Lossless Optimal (PNG, WebP) stands at the better end of the slider and says so instead of a number.
+        val lossless = picked == ExportQuality.Optimal && format != ImageFormat.JPEG
+        QualitySlider(
+            value = sliderValue(picked, format),
+            sizeText = state.sizeText ?: calculating,
+            valueText = if (lossless) stringResource(R.string.export_quality_lossless) else null,
+            enabled = !png,
+        ) { onOptions(options.copy(quality = ExportQuality.ofSlider(it, format))) }
         // A divider with nothing below reads as cut-off content, so it only separates the toggles.
         if (state.canKeepHdr || state.hasLocation || state.removesHidden) HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         if (state.canKeepHdr) {
@@ -438,9 +444,22 @@ internal fun Choice(selected: Boolean, enabled: Boolean, title: String, detail: 
     }
 }
 
+/** Where the slider stands for [quality] of a photo exported as [format], null when no photo is open. */
+internal fun sliderValue(quality: ExportQuality, format: ImageFormat?): Int = when (quality) {
+    is ExportQuality.Level -> quality.value
+    ExportQuality.Optimal -> if (format == null || format == ImageFormat.JPEG) EncodeSpec.OPTIMAL_JPEG_QUALITY else 100
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun QualitySlider(value: Int, sizeText: String?, onChange: (Int) -> Unit) {
+internal fun QualitySlider(
+    value: Int,
+    sizeText: String?,
+    /** Stands for the number while the slider rests at [value]. */
+    valueText: String? = null,
+    enabled: Boolean = true,
+    onChange: (Int) -> Unit,
+) {
     // The export runs again only on release; dragging just moves the number.
     // The state runs from 0 to 1 like the editor's sliders; 98 steps give the values 1 to 100.
     val state = remember(value) { SliderState(value = (value - 1) / 99f, steps = 98) }
@@ -451,12 +470,19 @@ internal fun QualitySlider(value: Int, sizeText: String?, onChange: (Int) -> Uni
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             // The value and, for an open photo, the live size of that value, side by side.
-            Text(if (sizeText == null) "$shown" else stringResource(R.string.format_quality_value, shown, sizeText), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            val number = valueText?.takeIf { shown == value } ?: "$shown"
+            Text(if (sizeText == null) number else stringResource(R.string.format_detail_join, number, sizeText),
+                style = MaterialTheme.typography.labelLarge, color = colors.primary.copy(alpha = if (enabled) 1f else 0.38f))
         }
         Slider(
             state = state,
+            enabled = enabled,
             onValueChange = { state.value = it },
-            onValueChangeFinished = { onChange((1 + state.value * 99).roundToInt().coerceIn(1, 100)) },
+            // A touch that moves nothing changes nothing: lossless WebP stands at 100 and must not become lossy 100 by it.
+            onValueChangeFinished = {
+                val next = (1 + state.value * 99).roundToInt().coerceIn(1, 100)
+                if (next != value) onChange(next)
+            },
             modifier = Modifier.testTag("quality").semantics { contentDescription = label },
             track = { _ ->
                 // Same track as the editor's sliders: the outline role keeps 3:1 against the surface.
@@ -465,7 +491,8 @@ internal fun QualitySlider(value: Int, sizeText: String?, onChange: (Int) -> Uni
                     val h = 6.dp.toPx()
                     val t = 2.dp.toPx()
                     drawRoundRect(colors.outline, Offset(0f, (size.height - t) / 2), Size(size.width, t), CornerRadius(t / 2))
-                    drawRoundRect(colors.primary, Offset(0f, (size.height - h) / 2), Size(pos * size.width, h), CornerRadius(h / 2))
+                    val bar = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f)
+                    drawRoundRect(bar, Offset(0f, (size.height - h) / 2), Size(pos * size.width, h), CornerRadius(h / 2))
                 }
             },
         )

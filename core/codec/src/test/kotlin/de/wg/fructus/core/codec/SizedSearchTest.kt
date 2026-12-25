@@ -209,7 +209,7 @@ class SizedSearchTest {
     @Test
     fun smallerIsThePersonsChoiceAndNotSearched() {
         val fake = Fake(::jpegSize)
-        val (result, _) = run(fake, ImageFormat.JPEG, limit = 100, quality = ExportQuality.Smaller(60))
+        val (result, _) = run(fake, ImageFormat.JPEG, limit = 100, quality = ExportQuality.Level(60))
         assertEquals(SizeNote.NONE, result.note)
         assertEquals(1, fake.encoded.size)
         assertEquals(60, fake.encoded.single().quality)

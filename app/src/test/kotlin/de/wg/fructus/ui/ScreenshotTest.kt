@@ -164,7 +164,7 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
     fun settingsSmallerEnglish360() = shootSettings("settings-smaller-en-360", dark = false,
-        preferences = Preferences(CopyFolder.CAMERA, ExportQuality.Smaller(80), removeLocation = true))
+        preferences = Preferences(CopyFolder.CAMERA, ExportQuality.SMALLER, removeLocation = true))
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun settingsLight448() = shootSettings("settings-light-448", dark = false)
@@ -351,13 +351,20 @@ class ScreenshotTest {
     /** The export sheet over the editor; a sheet is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)
     private fun shootSheet(name: String, dark: Boolean, fontScale: Float = 1f, screenshot: Boolean = false, formatPage: Boolean = false,
-        failure: FailureKind? = null, note: SizeNote = SizeNote.NONE,
+        failure: FailureKind? = null, note: SizeNote = SizeNote.NONE, quality: ExportQuality = ExportQuality.Optimal,
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
         val state = ExportSheetState(
             format = if (screenshot) ImageFormat.PNG else ImageFormat.JPEG,
-            options = ExportOptions(),
-            sizeText = if (failure != null) null else if (screenshot) "1,4\u00A0MB" else "4,2\u00A0MB",
+            options = ExportOptions(quality = quality),
+            sizeText = when {
+                failure != null -> null
+                screenshot -> "1,4\u00A0MB"
+                quality == ExportQuality.Optimal -> "4,2\u00A0MB"
+                quality == ExportQuality.SMALLER -> "1,6\u00A0MB"
+                else -> "1,1\u00A0MB"
+            },
+            optimalSizeText = if (quality == ExportQuality.Optimal) null else "4,2\u00A0MB",
             failed = failure != null,
             failure = failure,
             note = note,
@@ -367,7 +374,7 @@ class ScreenshotTest {
             originalSizeText = if (screenshot) "1,1\u00A0MB" else "3,8\u00A0MB",
             canKeepHdr = !screenshot,
             hasLocation = !screenshot,
-            otherSizeText = if (screenshot) null else "1,6\u00A0MB",
+            smallerSizeText = if (screenshot) null else "1,6\u00A0MB",
         )
         compose.setContent {
             FructusTheme(dark = dark) {
@@ -397,6 +404,18 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
     fun formatFont200at360() = shootSheet("format-font200-360", dark = false, fontScale = 2f, formatPage = true)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun formatSmallerLight448() = shootSheet("format-smaller-light-448", dark = false, formatPage = true, quality = ExportQuality.SMALLER)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun formatSmallerDark448() = shootSheet("format-smaller-dark-448", dark = true, formatPage = true, quality = ExportQuality.SMALLER)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun formatFreeLight448() = shootSheet("format-free-light-448", dark = false, formatPage = true, quality = ExportQuality.Level(63))
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun formatFreeDark448() = shootSheet("format-free-dark-448", dark = true, formatPage = true, quality = ExportQuality.Level(63))
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun startLight448() = shoot("start-light-448", dark = false) { start(withDraft = true) }

@@ -104,7 +104,7 @@ class SizedExportTest {
     fun smallerIsThePersonsChoiceAndNotCapped() {
         val b = bitmap(64)
         val target = File(dir, "smaller.png")
-        val result = SizedExport.export(ByteArray(100), image(b), ExportQuality.Smaller(50), target, "Fructus test")
+        val result = SizedExport.export(ByteArray(100), image(b), ExportQuality.Level(50), target, "Fructus test")
         // PNG has no lossy mode, so Smaller stays lossless and larger than this tiny "original": no cap applies.
         assertEquals(SizeNote.NONE, result.note)
     }

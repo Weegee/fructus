@@ -29,7 +29,7 @@ class SizedResult(val bytes: Long, val note: SizeNote)
  * For [ExportQuality.Optimal] in the format of the source, a result larger than the source is replaced by the
  * highest JPEG or lossy WebP quality that fits ([SizeCap]), by a PNG deflated at level 9, or, when nothing was
  * edited and nothing is to be removed, by the original bytes. HEIC sources become JPEG and are not compared: the
- * formats differ. "Smaller" is the person's own choice and is not limited.
+ * formats differ. A slider value ([ExportQuality.Level]) is the person's own choice and is not limited.
  */
 object SizedExport {
     /** Most times the search is run again because the metadata took more bytes than it predicted. */
