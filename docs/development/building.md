@@ -60,9 +60,9 @@ view; the tests in `app/src/test/.../ScreenshotTest.kt` list the states.
 
 ## CI
 
-`.github/workflows/build.yml` runs `make build`, `make test`, `make lint` and `make release-smoke` on every push to
-`master` and every pull request, and `make lint-workflows` in a second job. It installs the SDK packages with the same
-setup script. `.github/workflows/release.yml` signs and attaches the APK when a release is published (see
+Pushes are not built at GitHub: run `make check` before you push. `.github/workflows/build.yml` runs `make build`,
+`make test`, `make lint` and `make release-smoke` on every pull request and when started by hand, and
+`make lint-workflows` in a second job. It installs the SDK packages with the same setup script. `.github/workflows/release.yml` signs and attaches the APK when a release is published (see
 [release.md](release.md)). Every action is pinned to a commit SHA with its tag as a comment; look a new one up with
 `gh api repos/OWNER/REPO/git/ref/tags/TAG`, and resolve annotated tags to their commit.
 

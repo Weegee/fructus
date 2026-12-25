@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: build
 
+# Pushes are not built here: `make check` runs on a machine of the owner.
 on:
-  push:
-    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
