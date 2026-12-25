@@ -65,4 +65,9 @@ The debug APK is then in `app/build/outputs/apk/debug/app-debug.apk`. Tests, lin
 release build and the modules are in [docs/development/building.md](docs/development/building.md);
 how a release is made is in [docs/development/release.md](docs/development/release.md).
 
+## Made with an LLM
+
+Claude, a large language model (LLM) from Anthropic, wrote the code, tests and documentation of
+this project. The maintainer set the direction and made the decisions.
+
 License: GPL-3.0-or-later, see [LICENSE](LICENSE).
