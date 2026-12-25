@@ -177,6 +177,9 @@
     <string name="settings_smaller_detail">Kleinere Datei, kann feine Details kosten</string>
     <string name="settings_location_detail">Beim Speichern, Teilen, Kopieren und Ersetzen</string>
     <string name="settings_export_note">Für ein einzelnes Foto: Tippe auf Fertig, dann auf Format und Größe.</string>
+    <string name="settings_language">Sprache</string>
+    <string name="language_system">Wie das System</string>
+    <string name="language_cancel">Abbrechen</string>
     <!-- Introduction tour (house HIG): at most 15 words per sentence. -->
     <string name="tour_title">Einführung</string>
     <string name="tour_replay_line">Die wichtigsten Bedienelemente noch einmal ansehen</string>
@@ -194,5 +197,5 @@
     <string name="tour_areas_title">Zuschneiden und Filter</string>
     <string name="tour_areas_body">Wechsle hier zwischen Anpassen, Filtern, Zuschneiden und Drehen.</string>
     <string name="tour_done_body">Speichere, teile oder kopiere dein bearbeitetes Foto.</string>
-    <string name="tour_settings_body">Wähle, wohin Kopien kommen und wie Fotos gespeichert werden. Auch diese Einführung ist hier.</string>
+    <string name="tour_settings_body">Hier wählst du Kopien, Qualität und Sprache. Auch diese Einführung ist hier.</string>
 </resources>

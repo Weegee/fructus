@@ -30,8 +30,10 @@ android {
     }
     ndkVersion = providers.gradleProperty("fructus.ndkVersion").get()
     androidResources {
-        // The languages of res/values*; without this the APK carries about 80 more from the libraries.
-        localeFilters += listOf("en", "de")
+        // The app's languages, listed once in res/xml/locales_config.xml; without this the APK carries about 80 more
+        // from the libraries.
+        val locales = providers.fileContents(layout.projectDirectory.file("src/main/res/xml/locales_config.xml")).asText.get()
+        localeFilters += Regex("<locale android:name=\"([^\"]+)\"").findAll(locales).map { it.groupValues[1] }
     }
     defaultConfig {
         applicationId = "de.wg.fructus"

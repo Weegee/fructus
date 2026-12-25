@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // A recreated activity (rotation, process death) already holds its image in the draft.
-        if (savedInstanceState == null) openFrom(intent)
+        if (savedInstanceState == null) openFrom(intent) else model.onRecreated()
         chooseDebugPreviewPath(intent)
         setContent { FructusTheme { FructusApp(model, tourModel.tour, ::tourAllowed, ::returnResult, ::leaveEditor) } }
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.ui
 
+import android.app.LocaleManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,14 +23,17 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.edit.Adjustment
 import de.wg.fructus.core.io.CopyFolder
+import de.wg.fructus.io.AppLanguage
 import de.wg.fructus.io.Preferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -102,6 +106,36 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertEquals(false, settingsOpen)
+    }
+
+    /** The choice is Android's own per-app language: the row reads it from there. */
+    @Test
+    fun theLanguageIsChosenInADialog() {
+        val locales = compose.activity.getSystemService(LocaleManager::class.java)
+        settingsOpen = true
+        compose.onNodeWithTag("language").performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("System default").assertExists()
+        compose.onNodeWithTag("language").performClick()
+        compose.onNodeWithTag("language-system").assertIsSelected()
+        compose.onNodeWithText("English").assertExists()
+        compose.onNodeWithText("Deutsch").performClick()
+        compose.waitForIdle()
+        assertEquals("de", locales.applicationLocales.toLanguageTags())
+        compose.onNodeWithTag("language-de").assertDoesNotExist()
+        compose.onNodeWithText("Deutsch").assertExists()
+        compose.onNodeWithTag("language").performClick()
+        compose.onNodeWithTag("language-de").assertIsSelected()
+        compose.onNodeWithTag("language-system").performClick()
+        compose.waitForIdle()
+        assertTrue(locales.applicationLocales.isEmpty)
+        compose.onNodeWithText("System default").assertExists()
+    }
+
+    /** One list of languages, read from the file Android's settings use. */
+    @Test
+    fun theOfferedLanguagesAreThoseOfTheLocaleConfig() {
+        assertEquals(listOf("en", "de"), AppLanguage.offered(compose.activity))
+        assertEquals(listOf("English", "Deutsch"), AppLanguage.offered(compose.activity).map(AppLanguage::nameOf))
     }
 
     /** Back leads from the page into the editor as it was: tool and values stay. */

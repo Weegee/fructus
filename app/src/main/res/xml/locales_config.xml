@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The one list of the app's languages: the settings page, Android's settings and the build read it. A new language
+     is a line here and its res/values-xx folder. -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
     <locale android:name="de" />

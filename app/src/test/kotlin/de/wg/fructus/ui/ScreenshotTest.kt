@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -143,8 +144,23 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "de-w800dp-h360dp-land-xhdpi")
     fun autoLandscapeFont200Scrolled() = shootAuto("auto-landscape-font200-800-scrolled", dark = false, fontScale = 2f, scrollToAuto = true)
 
-    private fun shootSettings(name: String, dark: Boolean, fontScale: Float = 1f, preferences: Preferences = Preferences()) =
-        shoot(name, dark, fontScale) { SettingsScreen(preferences, onChoose = {}, onBack = {}) }
+    private fun shootSettings(name: String, dark: Boolean, fontScale: Float = 1f, preferences: Preferences = Preferences(),
+    ) = shoot(name, dark, fontScale) { SettingsScreen(preferences, onChoose = {}, onBack = {}) }
+
+    /** The language dialog is its own window, so the whole screen is captured. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootLanguage(name: String, dark: Boolean, row: String) {
+        compose.setContent { FructusTheme(dark = dark) { SettingsScreen(Preferences(), onChoose = {}, onBack = {}) } }
+        compose.onNodeWithText(row).performScrollTo().performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun languageLight448() = shootLanguage("language-light-448", dark = false, row = "Sprache")
+
+    @Test @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    fun languageEnglishDark360() = shootLanguage("language-en-dark-360", dark = true, row = "Language")
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
     fun settingsSmallerEnglish360() = shootSettings("settings-smaller-en-360", dark = false,

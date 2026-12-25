@@ -194,6 +194,9 @@
     <string name="settings_smaller_detail">Smaller file, may cost fine detail</string>
     <string name="settings_location_detail">Whether you save, share, copy or replace</string>
     <string name="settings_export_note">To change this for one photo, tap Done, then tap Format and size.</string>
+    <string name="settings_language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_cancel">Cancel</string>
     <!-- Introduction tour (house HIG): at most 15 words per sentence. -->
     <string name="tour_title">Tour</string>
     <string name="tour_replay_line">See the main controls again</string>
@@ -211,5 +214,5 @@
     <string name="tour_areas_title">Crop and filters</string>
     <string name="tour_areas_body">Switch here to adjust, filter, crop or turn your photo.</string>
     <string name="tour_done_body">Save, share or copy your edited photo.</string>
-    <string name="tour_settings_body">Choose where copies go and how photos are saved. This tour is here too.</string>
+    <string name="tour_settings_body">Choose copies, quality and language here. This tour is here too.</string>
 </resources>

@@ -664,6 +664,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
     }
 
+    /** The activity is new, for one after a change of language: the draft card holds a formatted date. */
+    fun onRecreated() {
+        if (screen == Screen.START) refreshCard()
+    }
+
     private fun refreshCard() {
         val d = draft ?: run { draftCard = null; return }
         viewModelScope.launch {

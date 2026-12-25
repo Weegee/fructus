@@ -3,37 +3,49 @@ package de.wg.fructus.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -46,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import de.wg.fructus.R
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.io.CopyFolder
+import de.wg.fructus.io.AppLanguage
 import de.wg.fructus.io.Preferences
 
 /**
@@ -76,12 +89,18 @@ fun WithSettings(
 }
 
 /**
- * One page: where copies go, how an export starts, and the way back to the tour. Every choice is kept at once. It is
- * the start value of the export sheet, where one photo can differ. Which settings exist and why:
+ * One page: where copies go, how an export starts, the language, and the way back to the tour. Every choice is kept
+ * at once. The export settings are the start values of the export sheet, where one photo can differ. Which settings
+ * exist and why:
  * docs/development/decisions/settings.md.
  */
 @Composable
-fun SettingsScreen(preferences: Preferences, onChoose: (Preferences) -> Unit, onBack: () -> Unit, onTour: () -> Unit = {}) {
+fun SettingsScreen(
+    preferences: Preferences,
+    onChoose: (Preferences) -> Unit,
+    onBack: () -> Unit,
+    onTour: () -> Unit = {},
+) {
     val title = stringResource(R.string.settings_title)
     // A keyboard starts on the page; in touch mode the request does nothing.
     val start = remember { FocusRequester() }
@@ -146,15 +165,9 @@ fun SettingsScreen(preferences: Preferences, onChoose: (Preferences) -> Unit, on
                     modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp),
                 )
                 HorizontalDivider()
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onTour)
-                        .testTag("tour-replay").padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(stringResource(R.string.tour_title), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.tour_replay_line), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                LanguageRow()
+                Entry(stringResource(R.string.tour_title), stringResource(R.string.tour_replay_line),
+                    Modifier.testTag("tour-replay"), onClick = onTour)
             }
         }
     }
@@ -167,6 +180,57 @@ private fun Header(@StringRes text: Int) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+    )
+}
+
+/** A row that opens something: what it is and, below, what is chosen. */
+@Composable
+private fun Entry(title: String, detail: String, modifier: Modifier = Modifier, warning: String? = null, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onClick)
+            .then(modifier).padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (warning != null) Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** The app's language; a tap opens the choice. What it shows is read from Android, never kept here. */
+@Composable
+private fun LanguageRow() {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    var chosen by remember(configuration) { mutableStateOf(AppLanguage.chosen(context)) }
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val system = stringResource(R.string.language_system)
+    Entry(stringResource(R.string.settings_language), chosen?.let(AppLanguage::nameOf) ?: system, Modifier.testTag("language")) { asking = true }
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(stringResource(R.string.settings_language)) },
+        text = {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                (listOf(null) + AppLanguage.offered(context)).forEach { tag ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .selectable(tag == chosen, role = Role.RadioButton) {
+                                asking = false
+                                AppLanguage.choose(context, tag)
+                                chosen = AppLanguage.chosen(context)
+                            }
+                            .testTag("language-" + (tag ?: "system")),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = tag == chosen, onClick = null)
+                        Spacer(Modifier.size(16.dp))
+                        Text(tag?.let(AppLanguage::nameOf) ?: system, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.language_cancel)) } },
     )
 }
 

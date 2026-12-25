@@ -29,6 +29,7 @@ Tap the gear at the top of the editor. Each choice is kept at once and holds for
 | --- | --- |
 | **Save copies to** | **An album of its own**, Pictures/Fructus (preset), or **With your camera photos**, DCIM/Camera |
 | **Preset for Save and share** | **Optimal** (preset) or **Smaller** with its Quality; **Remove location** (off) |
+| **Language** | **System default** (preset), **English** or **Deutsch**; Android's app settings show the same choice |
 
 **Remove location** also applies when you share, copy or replace the original. A photo that names no place stays as it is.
 
