@@ -52,13 +52,16 @@ class SettingsScreenTest {
     private var preferences by mutableStateOf(Preferences())
     private var settingsOpen by mutableStateOf(false)
     private var taps = 0
+    private var picks = 0
+    private var folderAvailable by mutableStateOf(true)
 
     @Before
     fun show() {
         val photo = samplePhoto().asImageBitmap()
         compose.setContent {
             FructusTheme(dark = false) {
-                WithSettings(settingsOpen, preferences, onChoose = { preferences = it }, onClose = { settingsOpen = false }) {
+                WithSettings(settingsOpen, preferences, onChoose = { preferences = it }, onClose = { settingsOpen = false },
+                    folderAvailable = folderAvailable, onPickFolder = { picks++ }) {
                     EditorScreen(controller, photo, photo, onClose = {}, onDone = {}, onAuto = { taps++ }, onSettings = { settingsOpen = true })
                 }
             }
@@ -114,6 +117,32 @@ class SettingsScreenTest {
         compose.waitForIdle()
     }
 
+    @Test
+    fun theFolderRowNamesTheFolderAndOpensThePicker() {
+        settingsOpen = true
+        compose.onNodeWithTag("folder").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, picks)
+        compose.onNodeWithText("Pictures/Fructus").assertExists()
+        compose.onNodeWithTag("folder-default").assertDoesNotExist()
+        preferences = preferences.copy(folder = CopyFolder.Picked("content://test/tree/trips", "Pictures/Trips"))
+        compose.onNodeWithText("Pictures/Trips").assertExists()
+        compose.onNodeWithText("Not available, so copies go to Pictures/Fructus.").assertDoesNotExist()
+        folderAvailable = false
+        compose.onNodeWithText("Not available, so copies go to Pictures/Fructus.").assertExists()
+        compose.onNodeWithText("Use Pictures/Fructus").performClick()
+        assertEquals(CopyFolder.Fructus, preferences.folder)
+        compose.onNodeWithTag("folder-default").assertDoesNotExist()
+    }
+
+    /** A phone that saves beside the camera photos keeps doing so, and the row shows it. */
+    @Test
+    fun theCameraFolderOfVersion06IsShownWithTheWayBack() {
+        preferences = Preferences(CopyFolder.Camera)
+        settingsOpen = true
+        compose.onNodeWithText("DCIM/Camera").assertExists()
+        compose.onNodeWithTag("folder-default").assertExists()
+    }
+
     /** The choice is Android's own per-app language: the row reads it from there. */
     @Test
     fun theLanguageIsChosenInADialog() {
@@ -152,11 +181,11 @@ class SettingsScreenTest {
         compose.onNodeWithTag("settings").performClick()
         compose.waitForIdle()
         assertEquals(true, settingsOpen)
-        compose.onNodeWithTag("folder-fructus").assertExists()
+        compose.onNodeWithTag("folder").assertExists()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         assertEquals(false, settingsOpen)
-        compose.onNodeWithTag("folder-fructus").assertDoesNotExist()
+        compose.onNodeWithTag("folder").assertDoesNotExist()
         compose.onNodeWithTag("auto").assertExists()
         assertEquals(1, controller.live[Adjustment.CONTRAST])
         assertEquals(Adjustment.CONTRAST, controller.selected)

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.codec.ImageFormat
 import de.wg.fructus.core.io.Blocked
+import de.wg.fructus.core.io.CopyFolder
 import de.wg.fructus.io.ExportOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -194,6 +195,13 @@ class ExportSheetTest {
         compose.onNodeWithTag("quality").performSemanticsAction(SemanticsActions.SetProgress) { it(96f / 99f) }
         compose.waitForIdle()
         assertEquals(ExportQuality.Level(97), options.quality)
+    }
+
+    @Test
+    fun aMissingFolderIsNamedWithWhereTheCopyGoes() {
+        val folder = CopyFolder.Picked("content://test/tree/trips", "DCIM/Trips")
+        compose.setContent { FructusTheme { ExportSheet(state().copy(folder = folder, folderAvailable = false), ExportActions()) } }
+        compose.onNodeWithText("in Pictures/Fructus, because DCIM/Trips is unavailable").assertIsDisplayed()
     }
 
     @Test

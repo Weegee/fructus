@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import de.wg.fructus.core.io.IncomingIntent
 import de.wg.fructus.core.io.Via
+import de.wg.fructus.io.PickedFolders
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.ui.EditorScreen
 import de.wg.fructus.ui.ExportActions
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         model.checkSession()
         model.restoreAfterTrim()
+        model.checkFolder()
     }
 
     /** Android wants memory back (T-MEM-2): the view model lets go of what it can make again and saves the draft. */
@@ -142,6 +144,8 @@ private fun FructusApp(
     val photoAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         model.onPhotoAccessResult(result.values.any { it })
     }
+    // Android's folder picker: the grant covers the picked folder only and needs no permission.
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> model.pickFolder(uri) }
     val context = LocalContext.current
     val request = model.systemRequest
     LaunchedEffect(request) {
@@ -175,7 +179,7 @@ private fun FructusApp(
     val saved = model.lastSaved
     LaunchedEffect(saved) { if (saved != null) onSaved(saved) }
     val message = model.message
-    val text = message?.let { stringResource(it) }
+    val text = message?.let { stringResource(it, *model.messageArgs.toTypedArray()) }
     val undo = stringResource(R.string.editor_undo)
     val choosePhoto = stringResource(R.string.start_pick_photo)
     // Showing runs in its own scope: clearing the message restarts this effect, which would
@@ -232,7 +236,15 @@ private fun FructusApp(
             val ready = model.original != null
             LaunchedEffect(ready) { if (ready && tourAllowed()) tour.startAutomatic() }
             val replayTour = { model.closeSettings(); tour.replay() }
-            WithSettings(model.settingsOpen, model.preferences, model::choose, model::closeSettings, replayTour) {
+            val chooseFolder: () -> Unit = {
+                try {
+                    pickFolder.launch(PickedFolders.startAt(model.preferences.folder))
+                } catch (e: ActivityNotFoundException) {
+                    // A phone without Android's file picker: the folder stays as it is.
+                }
+            }
+            WithSettings(model.settingsOpen, model.preferences, model::choose, model::closeSettings, replayTour,
+                folderAvailable = model.folderAvailable, onPickFolder = chooseFolder) {
                 TourHost(tour, onLeftEarly = { model.message = R.string.tour_left_hint }) {
                     EditorScreen(
                         controller = model.controller,

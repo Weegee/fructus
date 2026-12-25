@@ -19,14 +19,15 @@ class SettingsTest {
     @Test
     fun withoutAChoiceAnExportIsWhatItWasBefore() {
         val preferences = Settings(context).load()
-        assertEquals(Preferences(CopyFolder.FRUCTUS, ExportQuality.Optimal, removeLocation = false), preferences)
+        assertEquals(Preferences(CopyFolder.Fructus, ExportQuality.Optimal, removeLocation = false), preferences)
         assertEquals(ExportOptions(), preferences.exportOptions)
     }
 
     @Test
     fun everyChoiceIsReadAgain() {
-        for (folder in CopyFolder.entries) for (quality in listOf(ExportQuality.Optimal, ExportQuality.Level(1), ExportQuality.Level(100))) {
-            val chosen = Preferences(folder, quality, removeLocation = folder == CopyFolder.CAMERA)
+        val picked = CopyFolder.Picked("content://com.android.externalstorage.documents/tree/primary%3ATrips", "Trips")
+        for (folder in listOf(CopyFolder.Fructus, CopyFolder.Camera, picked)) for (quality in listOf(ExportQuality.Optimal, ExportQuality.Level(1), ExportQuality.Level(100))) {
+            val chosen = Preferences(folder, quality, removeLocation = folder == CopyFolder.Camera)
             Settings(context).save(chosen)
             assertEquals(chosen, Settings(context).load())
         }
@@ -45,7 +46,7 @@ class SettingsTest {
     @Test
     fun whatVersion06StoredIsStillRead() {
         stored.edit().putString("copy_folder", "camera").putInt("smaller_quality", 60).commit()
-        assertEquals(Preferences(CopyFolder.CAMERA, ExportQuality.Level(60)), Settings(context).load())
+        assertEquals(Preferences(CopyFolder.Camera, ExportQuality.Level(60)), Settings(context).load())
         stored.edit().putString("copy_folder", "fructus").putInt("smaller_quality", 0).commit()
         assertEquals(Preferences(), Settings(context).load())
     }

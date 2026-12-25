@@ -13,6 +13,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Log
 import androidx.annotation.WorkerThread
 import androidx.core.content.FileProvider
 import de.wg.fructus.MainActivity
@@ -20,18 +21,37 @@ import de.wg.fructus.core.io.CopyFolder
 import java.io.File
 import java.io.IOException
 
-/** Where an export goes: MediaStore, the source, the share sheet, the clipboard (PLAN 8.3, 8.4). */
+/** A saved copy: its address and the folder it went to. */
+data class SavedCopy(val uri: Uri, val folder: CopyFolder)
+
+/** Where an export goes: MediaStore, a picked folder, the source, the share sheet, the clipboard (PLAN 8.3, 8.4). */
 object Targets {
     /** Cache folders the FileProvider serves (res/xml/file_paths.xml). */
     private const val SHARE_DIR = "share"
     private const val CLIP_DIR = "clip"
+    private const val TAG = "Fructus"
+
+    /**
+     * Saves [file] under [name] in [folder]. When a picked folder does not take it (gone, access revoked, its app
+     * fails), the copy goes to Pictures/Fructus instead, so that the export is not lost; the result says where.
+     */
+    @WorkerThread
+    fun saveCopyTo(context: Context, file: File, name: String, mimeType: String, folder: CopyFolder): SavedCopy = when (folder) {
+        is CopyFolder.Media -> SavedCopy(saveCopy(context, file, name, mimeType, folder), folder)
+        is CopyFolder.Picked -> try {
+            SavedCopy(PickedFolders.write(context, folder, file, name, mimeType), folder)
+        } catch (e: Exception) {
+            Log.w(TAG, "the picked folder did not take the copy: ${e.javaClass.simpleName}")
+            SavedCopy(saveCopy(context, file, name, mimeType), CopyFolder.DEFAULT)
+        }
+    }
 
     /**
      * Saves [file] as a new MediaStore image in [folder] under [name]. The entry stays
      * pending (hidden from galleries) until all bytes are written. Returns its URI.
      */
     @WorkerThread
-    fun saveCopy(context: Context, file: File, name: String, mimeType: String, folder: CopyFolder = CopyFolder.DEFAULT): Uri {
+    fun saveCopy(context: Context, file: File, name: String, mimeType: String, folder: CopyFolder.Media = CopyFolder.DEFAULT): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)

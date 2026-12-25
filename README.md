@@ -18,7 +18,8 @@ in Obtainium and tap **Update** once.
 
 1. Tap **Choose photo**, or use **Edit** or **Share** on a photo in another app.
 2. Move a slider on the **Adjust** tab, pick a look on **Filters**, or frame the photo on **Crop**.
-3. Tap **Done**, then **Save as copy**. The edited photo is in Pictures/Fructus.
+3. Tap **Done**, then **Save as copy**. The edited photo is in Pictures/Fructus, or in the
+   folder you choose in the settings.
 
 Closing the app keeps your edits as a draft for 7 days.
 

@@ -41,6 +41,7 @@
     <string name="export_quality_level">Qualität %1$d</string>
     <string name="export_save">Als Kopie speichern</string>
     <string name="export_save_detail">in %1$s</string>
+    <string name="export_save_detail_fallback">in %1$s, weil %2$s nicht verfügbar ist</string>
     <string name="export_replace">Original ersetzen</string>
     <string name="export_replace_direct">Überschreibt das Foto, ohne Rückfrage</string>
     <string name="export_replace_prompt">Überschreibt das Foto nach einer Rückfrage von Android</string>
@@ -63,8 +64,8 @@
     <string name="export_copy_detail">In einen Chat oder eine Notiz einfügen</string>
     <string name="export_copy_delete">Kopieren und Screenshot löschen</string>
     <string name="export_copy_delete_detail">Bild in die Zwischenablage, Screenshot in den Papierkorb</string>
-    <string name="export_saved">Als Kopie in Pictures/Fructus gespeichert.</string>
-    <string name="export_saved_camera">Als Kopie in DCIM/Camera gespeichert.</string>
+    <string name="export_saved">Als Kopie in %1$s gespeichert.</string>
+    <string name="export_saved_fallback">Als Kopie in Pictures/Fructus gespeichert, weil %1$s nicht verfügbar ist.</string>
     <string name="export_replaced">Original ersetzt.</string>
     <string name="export_replace_failed">Original nicht ersetzt, es ist unverändert. Speichere stattdessen eine Kopie.</string>
     <string name="export_replace_damaged">Ersetzen gescheitert, das Original ließ sich nicht zurückschreiben. Das unbearbeitete Bild liegt im Entwurf: Tippe auf Entwurf fortsetzen, dann auf Fertig und Als Kopie speichern.</string>
@@ -171,8 +172,8 @@
     <string name="filter_remove">Filter entfernen</string>
     <string name="settings_title">Einstellungen</string>
     <string name="settings_folder">Kopien speichern in</string>
-    <string name="settings_folder_own">Ein eigenes Album</string>
-    <string name="settings_folder_camera">Bei deinen Kamerafotos</string>
+    <string name="settings_folder_default">%1$s verwenden</string>
+    <string name="settings_folder_unavailable">Nicht verfügbar, Kopien kommen nach %1$s.</string>
     <string name="settings_export">Vorgabe für Speichern und teilen</string>
     <string name="settings_smaller_detail">Kleinere Datei, kann feine Details kosten</string>
     <string name="settings_location_detail">Beim Speichern, Teilen, Kopieren und Ersetzen</string>

@@ -74,6 +74,8 @@ fun WithSettings(
     onChoose: (Preferences) -> Unit,
     onClose: () -> Unit,
     onTour: () -> Unit = {},
+    folderAvailable: Boolean = true,
+    onPickFolder: () -> Unit = {},
     editor: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -83,7 +85,7 @@ fun WithSettings(
         }
         if (open) {
             BackHandler(onBack = onClose)
-            SettingsScreen(preferences, onChoose, onClose, onTour)
+            SettingsScreen(preferences, onChoose, onClose, onTour, folderAvailable, onPickFolder)
         }
     }
 }
@@ -100,6 +102,8 @@ fun SettingsScreen(
     onChoose: (Preferences) -> Unit,
     onBack: () -> Unit,
     onTour: () -> Unit = {},
+    folderAvailable: Boolean = true,
+    onPickFolder: () -> Unit = {},
 ) {
     val title = stringResource(R.string.settings_title)
     // A keyboard starts on the page; in touch mode the request does nothing.
@@ -118,18 +122,7 @@ fun SettingsScreen(
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Header(R.string.settings_folder)
-                Column(Modifier.selectableGroup()) {
-                    CopyFolder.entries.forEach { folder ->
-                        Choice(
-                            selected = folder == preferences.folder,
-                            enabled = true,
-                            title = stringResource(folder.title()),
-                            detail = folder.path,
-                            modifier = Modifier.testTag("folder-" + folder.key),
-                        ) { onChoose(preferences.copy(folder = folder)) }
-                    }
-                }
+                FolderRow(preferences.folder, folderAvailable, onPickFolder) { onChoose(preferences.copy(folder = CopyFolder.DEFAULT)) }
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 Header(R.string.settings_export)
                 val quality = preferences.quality
@@ -203,6 +196,18 @@ private fun Entry(title: String, detail: String, modifier: Modifier = Modifier, 
     }
 }
 
+/** The folder for copies; a tap opens Android's folder picker. Another folder than the default has a way back. */
+@Composable
+private fun FolderRow(folder: CopyFolder, available: Boolean, onPick: () -> Unit, onDefault: () -> Unit) {
+    val warning = if (available) null else stringResource(R.string.settings_folder_unavailable, CopyFolder.DEFAULT.path)
+    Entry(stringResource(R.string.settings_folder), folder.path, Modifier.testTag("folder"), warning, onPick)
+    if (folder != CopyFolder.DEFAULT) {
+        TextButton(onClick = onDefault, modifier = Modifier.padding(start = 12.dp).testTag("folder-default")) {
+            Text(stringResource(R.string.settings_folder_default, CopyFolder.DEFAULT.path))
+        }
+    }
+}
+
 /** The app's language; a tap opens the choice. What it shows is read from Android, never kept here. */
 @Composable
 private fun LanguageRow() {
@@ -238,10 +243,4 @@ private fun LanguageRow() {
         },
         confirmButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.language_cancel)) } },
     )
-}
-
-@StringRes
-private fun CopyFolder.title(): Int = when (this) {
-    CopyFolder.FRUCTUS -> R.string.settings_folder_own
-    CopyFolder.CAMERA -> R.string.settings_folder_camera
 }

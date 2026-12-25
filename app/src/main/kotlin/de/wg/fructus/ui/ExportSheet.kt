@@ -107,6 +107,8 @@ data class ExportSheetState(
     val busy: Boolean,
     /** Where "Save as copy" puts the file. */
     val folder: CopyFolder = CopyFolder.DEFAULT,
+    /** False: the picked [folder] is gone or its access revoked. */
+    val folderAvailable: Boolean = true,
     val originalSizeText: String? = null,
     /** The source has a gainmap that the export can keep. */
     val canKeepHdr: Boolean = false,
@@ -214,7 +216,9 @@ private fun MainPage(state: ExportSheetState, actions: ExportActions, onFormat: 
                 ActionButton(R.drawable.ic_copy, R.string.export_copy_delete, stringResource(R.string.export_copy_delete_detail),
                     Kind.FILLED, enabled, actions.onCopyAndDelete)
             }
-            ActionButton(R.drawable.ic_save, R.string.export_save, stringResource(R.string.export_save_detail, state.folder.path),
+            val saveTo = if (state.folderAvailable) stringResource(R.string.export_save_detail, state.folder.path)
+            else stringResource(R.string.export_save_detail_fallback, CopyFolder.DEFAULT.path, state.folder.path)
+            ActionButton(R.drawable.ic_save, R.string.export_save, saveTo,
                 if (state.copyAndDelete) Kind.TONAL else Kind.FILLED, enabled, actions.onSaveCopy)
             val replaceOk = state.replace == ReplaceState.Direct || state.replace == ReplaceState.AfterPrompt ||
                 state.replace == ReplaceState.AskLocation

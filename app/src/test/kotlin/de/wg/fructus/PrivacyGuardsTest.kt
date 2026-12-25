@@ -94,7 +94,7 @@ class PrivacyGuardsTest {
             "java.net.URL", "HttpURLConnection", "java.net.Socket", "okhttp", "retrofit", "WebView", "DownloadManager",
             "com.google.android.gms", "com.google.firebase", "crashlytics", "analytics", "Sentry", "Bugsnag",
             "permission.INTERNET", "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE",
-            "Environment.getExternalStorage", "ACTION_OPEN_DOCUMENT_TREE",
+            "Environment.getExternalStorage",
             // MediaProvider sets the expiry of trashed items itself and ignores one from an app.
             "DATE_EXPIRES", "date_expires",
         )
@@ -103,6 +103,13 @@ class PrivacyGuardsTest {
                 .flatMap { (n, line) -> forbidden.filter { it.lowercase() in line.lowercase() }.map { "${file.relativeTo(root)}:${n + 1}: $it" } }
         }
         assertEquals(emptyList<String>(), hits)
+    }
+
+    @Test
+    fun theOnlyFolderAccessIsTheOnePickedForCopies() {
+        // The folder picker grants one folder the person chose; it is used for the copies and nothing else.
+        val pickers = sources().filter { "OpenDocumentTree" in it.readText() }.map { it.name }
+        assertEquals(listOf("MainActivity.kt"), pickers)
     }
 
     @Test

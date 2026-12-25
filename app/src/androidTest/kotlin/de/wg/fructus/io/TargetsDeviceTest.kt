@@ -126,7 +126,7 @@ class TargetsDeviceTest {
     fun smallerIsSmaller() {
         val source = jpeg(2000, 1500)
         val optimal = export(source, RenderParams()).bytes
-        val smaller = export(source, RenderParams(), ExportOptions(quality = ExportQuality.Smaller(50))).bytes
+        val smaller = export(source, RenderParams(), ExportOptions(quality = ExportQuality.Level(50))).bytes
         assertTrue("$smaller < $optimal", smaller < optimal)
     }
 
@@ -184,13 +184,13 @@ class TargetsDeviceTest {
     }
 
     @Test
-    fun saveCopyLandsInPicturesFructus() = assertCopyLandsIn(CopyFolder.FRUCTUS)
+    fun saveCopyLandsInPicturesFructus() = assertCopyLandsIn(CopyFolder.Fructus)
 
     /** The other folder of the settings; Android lets an app put its own images there without a permission. */
     @Test
-    fun saveCopyLandsBesideTheCameraPhotos() = assertCopyLandsIn(CopyFolder.CAMERA)
+    fun saveCopyLandsBesideTheCameraPhotos() = assertCopyLandsIn(CopyFolder.Camera)
 
-    private fun assertCopyLandsIn(folder: CopyFolder) {
+    private fun assertCopyLandsIn(folder: CopyFolder.Media) {
         val out = export(jpeg(800, 600), RenderParams())
         val uri = Targets.saveCopy(context, out.file, "fructus-device-test.jpg", out.mimeType, folder).also { created += it }
         resolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_PENDING), null, null, null)!!.use { c ->

@@ -22,7 +22,7 @@ class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun load(): Preferences = Preferences(
-        folder = CopyFolder.ofKey(read { getString(FOLDER, null) }),
+        folder = CopyFolder.ofKey(read { getString(FOLDER, null) }, read { getString(FOLDER_NAME, null) }),
         // 0 stands for Optimal.
         quality = read { getInt(QUALITY, 0) }?.takeIf { it in 1..100 }?.let { ExportQuality.Level(it) } ?: ExportQuality.Optimal,
         removeLocation = read { getBoolean(REMOVE_LOCATION, false) } ?: false,
@@ -31,7 +31,9 @@ class Settings(context: Context) {
     fun save(next: Preferences) = prefs.edit {
         // The Auto style of version 0.5.
         remove("auto_style")
-        putString(FOLDER, next.folder.key)
+        val folder = next.folder
+        putString(FOLDER, folder.key)
+        if (folder is CopyFolder.Picked) putString(FOLDER_NAME, folder.path) else remove(FOLDER_NAME)
         putInt(QUALITY, (next.quality as? ExportQuality.Level)?.value ?: 0)
         putBoolean(REMOVE_LOCATION, next.removeLocation)
     }
@@ -44,6 +46,8 @@ class Settings(context: Context) {
 
     private companion object {
         const val FOLDER = "copy_folder"
+        const val FOLDER_NAME = "copy_folder_name"
+
         /** The key of version 0.6, which knew one value beside Optimal. */
         const val QUALITY = "smaller_quality"
         const val REMOVE_LOCATION = "remove_location"

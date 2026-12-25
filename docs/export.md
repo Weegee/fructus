@@ -28,9 +28,13 @@ Tap the gear at the top of the editor. Each choice is kept at once and holds for
 
 | Setting | Choices |
 | --- | --- |
-| **Save copies to** | **An album of its own**, Pictures/Fructus (preset), or **With your camera photos**, DCIM/Camera |
+| **Save copies to** | Any folder, picked in Android's folder picker. Preset: Pictures/Fructus; **Use Pictures/Fructus** goes back to it |
 | **Preset for Save and share** | **Optimal** (preset), **Smaller** or your own Quality; **Remove location** (off) |
 | **Language** | **System default** (preset), **English** or **Deutsch**; Android's app settings show the same choice |
+
+Android does not let an app use some folders, for example Download or the whole storage. If your folder is gone or
+Fructus may no longer write to it, the copy goes to Pictures/Fructus, Fructus says so, and the settings show the folder
+as not available. Tap **Save copies to** to pick it again.
 
 **Remove location** also applies when you share, copy or replace the original. A photo that names no place stays as it is.
 

@@ -145,7 +145,26 @@ class ScreenshotTest {
     fun autoLandscapeFont200Scrolled() = shootAuto("auto-landscape-font200-800-scrolled", dark = false, fontScale = 2f, scrollToAuto = true)
 
     private fun shootSettings(name: String, dark: Boolean, fontScale: Float = 1f, preferences: Preferences = Preferences(),
-    ) = shoot(name, dark, fontScale) { SettingsScreen(preferences, onChoose = {}, onBack = {}) }
+        folderAvailable: Boolean = true,
+    ) = shoot(name, dark, fontScale) { SettingsScreen(preferences, onChoose = {}, onBack = {}, folderAvailable = folderAvailable) }
+
+    private val tripsFolder = CopyFolder.Picked("content://test/tree/trips", "Pictures/Ausflüge")
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun settingsFolderLight448() = shootSettings("settings-folder-light-448", dark = false,
+        preferences = Preferences(tripsFolder, ExportQuality.SMALLER))
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun settingsFolderDark448() = shootSettings("settings-folder-dark-448", dark = true,
+        preferences = Preferences(tripsFolder, ExportQuality.SMALLER))
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun settingsFolderMissingLight448() = shootSettings("settings-folder-missing-light-448", dark = false,
+        preferences = Preferences(tripsFolder, ExportQuality.Level(63)), folderAvailable = false)
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
+    fun settingsFolderMissingDark448() = shootSettings("settings-folder-missing-dark-448", dark = true,
+        preferences = Preferences(tripsFolder, ExportQuality.Level(63)), folderAvailable = false)
 
     /** The language dialog is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)
@@ -164,7 +183,7 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "en-w360dp-h800dp-xhdpi")
     fun settingsSmallerEnglish360() = shootSettings("settings-smaller-en-360", dark = false,
-        preferences = Preferences(CopyFolder.CAMERA, ExportQuality.SMALLER, removeLocation = true))
+        preferences = Preferences(CopyFolder.Camera, ExportQuality.SMALLER, removeLocation = true))
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun settingsLight448() = shootSettings("settings-light-448", dark = false)
@@ -352,11 +371,14 @@ class ScreenshotTest {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun shootSheet(name: String, dark: Boolean, fontScale: Float = 1f, screenshot: Boolean = false, formatPage: Boolean = false,
         failure: FailureKind? = null, note: SizeNote = SizeNote.NONE, quality: ExportQuality = ExportQuality.Optimal,
+        folder: CopyFolder = CopyFolder.DEFAULT, folderAvailable: Boolean = true,
     ) {
         RuntimeEnvironment.setFontScale(fontScale)
         val state = ExportSheetState(
             format = if (screenshot) ImageFormat.PNG else ImageFormat.JPEG,
             options = ExportOptions(quality = quality),
+            folder = folder,
+            folderAvailable = folderAvailable,
             sizeText = when {
                 failure != null -> null
                 screenshot -> "1,4\u00A0MB"
@@ -416,6 +438,10 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
     fun formatFreeDark448() = shootSheet("format-free-dark-448", dark = true, formatPage = true, quality = ExportQuality.Level(63))
+
+    @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
+    fun exportFolderMissingLight448() = shootSheet("export-folder-missing-light-448", dark = false,
+        quality = ExportQuality.Level(63), folder = tripsFolder, folderAvailable = false)
 
     @Test @Config(qualifiers = "de-w448dp-h998dp-xhdpi")
     fun startLight448() = shoot("start-light-448", dark = false) { start(withDraft = true) }

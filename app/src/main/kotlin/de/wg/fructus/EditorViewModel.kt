@@ -80,6 +80,7 @@ import de.wg.fructus.io.MemoryInfo
 import de.wg.fructus.io.ExportedFile
 import de.wg.fructus.io.Exporter
 import de.wg.fructus.io.Preferences
+import de.wg.fructus.io.PickedFolders
 import de.wg.fructus.io.Settings
 import de.wg.fructus.io.SourceAccess
 import de.wg.fructus.io.Targets
@@ -172,6 +173,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
 
     /** True while the settings page lies over the editor; kept across rotation and process death. */
     var settingsOpen by mutableStateOf(saved.get<Boolean>(KEY_SETTINGS) == true)
+        private set
+    /** False while the picked folder for copies is gone or its access revoked. */
+    var folderAvailable by mutableStateOf(true)
+        private set
+
+    /** What the placeholders of [message] stand for. */
+    var messageArgs: List<String> = emptyList()
         private set
     var draftCard by mutableStateOf<DraftCard?>(null)
         private set
@@ -536,6 +544,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         journal.clear()
         CacheCleaner.clean(app.cacheDir)
         Targets.deleteStalePending(app)
+        PickedFolders.deleteUnfinished(app)
         store.expire(System.currentTimeMillis())?.let { expired ->
             SourceAccess.release(app, expired.source)
             if (notice == null) notice = R.string.error_draft_expired
@@ -828,8 +837,42 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         val before = preferences
         settings.save(next)
         preferences = next
+        val old = before.folder
+        if (next.folder != old) {
+            // The same tree under another name keeps its grant.
+            if (old is CopyFolder.Picked && old.key != next.folder.key) PickedFolders.release(getApplication(), old)
+            folderAvailable = true
+            checkFolder()
+        }
         if (next.quality != before.quality) options = options.copy(quality = next.quality)
         if (next.removeLocation != before.removeLocation) options = options.copy(removeLocation = next.removeLocation)
+    }
+
+    /** The answer of the folder picker; null when the person left it. */
+    fun pickFolder(tree: Uri?) {
+        if (tree == null) return
+        viewModelScope.launch {
+            val folder = withContext(io) { PickedFolders.adopt(getApplication(), tree) }
+            choose(preferences.copy(folder = folder))
+            // Picking the folder in use again renews its grant, which [choose] does not see.
+            checkFolder()
+        }
+    }
+
+    /** Looks whether the picked folder is still there: it can go, or lose its grant, while Fructus is away. */
+    fun checkFolder() {
+        val folder = preferences.folder as? CopyFolder.Picked
+        if (folder == null) {
+            folderAvailable = true
+            exportSheet = exportSheet?.copy(folderAvailable = true)
+            return
+        }
+        viewModelScope.launch {
+            val found = withContext(io) { PickedFolders.available(getApplication(), folder) }
+            if (preferences.folder != folder) return@launch
+            folderAvailable = found
+            exportSheet = exportSheet?.copy(folderAvailable = found)
+        }
     }
 
     /** [computeAuto] on the GPU, on the preview thread. */
@@ -943,6 +986,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             format = format,
             options = options,
             folder = preferences.folder,
+            folderAvailable = folderAvailable,
             sizeText = null,
             failed = false,
             replace = ReplaceState.Checking,
@@ -951,6 +995,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             originalSizeText = sizeText(store.sourceFile.length()),
         )
         startExport()
+        checkFolder()
         viewModelScope.launch { updateReplaceState(format) }
     }
 
@@ -1044,10 +1089,13 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** "Save as copy": a new image in the chosen folder. */
     fun saveCopy() = action { file ->
         val folder = preferences.folder
-        val uri = withContext(io) { Targets.saveCopy(getApplication(), file.file, file.name, file.mimeType, folder) }
-        lastSaved = uri
+        val copy = withContext(io) { Targets.saveCopyTo(getApplication(), file.file, file.name, file.mimeType, folder) }
+        lastSaved = copy.uri
         markExported()
-        done(if (folder == CopyFolder.CAMERA) R.string.export_saved_camera else R.string.export_saved)
+        val kept = copy.folder == folder
+        folderAvailable = kept
+        messageArgs = listOf(folder.path)
+        done(if (kept) R.string.export_saved else R.string.export_saved_fallback)
     }
 
     /** "Replace original": directly, or after Android's prompt (PLAN 6.7, 8.3). */

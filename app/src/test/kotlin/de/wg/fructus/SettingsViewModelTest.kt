@@ -12,6 +12,8 @@ import de.wg.fructus.core.edit.Draft
 import de.wg.fructus.core.edit.DraftStore
 import de.wg.fructus.core.io.CopyFolder
 import de.wg.fructus.io.ExportOptions
+import de.wg.fructus.io.FakeDocuments
+import de.wg.fructus.io.FakeMedia
 import de.wg.fructus.io.Preferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,7 +63,7 @@ class SettingsViewModelTest {
 
     @Test
     fun aChoiceStaysAcrossStarts() {
-        val chosen = Preferences(CopyFolder.CAMERA, ExportQuality.Level(60), removeLocation = true)
+        val chosen = Preferences(CopyFolder.Camera, ExportQuality.Level(60), removeLocation = true)
         model().choose(chosen)
         assertEquals(chosen, model().preferences)
     }
@@ -70,10 +72,10 @@ class SettingsViewModelTest {
     @Test
     fun theSheetStartsWithTheSettingsForEveryPhoto() {
         val model = model()
-        model.choose(Preferences(CopyFolder.CAMERA, ExportQuality.Level(60), removeLocation = true))
+        model.choose(Preferences(CopyFolder.Camera, ExportQuality.Level(60), removeLocation = true))
         open(model)
         model.openExport()
-        assertEquals(CopyFolder.CAMERA, model.exportSheet!!.folder)
+        assertEquals(CopyFolder.Camera, model.exportSheet!!.folder)
         assertEquals(ExportOptions(ExportQuality.Level(60), removeLocation = true), model.exportSheet!!.options)
         model.setOptions(ExportOptions(ExportQuality.Optimal, keepHdr = false))
         model.closeExport()
@@ -93,6 +95,52 @@ class SettingsViewModelTest {
         model.choose(model.preferences.copy(removeLocation = true))
         assertEquals(ExportOptions(ExportQuality.Level(40), removeLocation = true), model.sheetOptions())
         assertTrue("settings change no picture", model.controller.live.isDefault)
+    }
+
+    /** A new folder lets go of the grant of the one before. */
+    @Test
+    fun leavingAPickedFolderReleasesItsGrant() {
+        val documents = FakeDocuments.register()
+        documents.folder("trips")
+        documents.folder("scans")
+        val model = model()
+        model.pickFolder(documents.tree("trips"))
+        waitFor("the folder") { model.preferences.folder.path == "Folder trips" }
+        model.pickFolder(documents.tree("scans"))
+        waitFor("the other folder") { model.preferences.folder.path == "Folder scans" }
+        assertEquals(listOf(documents.tree("scans")), app.contentResolver.persistedUriPermissions.map { it.uri })
+        model.pickFolder(null)
+        assertEquals("the picker was left", "Folder scans", model.preferences.folder.path)
+        model.choose(model.preferences.copy(folder = CopyFolder.DEFAULT))
+        assertTrue(app.contentResolver.persistedUriPermissions.isEmpty())
+    }
+
+    /** The message names the folder the copy went to, and says so when it is not the chosen one. */
+    @Test
+    fun savingNamesTheRealFolder() {
+        val documents = FakeDocuments.register()
+        FakeMedia.register()
+        documents.folder("trips")
+        val model = model()
+        model.pickFolder(documents.tree("trips"))
+        waitFor("the folder") { model.preferences.folder.path == "Folder trips" }
+        open(model)
+        model.openExport()
+        waitFor("the export") { model.exportSheet?.sizeText != null }
+        model.saveCopy()
+        waitFor("the copy") { model.message != null }
+        assertEquals(R.string.export_saved, model.message)
+        assertEquals("Saved as a copy in Folder trips.", app.getString(model.message!!, *model.messageArgs.toTypedArray()))
+        model.message = null
+        documents.folder("trips").deleteRecursively()
+        model.openExport()
+        waitFor("the folder is missed") { !model.folderAvailable && model.exportSheet?.folderAvailable == false }
+        waitFor("the export") { model.exportSheet?.sizeText != null }
+        model.saveCopy()
+        waitFor("the copy") { model.message != null }
+        assertEquals(R.string.export_saved_fallback, model.message)
+        assertEquals("Saved as a copy in Pictures/Fructus, because Folder trips is unavailable.",
+            app.getString(model.message!!, *model.messageArgs.toTypedArray()))
     }
 
     @Test
