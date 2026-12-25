@@ -566,7 +566,7 @@ class Measurement:
             if found:
                 times.append((found[0]["at"] - self.since) * 1000)
         if len(times) < 3:
-            self.verdict("back", "PASS", f"the picture was drawn again after {len(times)} of {self.repeat} returns", times=times)
+            self.verdict("back", "SKIP", f"a fresh preview was seen after only {len(times)} of {self.repeat} returns", times=times)
             return
         middle = statistics.median(times)
         self.verdict("back", "FAIL" if middle > BACK_MS else "PASS",
