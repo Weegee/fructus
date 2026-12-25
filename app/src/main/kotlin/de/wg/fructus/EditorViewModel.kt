@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.IntSize
 import de.wg.fructus.ui.Orientation
 import de.wg.fructus.ui.PreviewPath
 import de.wg.fructus.ui.PERF_TAG
+import de.wg.fructus.ui.perfLine
 import de.wg.fructus.ui.PreviewSurfaceHost
 import de.wg.fructus.ui.SurfaceHandoff
 import de.wg.fructus.ui.perfLogEnabled
@@ -335,7 +336,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                             }
                         }
                         if (perfLog) {
-                            Log.d(PERF_TAG, "update latency=%.1f ms".format((System.nanoTime() - changedAt) / 1e6))
+                            Log.d(PERF_TAG, perfLine("update latency=%.1f ms", (System.nanoTime() - changedAt) / 1e6))
                         }
                     }
                 }
@@ -811,7 +812,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 measure(state.toRenderParams(size, angleAndCrop = false))
             }.values
         }.also {
-            if (Log.isLoggable(PERF_TAG, Log.DEBUG)) Log.d(PERF_TAG, "filter values=%.1f ms".format((System.nanoTime() - start) / 1e6))
+            if (Log.isLoggable(PERF_TAG, Log.DEBUG)) Log.d(PERF_TAG, perfLine("filter values=%.1f ms", (System.nanoTime() - start) / 1e6))
         }
     }
 
@@ -874,7 +875,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             val totalNs = System.nanoTime() - start
             lastAutoNs = maxOf(totalNs, AUTO_GOAL_NS + 1)
             if (perfLog) {
-                Log.d(PERF_TAG, "auto measure=%.1f ms compute=%.1f ms".format(measureNs / 1e6, (totalNs - measureNs) / 1e6))
+                Log.d(PERF_TAG, perfLine("auto measure=%.1f ms compute=%.1f ms", measureNs / 1e6, (totalNs - measureNs) / 1e6))
             }
             values
         }
@@ -904,7 +905,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     if (drawn != null) {
                         val s = drawn.stats
                         if (perfLog) {
-                            Log.d(PERF_TAG, "surface render=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.drawn, s.reused))
+                            Log.d(PERF_TAG, perfLine("surface render=%.1f ms passes drawn=%d cached=%d", s.renderMs, s.drawn, s.reused))
                         }
                         return@withContext Shown.OnSurface(IntSize(drawn.width, drawn.height))
                     }
@@ -914,7 +915,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 val frame = r.renderLive(source, params, draft = draft)
                 val s = frame.stats
                 if (perfLog) {
-                    Log.d(PERF_TAG, "preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d".format(s.renderMs, s.copyMs, s.drawn, s.reused))
+                    Log.d(PERF_TAG, perfLine("preview render=%.1f ms copy=%.1f ms passes drawn=%d cached=%d", s.renderMs, s.copyMs, s.drawn, s.reused))
                 }
                 // Hands the pixels to the GPU now, between two frames, instead of inside the frame that first draws them.
                 frame.bitmap.prepareToDraw()

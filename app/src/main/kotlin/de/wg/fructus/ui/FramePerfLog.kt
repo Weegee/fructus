@@ -15,9 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
+import java.util.Locale
 
 /** Log tag of the timings of the preview and of the screen; read with `adb logcat -s FructusPerf`. */
 const val PERF_TAG = "FructusPerf"
+
+/** A line for [PERF_TAG]: numbers with a decimal point in every language, as tools/measure-phone.py reads them. */
+fun perfLine(format: String, vararg args: Any): String = String.format(Locale.ROOT, format, *args)
 
 /**
  * Whether the timings go to the log: always in a debuggable build, in a release build only after
@@ -51,7 +55,8 @@ fun FramePerfLog() {
                 val sorted = durations.sorted()
                 Log.d(
                     PERF_TAG,
-                    "frames=%d median=%.1f ms p90=%.1f ms janky=%d (over %.1f ms)".format(
+                    perfLine(
+                        "frames=%d median=%.1f ms p90=%.1f ms janky=%d (over %.1f ms)",
                         sorted.size, sorted[sorted.size / 2] / 1e6, sorted[sorted.size * 9 / 10] / 1e6,
                         sorted.count { it > period }, period / 1e6,
                     ),

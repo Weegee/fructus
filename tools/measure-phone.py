@@ -9,6 +9,7 @@ synthetic pictures. Installs, clears and uninstalls nothing. What the numbers de
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -36,6 +37,19 @@ WARM_TENTHS = 380
 COOL_MINUTES = 10
 IDLE_SECONDS = 60
 TICK_MS = 10
+#: How long the export sheet may say "calculating size" before the picture counts as not measured; over 35 s was seen
+#: right after an installation.
+SIZE_WAIT_S = 90
+#: A number of the editor's log; older builds wrote a decimal comma on a German phone.
+NUMBER = r"([0-9]+(?:[.,][0-9]+)?)"
+#: What the export sheet says, in the words of app/src/main/res/values*/strings.xml (the tests compare them).
+FILE_SIZE = re.compile(r"\d\s?(?:B|kB|MB|GB)\b")
+CALCULATING = ("calculating size", "Größe wird berechnet")
+FORMAT_ROW = ("Format and size", "Format und Größe")
+CHOICES = (("Looks like before", "Sieht aus wie vorher"), ("May cost fine detail", "Kann feine Details kosten"))
+EXPORT_FAILED = ("Couldn't create the image", "Not enough memory to save", "Not enough free space to save",
+                 "This photo is too large", "The photo in the draft", "Bild ließ sich nicht erzeugen",
+                 "Zu wenig Arbeitsspeicher", "Zu wenig freier Platz", "Dieses Foto ist zu groß", "Das Foto im Entwurf")
 TOOLS = {"Exposure": ("Exposure", "Belichtung"), "Noise": ("Noise", "Rauschen"), "Vignette": ("Vignette",)}
 #: (name, picture, slider or filter set first, slider dragged)
 CASES = (
@@ -50,6 +64,10 @@ CASES = (
 
 class Blocked(Exception):
     """The phone cannot be measured as it is now."""
+
+
+class ExportFailed(Exception):
+    """The export sheet says that it could not make the picture."""
 
 
 class Phone:
@@ -96,6 +114,10 @@ class Phone:
 
 # What the phone prints, turned into numbers.
 
+def number(text: str) -> float:
+    return float(text.replace(",", "."))
+
+
 def devices(text: str) -> list[str]:
     return [line.split()[0] for line in text.splitlines()[1:] if line.split()[1:2] == ["device"]]
 
@@ -123,15 +145,15 @@ def renders(text: str) -> list[dict[str, float]]:
     """The preview renders in the log of the editor: when, how long, passes drawn, and whether through a bitmap."""
     found = []
     for line in text.splitlines():
-        hit = re.search(r"^\s*(\d+\.\d+).*(surface|preview) render=([0-9.]+) ms(?: copy=([0-9.]+) ms)? passes drawn=(\d+)", line)
+        hit = re.search(rf"^\s*(\d+\.\d+).*(surface|preview) render={NUMBER} ms(?: copy={NUMBER} ms)? passes drawn=(\d+)", line)
         if hit:
-            found.append({"at": float(hit[1]), "ms": float(hit[3]) + float(hit[4] or 0), "passes": float(hit[5]),
+            found.append({"at": float(hit[1]), "ms": number(hit[3]) + number(hit[4] or "0"), "passes": float(hit[5]),
                           "bitmap": float(hit[2] == "preview")})
     return found
 
 
 def latencies(text: str) -> list[float]:
-    return [float(value) for value in re.findall(r"update latency=([0-9.]+) ms", text)]
+    return [number(value) for value in re.findall(rf"update latency={NUMBER} ms", text)]
 
 
 def battery_tenths(text: str) -> int | None:
@@ -159,6 +181,29 @@ def place(xml: str, *names: str, row: tuple[int, int] | None = None) -> tuple[in
             if right > left and bottom > top and (row is None or row[0] <= (top + bottom) // 2 <= row[1]):
                 return left, top, right, bottom
     return None
+
+
+def export_state(xml: str, page: str) -> str:
+    """
+    What the export sheet shows about the file size: "shown", "calculating", "failed", or "" when [page] is not on the
+    screen. [page] is "sheet" (the line under Format and size) or "choices" (Format and size itself, both qualities).
+    """
+    texts = [html.unescape(node.get("text", "")) for node in nodes(xml) if node.get("package") == APP]
+    if page == "sheet":
+        if not any(text in FORMAT_ROW for text in texts):
+            return ""
+        if any(text.startswith(EXPORT_FAILED) for text in texts):
+            return "failed"
+        lines = [text for text in texts if re.match(r"(JPEG|PNG|WebP|HEIC) · ", text)][:1]
+    else:
+        lines = [text for text in texts if any(text.startswith(words) for words in CHOICES)]
+        if len(lines) < len(CHOICES):
+            return ""
+    if not lines:
+        return ""
+    if any(word in line for line in lines for word in CALCULATING):
+        return "calculating"
+    return "shown" if all(FILE_SIZE.search(line) for line in lines) else ""
 
 
 class Measurement:
@@ -239,7 +284,8 @@ class Measurement:
         raise Blocked("the editor showed no picture. Is it the benchmark build of this source?")
 
     def screen(self) -> str:
-        return self.phone.shell(f"uiautomator dump {SCREEN} >/dev/null; cat {SCREEN}")
+        # A dump that fails (the screen keeps moving) must not leave the one before to be read.
+        return self.phone.shell(f"rm -f {SCREEN}; uiautomator dump {SCREEN} >/dev/null; cat {SCREEN}")
 
     def find(self, *names: str, strip: str | None = None) -> tuple[int, int, int, int]:
         """The control named [names]; the row that holds [strip] is moved on until it is on screen."""
@@ -430,54 +476,73 @@ class Measurement:
                      + (f"{more:+.0f} mW against the start view (limit {IDLE_MW:.0f})" if more is not None else "no power rails to read"),
                      windows=kept, rate=rate)
 
-    def work(self) -> dict[str, float] | None:
-        """Waits until the editor rests; the processor time and the time that took."""
-        stat = f"cut -d' ' -f14,15 /proc/$(pidof {APP})/stat"
-        first = last = cpu_ms(self.phone.shell(stat))
-        begun = busy = time.monotonic()
-        while last is not None and time.monotonic() - begun < 90:
-            self.phone.wait(0.5)
-            now = cpu_ms(self.phone.shell(stat))
-            if now is None:
-                return None
-            if now - last > 50:
-                busy = time.monotonic()
-            elif time.monotonic() - busy > 3 * self.phone.pause:
+    def cpu(self) -> int | None:
+        return cpu_ms(self.phone.shell(f"cut -d' ' -f14,15 /proc/$(pidof {APP})/stat"))
+
+    def size_after(self, box: tuple[int, int, int, int], page: str) -> tuple[float, float]:
+        """Taps [box] and waits until [page] shows the size; the processor time of the editor and the time that took."""
+        self.in_front()
+        before = self.cpu()
+        begun = time.monotonic()
+        self.phone.shell(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+        state = ""
+        while True:
+            state = export_state(self.screen(), page) or state
+            took = time.monotonic() - begun
+            if state == "shown" or self.phone.dry_run:
                 break
-            last = now
-        return None if first is None or last is None else {"cpu_s": (last - first) / 1000, "wall_s": busy - begun}
+            if state == "failed":
+                raise ExportFailed
+            if took > SIZE_WAIT_S:
+                raise Blocked(f"the size was still being calculated after {SIZE_WAIT_S} s" if state
+                              else f"the size did not show within {SIZE_WAIT_S} s")
+            self.phone.wait(0.5)
+        after = self.cpu()
+        if not self.phone.dry_run and (before is None or after is None):
+            raise Blocked("the phone does not let the shell read the processor times")
+        return ((after or 0) - (before or 0)) / 1000, took
+
+    def export_one(self, picture: str) -> dict[str, float]:
+        self.cool()
+        self.open(picture)
+        self.opened(60)
+        self.phone.wait(3)
+        self.tool("Exposure")
+        self.tap(self.find("slider"), 0.6)
+        self.phone.wait(2)
+        first_cpu, first_wall = self.size_after(self.find("done"), "sheet")
+        again_cpu, again_wall = self.size_after(self.find(*FORMAT_ROW), "choices")
+        memory = re.search(r"TOTAL PSS:\s+(\d+)", self.phone.shell(f"dumpsys meminfo {APP}"))
+        return {"first_cpu_s": first_cpu, "first_wall_s": first_wall, "again_cpu_s": again_cpu, "again_wall_s": again_wall,
+                "pss_mb": int(memory[1]) // 1024 if memory else 0}
 
     def export(self) -> None:
         rows: dict[str, dict[str, float]] = {}
+        failed: list[str] = []
+        missing: list[str] = []
         for picture in ("12mp.jpg", "50mp.jpg"):
             self.note(f"export: {picture}")
-            self.cool()
-            self.open(picture)
-            self.opened(60)
-            self.phone.wait(3)
-            self.tool("Exposure")
-            self.tap(self.find("slider"), 0.6)
-            self.phone.wait(2)
-            done = self.find("done")
-            self.in_front()
-            self.phone.shell(f"input tap {(done[0] + done[2]) // 2} {(done[1] + done[3]) // 2}")
-            first = self.work()
-            line = self.find("Format and size", "Format und Größe")
-            self.in_front()
-            self.phone.shell(f"input tap {(line[0] + line[2]) // 2} {(line[1] + line[3]) // 2}")
-            again = self.work()
-            if self.phone.dry_run:
-                return
-            memory = re.search(r"TOTAL PSS:\s+(\d+)", self.phone.shell(f"dumpsys meminfo {APP}"))
-            if first and again:
-                rows[picture] = {"first_cpu_s": first["cpu_s"], "first_wall_s": first["wall_s"], "again_cpu_s": again["cpu_s"],
-                                 "again_wall_s": again["wall_s"], "pss_mb": int(memory[1]) // 1024 if memory else 0}
-        if not rows:
-            self.verdict("export", "SKIP", "the phone does not let the shell read the processor times")
+            try:
+                row = self.export_one(picture)
+            except ExportFailed:
+                failed.append(f"{picture}: the app could not make the export")
+                continue
+            except Blocked as reason:
+                missing.append(f"{picture} not measured: {reason}")
+                continue
+            if not self.phone.dry_run:
+                rows[picture] = row
+        if self.phone.dry_run:
             return
-        worst = max(row["again_cpu_s"] for row in rows.values())
-        self.verdict("export", "FAIL" if worst > EXPORT_AGAIN_S else "PASS",
-                     f"Format and size computes for {worst:.1f} s once more, limit {EXPORT_AGAIN_S:.0f} s", pictures=rows)
+        said = failed + missing
+        over = False
+        if rows:
+            worst = max(row["again_cpu_s"] for row in rows.values())
+            over = worst > EXPORT_AGAIN_S
+            said.insert(0, f"Format and size computes for {worst:.1f} s once more, limit {EXPORT_AGAIN_S:.0f} s")
+        # One picture that was not measured leaves the question open, unless another one already answers it.
+        word = "FAIL" if failed or over else "SKIP" if missing else "PASS"
+        self.verdict("export", word, "; ".join(said), pictures=rows)
 
     def back(self) -> None:
         times = []

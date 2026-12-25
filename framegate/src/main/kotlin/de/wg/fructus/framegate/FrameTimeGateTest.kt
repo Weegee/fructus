@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.Locale
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -89,7 +90,7 @@ class FrameTimeGateTest {
         val failures = ArrayList<String>()
         for (r in results) {
             Log.i(TAG, "frame gate, %s: frames=%d p50=%d ms p90=%d ms p99=%d ms late=%.1f %% (refresh period %.1f ms)"
-                .format(r.name, r.frames, r.p50, r.p90, r.p99, r.late, period))
+                .format(Locale.ROOT, r.name, r.frames, r.p50, r.p90, r.p99, r.late, period))
             if (r.frames < 100) failures += "${r.name}: only ${r.frames} frames, the gesture did not reach the editor"
             if (r.name == "Exposure drag" && r.p90 > period) failures += "${r.name}: p90 ${r.p90} ms over %.1f ms".format(period)
             if (r.late > 1f) failures += "${r.name}: %.1f %% of the frames late".format(r.late)
