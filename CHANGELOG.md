@@ -4,6 +4,10 @@
 
 - Changed: the app icon follows light and dark, if your launcher does: dark mark on pink, or pink mark on dark.
 
+## 0.7.1 (2026-12-26)
+
+- The app icon follows light and dark, if your launcher does.
+
 ## 0.7.0 (2026-12-25)
 
 - New in the settings: **Save copies to** takes any folder you pick. Pictures/Fructus stays the preset; a phone that saved to DCIM/Camera keeps doing so. If the folder is gone, the copy goes to Pictures/Fructus and Fructus says so.
