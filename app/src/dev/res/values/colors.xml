@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <!-- Only in a build with -Pfructus.appIdSuffix (app/build.gradle.kts): the release colours swapped, light: pink mark on dark ink. -->
-    <color name="ic_launcher_background">#1C1B1F</color>
-    <color name="ic_launcher_symbol">#FF91AF</color>
+    <!-- Only in a build with -Pfructus.appIdSuffix (app/build.gradle.kts): the release colours of the same mode inverted, light: pale mark on green. -->
+    <color name="ic_launcher_background">#006E50</color>
+    <color name="ic_launcher_symbol">#E3E4E0</color>
 </resources>

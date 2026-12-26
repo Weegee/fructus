@@ -6,7 +6,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The release icon is a dark mark on pink, inverted at night; a dev build swaps both and is called Fructus Dev. */
+/** The release icon is a dark mark on pink, swapped at night; a dev build inverts each colour and is called Fructus Dev. */
 class LauncherIconTest {
     private fun elements(path: String, tag: String): List<org.w3c.dom.Element> {
         val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(path)).getElementsByTagName(tag)
@@ -29,9 +29,9 @@ class LauncherIconTest {
     }
 
     @Test
-    fun theDevIconSwapsTheReleaseColours() {
-        assertColours("src/dev/res/values/colors.xml", "#1C1B1F", "#FF91AF")
-        assertColours("src/dev/res/values-night/colors.xml", "#FF91AF", "#1C1B1F")
+    fun theDevIconInvertsTheReleaseColours() {
+        assertColours("src/dev/res/values/colors.xml", "#006E50", "#E3E4E0")
+        assertColours("src/dev/res/values-night/colors.xml", "#E3E4E0", "#006E50")
     }
 
     @Test

@@ -5,7 +5,7 @@ plugins {
 }
 
 val fructusVersion = providers.gradleProperty("fructus.versionName").get()
-// Set for a local build beside the installed app; such a build is "Fructus Dev" with the icon colours swapped (src/dev/res).
+// Set for a local build beside the installed app; such a build is "Fructus Dev" with the icon colours inverted (src/dev/res).
 val appIdSuffix = providers.gradleProperty("fructus.appIdSuffix").orNull
 
 // 2_030_000_000 + MAJOR * 1_000_000 + MINOR * 1_000 + PATCH: above every date-based code released up to 2026121601,
