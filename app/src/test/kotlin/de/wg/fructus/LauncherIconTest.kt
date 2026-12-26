@@ -6,7 +6,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The release icon is a pink mark on dark ink; a dev build keeps the former colours and is called Fructus Dev. */
+/** The release icon is a dark mark on pink, inverted at night; a dev build swaps both and is called Fructus Dev. */
 class LauncherIconTest {
     private fun elements(path: String, tag: String): List<org.w3c.dom.Element> {
         val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(path)).getElementsByTagName(tag)
@@ -16,18 +16,22 @@ class LauncherIconTest {
     private fun named(path: String, tag: String): Map<String, String> =
         elements(path, tag).associate { it.getAttribute("name") to it.textContent }
 
-    @Test
-    fun theReleaseIconIsAPinkMarkOnDarkInk() {
-        val c = named("src/main/res/values/colors.xml", "color")
-        assertEquals("#1C1B1F", c["ic_launcher_background"])
-        assertEquals("#FF91AF", c["ic_launcher_symbol"])
+    private fun assertColours(path: String, background: String, symbol: String) {
+        val c = named(path, "color")
+        assertEquals(background, c["ic_launcher_background"])
+        assertEquals(symbol, c["ic_launcher_symbol"])
     }
 
     @Test
-    fun theDevIconKeepsTheFormerColours() {
-        val c = named("src/dev/res/values/colors.xml", "color")
-        assertEquals("#FF91AF", c["ic_launcher_background"])
-        assertEquals("#1C1B1F", c["ic_launcher_symbol"])
+    fun theReleaseIconIsADarkMarkOnPinkAndInvertedAtNight() {
+        assertColours("src/main/res/values/colors.xml", "#FF91AF", "#1C1B1F")
+        assertColours("src/main/res/values-night/colors.xml", "#1C1B1F", "#FF91AF")
+    }
+
+    @Test
+    fun theDevIconSwapsTheReleaseColours() {
+        assertColours("src/dev/res/values/colors.xml", "#1C1B1F", "#FF91AF")
+        assertColours("src/dev/res/values-night/colors.xml", "#FF91AF", "#1C1B1F")
     }
 
     @Test
@@ -51,6 +55,6 @@ class LauncherIconTest {
     fun theDevOverlayChangesNothingElse() {
         val root = File("src/dev/res")
         val files = root.walk().filter { it.isFile }.map { it.relativeTo(root).path }.sorted().toList()
-        assertEquals(listOf("values/colors.xml", "values/strings.xml"), files)
+        assertEquals(listOf("values-night/colors.xml", "values/colors.xml", "values/strings.xml"), files)
     }
 }

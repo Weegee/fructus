@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <!-- Launcher icon: Baker-Miller pink mark on dark ink. A dev build swaps them back (src/dev/res). -->
-    <color name="ic_launcher_background">#1C1B1F</color>
-    <color name="ic_launcher_symbol">#FF91AF</color>
+    <!-- Launcher icon, light: dark ink mark on Baker-Miller pink; a dev build swaps them (src/dev/res). -->
+    <color name="ic_launcher_background">#FF91AF</color>
+    <color name="ic_launcher_symbol">#1C1B1F</color>
 </resources>
