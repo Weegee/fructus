@@ -74,6 +74,8 @@ import de.wg.fructus.io.ExportOptions
 import de.wg.fructus.io.FailureKind
 import de.wg.fructus.io.Failures
 import de.wg.fructus.io.ImageFailure
+import de.wg.fructus.io.failureCause
+import de.wg.fructus.io.logName
 import de.wg.fructus.io.ExportCache
 import de.wg.fructus.io.ExportOutcome
 import de.wg.fructus.io.IoSlots
@@ -218,7 +220,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 Log.i(PERF_TAG, "surface path on (${r.rendererName})")
                 Debug.log.info("render", "surface.on")
             } catch (e: Throwable) {
-                failSurface("attach: ${e.message}")
+                failSurface("attach: ${e.message}", reason = "attach", error = e)
             }
             viewModelScope.launch { surfaces++ }
         }
@@ -239,9 +241,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (reported.add(event)) Debug.log.error("render", event, error = error)
     }
 
-    private fun failSurface(reason: String) {
-        Log.w(PERF_TAG, "surface path off, using bitmaps: $reason")
-        Debug.log.warn("render", "surface.off", "detail" to reason)
+    /** [reason] goes to the debug log unredacted, so it is text from this code only, never an exception message. */
+    private fun failSurface(detail: String, reason: String = detail, error: Throwable? = null) {
+        Log.w(PERF_TAG, "surface path off, using bitmaps: $detail")
+        Debug.log.warn("render", "surface.off", "reason" to reason, error = error)
         viewModelScope.launch { surfaceFailed = true }
     }
 
@@ -561,7 +564,8 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 ReplaceResult.NotWritten(e)
             }
             Log.w(TAG, "an earlier replace was interrupted: $result")
-            Debug.log.warn("save", "replace.interrupted", "result" to if (result == ReplaceResult.Replaced) "restored" else "failed")
+            Debug.log.warn("save", "replace.interrupted",
+                "result" to if (result == ReplaceResult.Replaced) "restored" else result.logName, error = result.failureCause)
             notice = if (result == ReplaceResult.Replaced) R.string.error_replace_interrupted_restored else R.string.error_replace_interrupted
         }
         journal.clear()
@@ -1284,12 +1288,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             }
             is ReplaceResult.NotWritten, is ReplaceResult.RolledBack -> {
                 Log.w(TAG, "replace failed: $result")
-                Debug.log.error("save", "replace.end", "result" to "not_written")
+                Debug.log.error("save", "replace.end", "result" to result.logName, error = result.failureCause)
                 done(R.string.export_replace_failed)
             }
             is ReplaceResult.Damaged -> {
                 Log.e(TAG, "replace failed and the original could not be restored: $result")
-                Debug.log.error("save", "replace.end", "result" to "not_restored")
+                Debug.log.error("save", "replace.end", "result" to result.logName, error = result.failureCause)
                 done(R.string.export_replace_damaged)
             }
         }
@@ -1329,7 +1333,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 message = R.string.export_replace_undone
             } else {
                 Log.w(TAG, "undo of replace failed: $result")
-                Debug.log.error("save", "replace.undo_failed")
+                Debug.log.error("save", "replace.undo_failed", "result" to result.logName, error = result.failureCause)
                 message = R.string.export_undo_failed
             }
         }

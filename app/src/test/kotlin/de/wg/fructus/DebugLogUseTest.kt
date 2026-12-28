@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import de.wg.debuglog.DebugLog
+import de.wg.fructus.core.io.ReplaceResult
+import de.wg.fructus.io.failureCause
+import de.wg.fructus.io.logName
 import de.wg.fructus.io.Preferences
 import de.wg.fructus.ui.FructusTheme
 import de.wg.fructus.ui.SettingsScreen
@@ -116,6 +119,27 @@ class DebugLogUseTest {
             assertFalse(name in text)
         } finally {
             Debug.log = before
+        }
+    }
+
+    @Test
+    fun aFailedReplaceIsLoggedWithWhatHappenedAndWhy() {
+        val log = DebugLog(directory = { temp.root }, allowed = Debug.FIELDS)
+        val results = listOf(
+            ReplaceResult.NotWritten(IllegalStateException()),
+            ReplaceResult.RolledBack(UnsupportedOperationException()),
+            ReplaceResult.Damaged(ArithmeticException()),
+        )
+        results.forEach { log.error("save", "replace.end", "result" to it.logName, error = it.failureCause) }
+        log.flush()
+        val text = log.text()
+        for ((result, cause) in listOf(
+            "not_written" to "IllegalStateException",
+            "rolled_back" to "UnsupportedOperationException",
+            "not_restored" to "ArithmeticException",
+        )) {
+            val line = text.lines().single { "\"result\":\"$result\"" in it }
+            assertTrue(line, cause in line)
         }
     }
 
