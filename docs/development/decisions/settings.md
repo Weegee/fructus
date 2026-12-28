@@ -14,7 +14,12 @@ what it starts with.
 | Quality: the slider from 1 to 100, with the presets Optimal and Smaller (80) | Optimal | Who always wants small files had to open the sheet and choose for each photo. How small is small enough differs. |
 | Remove location | off | Holds for saving, sharing, copying and replacing. A privacy habit that is easily forgotten once; keeping the location is what a photo app is expected to do. |
 | Language: system default, English, Deutsch | system default | The same choice as in Android's settings, where it is hard to find. |
+| Debug log | on | Asked for by the owner: a fault is found from what happened before it, so the log has to run already. Off stops all writing. |
+| Hide private data | on | The log runs from the start, so it names no file and keeps no error message unless someone chooses that. |
 | Tour | | The way back to the introduction. |
+
+Save, share and delete the debug log are actions beside its two switches. All five sit at the end of the page, since
+they are rarely needed.
 
 "Remove location" leaves a photo that names no place untouched, and with it on, replacing a photo whose location
 Android hides needs no access to locations.

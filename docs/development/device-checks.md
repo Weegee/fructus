@@ -73,6 +73,17 @@ replaces your new intent. The photo does not open and the start view shows the d
 16a. Take the location access away again, switch on **Remove location** in the settings and open a photo with a location, tap **Done**.
     Expected: "Location removed" in the line **Format and size**, and **Replace original** asks nothing about the location. Switch **Remove location** off under **Format and size**: the row asks for the access again.
 
+## Debug log
+
+19. Open a photo, save a copy, tap the gear, scroll to the end, **Save debug log**, pick a folder; open the file.
+    Expected: "Debug log saved"; one JSON object per line, among them `run.header`, `app.start`, `photo.opened` and `export.saved`, and no file name or folder of the photo.
+20. **Share debug log**, pick an app that shows the file.
+    Expected: the same lines arrive as `fructus-debug.jsonl`.
+21. `adb shell am crash de.wg.fructus` while Fructus is open, start it again and save the log.
+    Expected: a `run.previous_exit` line with the reason `crash` and, before it, a `crash` line.
+22. **Delete debug log**, **Cancel**; then **Delete debug log**, **Delete**; save the log again.
+    Expected: after **Cancel** nothing changes; after **Delete** "Debug log deleted", and the file holds no older line.
+
 ## Accessibility
 
 18. Settings, Display, Font size and Display size to the largest; open Fructus and visit start view, all three tabs and the save sheet.
