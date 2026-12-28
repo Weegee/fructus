@@ -47,6 +47,7 @@ compare it with `apksigner verify --print-certs`.
 - [Crop, rotate and straighten](docs/crop.md)
 - [Save, share or copy](docs/export.md), including format and size
 - [Replace the original](docs/replace-original.md)
+- [The debug log](docs/debug-log.md): what Fructus records on your phone, and how to turn it off
 - [What changed](CHANGELOG.md)
 - [Report a problem or suggest an idea](https://github.com/Weegee/fructus/issues/new/choose)
 

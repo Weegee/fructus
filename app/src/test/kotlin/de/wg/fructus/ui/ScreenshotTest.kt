@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package de.wg.fructus.ui
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -165,6 +168,26 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "de-w448dp-h998dp-night-xhdpi")
     fun settingsFolderMissingDark448() = shootSettings("settings-folder-missing-dark-448", dark = true,
         preferences = Preferences(tripsFolder, ExportQuality.Level(63)), folderAvailable = false)
+
+    /** The debug log sits at the end of the page. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shootDebugLog(name: String, fontScale: Float = 1f) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                FructusTheme(dark = false) { SettingsScreen(Preferences(), onChoose = {}, onBack = {}) }
+            }
+        }
+        compose.onNodeWithTag("debug-log-delete").performScrollTo()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun settingsDebugLog360() = shootDebugLog("settings-debug-log-360")
+
+    @Test @Config(qualifiers = "de-w360dp-h800dp-xhdpi")
+    fun settingsDebugLogFont200() = shootDebugLog("settings-debug-log-font200-360", fontScale = 2f)
 
     /** The language dialog is its own window, so the whole screen is captured. */
     @OptIn(ExperimentalRoborazziApi::class)

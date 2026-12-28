@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Debug.log.info("ui", "ui.create", "restored" to (savedInstanceState != null))
         // A recreated activity (rotation, process death) already holds its image in the draft.
         if (savedInstanceState == null) openFrom(intent) else model.onRecreated()
         chooseDebugPreviewPath(intent)

@@ -198,5 +198,24 @@
     <string name="tour_areas_title">Zuschneiden und Filter</string>
     <string name="tour_areas_body">Wechsle hier zwischen Anpassen, Filtern, Zuschneiden und Drehen.</string>
     <string name="tour_done_body">Speichere, teile oder kopiere dein bearbeitetes Foto.</string>
-    <string name="tour_settings_body">Hier wählst du Ordner, Qualität und Sprache. Auch diese Einführung ist hier.</string>
+    <string name="tour_settings_body">Hier wählst du Ordner, Qualität und Sprache. Fructus führt ein Debug-Log. Du kannst es hier abschalten. Auch die Einführung findest du hier.</string>
+
+    <!-- Debug log in the settings. -->
+    <string name="debug_log_title">Debug-Log</string>
+    <string name="debug_log_detail">Hält fest, was Fructus tut, nur auf diesem Handy</string>
+    <string name="debug_log_redact_title">Private Daten schwärzen</string>
+    <string name="debug_log_redact_detail">Wieder einschalten löscht das ohne Schwärzen geschriebene Log</string>
+    <string name="debug_log_save_title">Debug-Log speichern</string>
+    <string name="debug_log_save_detail">Als Datei an einem Ort deiner Wahl</string>
+    <string name="debug_log_share_title">Debug-Log teilen</string>
+    <string name="debug_log_share_detail">Gesendet wird erst, wenn du ein Ziel wählst</string>
+    <string name="debug_log_delete_title">Debug-Log löschen</string>
+    <string name="debug_log_delete_detail">Entfernt alles bisher Festgehaltene</string>
+    <string name="debug_log_delete_question">Debug-Log löschen?</string>
+    <string name="debug_log_delete_consequence">Das bisher Festgehaltene ist dann endgültig weg. Deine Fotos bleiben.</string>
+    <string name="debug_log_delete_confirm">Löschen</string>
+    <string name="debug_log_saved">Debug-Log gespeichert</string>
+    <string name="debug_log_save_failed">Das Debug-Log wurde nicht gespeichert. Wähle einen anderen Ort.</string>
+    <string name="debug_log_share_failed">Das Debug-Log ließ sich nicht teilen. Speichere es stattdessen.</string>
+    <string name="debug_log_deleted">Debug-Log gelöscht</string>
 </resources>

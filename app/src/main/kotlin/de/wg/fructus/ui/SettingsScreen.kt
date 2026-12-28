@@ -28,6 +28,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +57,8 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import de.wg.debuglog.DebugLog
+import de.wg.fructus.Debug
 import de.wg.fructus.R
 import de.wg.fructus.core.codec.ExportQuality
 import de.wg.fructus.core.io.CopyFolder
@@ -91,7 +95,7 @@ fun WithSettings(
 }
 
 /**
- * One page: where copies go, how an export starts, the language, and the way back to the tour. Every choice is kept
+ * One page: where copies go, how an export starts, the language, the debug log, and the way back to the tour. Every choice is kept
  * at once. The export settings are the start values of the export sheet, where one photo can differ. Which settings
  * exist and why:
  * docs/development/decisions/settings.md.
@@ -104,7 +108,10 @@ fun SettingsScreen(
     onTour: () -> Unit = {},
     folderAvailable: Boolean = true,
     onPickFolder: () -> Unit = {},
+    debugLog: DebugLog = remember { Debug.log },
 ) {
+    // The editor's own snackbar lies under this page, so the page has one.
+    val snackbar = remember { SnackbarHostState() }
     val title = stringResource(R.string.settings_title)
     // A keyboard starts on the page; in touch mode the request does nothing.
     val start = remember { FocusRequester() }
@@ -167,7 +174,11 @@ fun SettingsScreen(
                 LanguageRow()
                 Entry(stringResource(R.string.tour_title), stringResource(R.string.tour_replay_line),
                     Modifier.testTag("tour-replay"), onClick = onTour)
+                // Rarely needed, so below everything else.
+                HorizontalDivider()
+                DebugLogRows(debugLog, snackbar)
             }
+            SnackbarHost(snackbar)
         }
     }
 }
@@ -184,7 +195,7 @@ private fun Header(@StringRes text: Int) {
 
 /** A row that opens something: what it is and, below, what is chosen. */
 @Composable
-private fun Entry(title: String, detail: String, modifier: Modifier = Modifier, warning: String? = null, onClick: () -> Unit) {
+internal fun Entry(title: String, detail: String, modifier: Modifier = Modifier, warning: String? = null, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onClick)
             .then(modifier).padding(horizontal = 24.dp, vertical = 8.dp),

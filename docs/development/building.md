@@ -155,6 +155,11 @@ go to `bench/out/`. The decision is recorded in `docs/development/decisions/enco
 The Android side of `core/io` (ContentResolver, MediaStore, FileProvider, clipboard) is in
 `app/src/main/kotlin/de/wg/fructus/io/`.
 
+`app/src/main/kotlin/de/wg/debuglog/DebugLog.kt` and its test are copies from Metron (the header names the commit). Fix
+a fault there and copy again; in Fructus change only the calls. Log fixed event names, and only fields listed in
+`Debug.FIELDS`, which never hold a file name, folder or address. After a crash of a released build, `retrace` the
+stack with the `mapping.txt` of that build.
+
 ## Troubleshooting
 
 | If | Then |

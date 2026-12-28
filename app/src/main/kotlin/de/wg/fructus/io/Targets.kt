@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.WorkerThread
 import androidx.core.content.FileProvider
+import de.wg.fructus.Debug
 import de.wg.fructus.MainActivity
 import de.wg.fructus.core.io.CopyFolder
 import java.io.File
@@ -42,6 +43,7 @@ object Targets {
             SavedCopy(PickedFolders.write(context, folder, file, name, mimeType), folder)
         } catch (e: Exception) {
             Log.w(TAG, "the picked folder did not take the copy: ${e.javaClass.simpleName}")
+            Debug.log.warn("save", "export.folder_failed", error = e)
             SavedCopy(saveCopy(context, file, name, mimeType), CopyFolder.DEFAULT)
         }
     }

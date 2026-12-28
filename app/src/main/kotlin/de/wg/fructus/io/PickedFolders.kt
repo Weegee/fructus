@@ -11,6 +11,7 @@ import android.provider.DocumentsContract.Document
 import android.util.Log
 import androidx.annotation.WorkerThread
 import androidx.core.content.edit
+import de.wg.fructus.Debug
 import de.wg.fructus.core.io.CopyFolder
 import java.io.File
 import java.io.IOException
@@ -43,6 +44,7 @@ object PickedFolders {
             context.contentResolver.takePersistableUriPermission(tree, ACCESS)
         } catch (e: SecurityException) {
             Log.w(TAG, "the folder grant cannot be kept")
+            Debug.log.warn("settings", "folder.grant_not_kept")
         }
         return CopyFolder.Picked(tree.toString(), nameOf(context, tree, id))
     }

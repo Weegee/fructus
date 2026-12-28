@@ -11,6 +11,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.PerformanceHintManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
 import android.text.format.Formatter
@@ -96,6 +97,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -214,6 +216,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 val r = glRenderer()
                 r.attachDisplay(surface)
                 Log.i(PERF_TAG, "surface path on (${r.rendererName})")
+                Debug.log.info("render", "surface.on")
             } catch (e: Throwable) {
                 failSurface("attach: ${e.message}")
             }
@@ -229,8 +232,16 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         viewModelScope.launch { surfaces++ }
     }
 
+    /** Render faults already in the debug log for this photo; they would otherwise repeat with every frame. */
+    private val reported = ConcurrentHashMap.newKeySet<String>()
+
+    private fun reportOnce(event: String, error: Throwable) {
+        if (reported.add(event)) Debug.log.error("render", event, error = error)
+    }
+
     private fun failSurface(reason: String) {
         Log.w(PERF_TAG, "surface path off, using bitmaps: $reason")
+        Debug.log.warn("render", "surface.off", "detail" to reason)
         viewModelScope.launch { surfaceFailed = true }
     }
 
@@ -314,6 +325,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                         shownState(state)
                     } catch (e: RenderException) {
                         Log.e(TAG, "cannot measure the photo for its filter; showing it without those sliders", e)
+                        reportOnce("filter.measure_failed", e)
                         state
                     }
                     Triple(source?.let { it to seen.toRenderParams(ImageSize(it.width, it.height), angleAndCrop = !cropping) }, way, cropping)
@@ -368,6 +380,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      */
     fun open(uri: Uri, via: Via = Via.PICKER, write: Boolean = false, persistable: Boolean = false) {
         opens++
+        reported.clear()
+        val started = SystemClock.elapsedRealtime()
+        Debug.log.info("open", "photo.open", "via" to via.name, "write" to write)
         // Drop the old session first, so nothing edited meanwhile lands in the new draft.
         var previous = draft?.source
         draft = null
@@ -401,6 +416,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     d to input.use { store.importSource(it, d) { file -> decodeChecked(file, PREVIEW_LONG_EDGE) } }
                 } catch (e: Exception) {
                     Log.w(TAG, "cannot open the image", e)
+                    Debug.log.error("open", "photo.open_failed", "failure" to Failures.kindOf(e).name, error = e)
                     // A gallery that hands over a MediaStore photo without a read grant (Google Photos, VIEW without
                     // FLAG_GRANT_READ_URI_PERMISSION): the app never allowed reading it, which is not "no longer".
                     noGrant = Failures.kindOf(e) == FailureKind.UNREADABLE && hasSecurityCause(e) &&
@@ -408,6 +424,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     if (noGrant) R.string.error_read_no_grant else openError(app, e)
                 } catch (e: OutOfMemoryError) {
                     Log.w(TAG, "out of memory while opening the image", e)
+                    Debug.log.error("open", "photo.open_failed", "failure" to FailureKind.MEMORY.name, error = e)
                     R.string.error_memory
                 }
             }
@@ -415,7 +432,10 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 if (previous?.uri != (result.first as Draft).source?.uri) SourceAccess.release(app, previous)
                 draft = result.first as Draft
                 controller.replace(History())
-                showSource(result.second as Bitmap)
+                val shown = result.second as Bitmap
+                showSource(shown)
+                Debug.log.info("open", "photo.opened", "dur_ms" to SystemClock.elapsedRealtime() - started,
+                    "width" to shown.width, "height" to shown.height)
             } else {
                 // The session is replaced only after a successful test decode, so the old draft
                 // is intact: offer it again.
@@ -471,9 +491,11 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                     decodeChecked(store.sourceFile, PREVIEW_LONG_EDGE)
                 } catch (e: Exception) {
                     Log.w(TAG, "cannot decode the session copy", e)
+                    Debug.log.error("open", "draft.open_failed", error = e)
                     e
                 } catch (e: OutOfMemoryError) {
                     Log.w(TAG, "out of memory while decoding the session copy", e)
+                    Debug.log.error("open", "draft.open_failed", error = e)
                     e
                 }
             }
@@ -539,6 +561,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 ReplaceResult.NotWritten(e)
             }
             Log.w(TAG, "an earlier replace was interrupted: $result")
+            Debug.log.warn("save", "replace.interrupted", "result" to if (result == ReplaceResult.Replaced) "restored" else "failed")
             notice = if (result == ReplaceResult.Replaced) R.string.error_replace_interrupted_restored else R.string.error_replace_interrupted
         }
         journal.clear()
@@ -556,6 +579,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun onTrimMemory(level: Int) {
         val actions = TrimPlan.actionsFor(level)
         if (actions.isEmpty()) return
+        Debug.log.info("app", "app.trim", "level" to level)
         if (TrimAction.SAVE_DRAFT in actions) controller.commitPending()
         if (TrimAction.DROP_CACHES in actions) {
             thumbnails.clear()
@@ -639,6 +663,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 if (!store.save(d)) withContext(Dispatchers.Main) { replacedElsewhere() }
             } catch (e: IOException) {
                 Log.w(TAG, "cannot save the draft", e)
+                Debug.log.error("save", "draft.save_failed", error = e)
             }
         }
     }
@@ -750,14 +775,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         if (autoRunning) return
         autoRunning = true
         controller.commitPending()
+        val started = SystemClock.elapsedRealtime()
         viewModelScope.launch {
             try {
                 val values = if (controller.live.replacesAuto) emptyMap() else computeAuto(source, controller.live)
                 // Another photo was opened meanwhile: these values belong to the old one.
                 if (originalBitmap !== source) return@launch
                 autoOutcome = controller.applyAuto(values.entries.mapNotNull { (key, v) -> Adjustment.ofKey(key)?.let { it to v } }.toMap())
+                Debug.log.info("render", "auto.applied", "dur_ms" to SystemClock.elapsedRealtime() - started)
             } catch (e: RenderException) {
                 Log.e(TAG, "auto measure failed; the edit stays as it was", e)
+                Debug.log.error("render", "auto.failed", error = e)
             } finally {
                 autoRunning = false
             }
@@ -834,6 +862,9 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
      * for it alone under "Format and size".
      */
     fun choose(next: Preferences) {
+        // Debug only: the quality slider changes it with every step.
+        Debug.log.debug("settings", "settings.changed", "quality" to next.quality.toString(),
+            "remove_location" to next.removeLocation, "own_folder" to (next.folder != CopyFolder.DEFAULT))
         val before = preferences
         settings.save(next)
         preferences = next
@@ -969,6 +1000,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 Shown.AsBitmap(frame.bitmap.asImageBitmap())
             } catch (e: RenderException) {
                 Log.e(TAG, "preview render failed; showing the unedited image", e)
+                reportOnce("preview.failed", e)
                 Shown.AsBitmap(source.asImageBitmap())
             }
         }
@@ -1094,6 +1126,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         markExported()
         val kept = copy.folder == folder
         folderAvailable = kept
+        Debug.log.info("save", "export.saved", "format" to file.format.name, "result" to if (kept) "chosen_folder" else "default_folder")
         messageArgs = listOf(folder.path)
         done(if (kept) R.string.export_saved else R.string.export_saved_fallback)
     }
@@ -1171,6 +1204,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     fun share() = action { file ->
         val app = getApplication<Application>()
         shareRequest = withContext(io) { Targets.shareIntent(app, file.file, file.name, file.mimeType, app.getString(R.string.export_share)) }
+        Debug.log.info("save", "export.shared", "format" to file.format.name)
         markExported()
         exportSheet = null
     }
@@ -1182,6 +1216,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     /** "Copy to clipboard". Android shows its own confirmation with a preview. */
     fun copyToClipboard() = action { file ->
         withContext(io) { Targets.copyToClipboard(getApplication(), file.file, file.name) }
+        Debug.log.info("save", "export.copied", "format" to file.format.name)
         markExported()
         exportSheet = null
     }
@@ -1193,6 +1228,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         markExported()
         val uri = Uri.parse(draft?.source?.uri ?: return@action)
         val trashed = withContext(io) { SourceAccess.hasGrant(app, uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) && Targets.trashDirect(app, uri) }
+        Debug.log.info("save", "screenshot.copied", "result" to if (trashed) "trashed" else "asked")
         if (trashed) done(R.string.export_screenshot_trashed)
         else request(SystemRequest.Purpose.TRASH) { Targets.trashRequest(app, uri).intentSender }
     }
@@ -1240,6 +1276,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
         }
         when (result) {
             ReplaceResult.Replaced -> {
+                Debug.log.info("save", "replace.end", "result" to "replaced")
                 lastSaved = uri
                 markExported()
                 done(R.string.export_replaced)
@@ -1247,10 +1284,12 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             }
             is ReplaceResult.NotWritten, is ReplaceResult.RolledBack -> {
                 Log.w(TAG, "replace failed: $result")
+                Debug.log.error("save", "replace.end", "result" to "not_written")
                 done(R.string.export_replace_failed)
             }
             is ReplaceResult.Damaged -> {
                 Log.e(TAG, "replace failed and the original could not be restored: $result")
+                Debug.log.error("save", "replace.end", "result" to "not_restored")
                 done(R.string.export_replace_damaged)
             }
         }
@@ -1290,6 +1329,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 message = R.string.export_replace_undone
             } else {
                 Log.w(TAG, "undo of replace failed: $result")
+                Debug.log.error("save", "replace.undo_failed")
                 message = R.string.export_undo_failed
             }
         }
@@ -1310,6 +1350,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
                 block(file)
             } catch (e: Exception) {
                 Log.w(TAG, "export action failed", e)
+                Debug.log.error("save", "export.action_failed", error = e)
                 val noSpace = Failures.kindOf(e) == FailureKind.SPACE || getApplication<Application>().cacheDir.usableSpace < 64L shl 20
                 done(if (noSpace) R.string.export_save_space else R.string.export_action_failed)
             }
@@ -1321,6 +1362,7 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
             systemRequest = SystemRequest(sender(), purpose)
         } catch (e: Exception) {
             Log.w(TAG, "system request failed", e)
+            Debug.log.warn("save", "system.request_failed", "action" to purpose.name, error = e)
             done(if (purpose == SystemRequest.Purpose.TRASH) R.string.export_screenshot_kept else R.string.export_replace_failed)
         }
     }
@@ -1388,13 +1430,17 @@ class EditorViewModel(app: Application, private val saved: SavedStateHandle) : A
     private suspend fun runExport(
         d: Draft, seen: Deferred<Result<EditState>>, opts: ExportOptions, name: String, unchanged: Boolean,
     ): ExportOutcome = try {
+        val started = SystemClock.elapsedRealtime()
         val state = seen.await().getOrThrow()
-        ExportOutcome(exporter.export(store.sourceFile, d.sourceName, { size -> state.toRenderParams(size) }, opts, name, unchanged, renderExport))
+        val file = exporter.export(store.sourceFile, d.sourceName, { size -> state.toRenderParams(size) }, opts, name, unchanged, renderExport)
+        Debug.log.info("export", "export.rendered", "format" to file.format.name, "dur_ms" to SystemClock.elapsedRealtime() - started)
+        ExportOutcome(file)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Throwable) {
         // OutOfMemoryError included: the person gets a reason instead of a crash (T-MEM-1, T-SEC-1).
         Log.w(TAG, "export failed", e)
+        Debug.log.error("export", "export.failed", "failure" to Failures.kindOf(e).name, error = e)
         ExportOutcome(null, Failures.kindOf(e))
     }
 

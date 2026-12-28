@@ -215,5 +215,24 @@
     <string name="tour_areas_title">Crop and filters</string>
     <string name="tour_areas_body">Switch here to adjust, filter, crop or turn your photo.</string>
     <string name="tour_done_body">Save, share or copy your edited photo.</string>
-    <string name="tour_settings_body">Choose folder, quality and language here. This tour is here too.</string>
+    <string name="tour_settings_body">Choose folder, quality and language here. Fructus keeps a debug log here. You can turn it off. This tour is here too.</string>
+
+    <!-- Debug log in the settings. -->
+    <string name="debug_log_title">Debug log</string>
+    <string name="debug_log_detail">Records what Fructus does, only on this phone</string>
+    <string name="debug_log_redact_title">Hide private data</string>
+    <string name="debug_log_redact_detail">Turning this on again deletes the log written without it</string>
+    <string name="debug_log_save_title">Save debug log</string>
+    <string name="debug_log_save_detail">As a file in a place you choose</string>
+    <string name="debug_log_share_title">Share debug log</string>
+    <string name="debug_log_share_detail">Nothing is sent until you choose where to</string>
+    <string name="debug_log_delete_title">Delete debug log</string>
+    <string name="debug_log_delete_detail">Removes what was recorded so far</string>
+    <string name="debug_log_delete_question">Delete the debug log?</string>
+    <string name="debug_log_delete_consequence">What was recorded so far is gone for good. Your photos stay.</string>
+    <string name="debug_log_delete_confirm">Delete</string>
+    <string name="debug_log_saved">Debug log saved</string>
+    <string name="debug_log_save_failed">The debug log was not saved. Choose another place.</string>
+    <string name="debug_log_share_failed">The debug log could not be shared. Try saving it.</string>
+    <string name="debug_log_deleted">Debug log deleted</string>
 </resources>
