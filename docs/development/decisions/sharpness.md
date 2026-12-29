@@ -12,7 +12,7 @@ sharpens more than the iPhone (see Open); final once that is settled.
 | Signal | luma Y' of the encoded colours (weights `u_luma`), the change added to R, G and B | per channel is worse on coloured noise (5.6 against 3.9 codes RMS); linear light is worse everywhere (noise 5.4 against 2.5) |
 | Radius | σ = 1.38 px × long edge of the output / 4032, Gaussian, taps to 3σ | closer to the iPhone on a photo (see Radius); preview at 2048 px matches the scaled export within 1.0 code RMS, a fixed 1.38 px gives 4.7 to 5.8 |
 | Amount | 0.81, 1.79, 2.05, 2.21 at v 25, 50, 75, 100; linear between and down to 0 | measured points, nothing between them |
-| Halo | detail `in − blur` cut to ±21 codes before the amount applies | halo at the 60/190 edge 0.29, 0.33, 0.34 of the contrast at v 50, 75, 100 (iPhone 0.29, 0.34, 0.36); noise gain stays within 4 % |
+| Halo | detail `in − blur` cut to ±21 codes before the amount applies | halo at the 60/190 edge 0.29, 0.33, 0.34 of the contrast at v 50, 75, 100 (iPhone 0.29, 0.34, 0.36); noise gain at v 25 to 100 is 3.9 to 5.7 % below the iPhone's |
 | Threshold | none | the iPhone amplifies noise fully (σ 10 noise ×2.76 at v 50); a threshold of 2 codes gives ×2.43 |
 
 Shaders in the chain: `sharpen_encode.frag`, `sharpen_blur.frag` (twice), `sharpen.frag` in
@@ -88,7 +88,7 @@ and again with the device tests of 2026-12-22.
   | 100 | 2.16 | 2.48 | 2.81 | 3.13 | 6.9 | 23.7 |
 
   Gains are against the untouched photo, with the detail taken as luma minus its Gaussian blur at
-  the Sharpness radius: the detail gain is the ratio of the median detail outside flat areas, flat
+  1.72 px (at 4032 px, not the radius now in use): the detail gain is the ratio of the median detail outside flat areas, flat
   areas the ratio of its standard deviation where the original's detail is below 4 codes. RMS is in
   luma code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
   is where the original's luma differs from its 2.4 px Gaussian blur by more than 21 codes.
