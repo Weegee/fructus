@@ -23,7 +23,8 @@ vignette of the vignette decision, then the blend with the unfiltered pixel by s
 
 Only fitted parameters stay in the repository: the look files hold the parameters and the error, never a
 table value. CSS recipes run on sRGB codes: first the layers in file order, then the filter functions
-(the browser applies a filter to the element with its overlays; this order is an assumption). Gradients are
+([Filter Effects](https://www.w3.org/TR/filter-effects-1/): an element and its descendants are
+rendered as one group and the filter applies to the group, overlays included). Gradients are
 no point operations: the vignette part of looks 9 and 10 is worked out by hand from the gradient stops
 (corner gain 0.65 and 0.67 in codes, 0.6 and 0.58 as strength of the cosine ramp in linear light) and is
 centred, not placed at 40 % as in the recipe.

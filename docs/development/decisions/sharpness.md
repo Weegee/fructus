@@ -2,8 +2,8 @@
 
 Status 2026-12-01: **in the chain** (step 13), not yet checked on the phone. Unsharp mask on the
 luma of the sRGB-encoded colours, Gaussian radius relative to the output size, with the detail cut
-to ±21 codes (candidate d). Final once own photos have been compared and the device test has run on
-the phone.
+to ±21 codes (candidate d). On a photo with fine structure it sharpens more than the iPhone (see
+Open); final once that is settled and the device test has run on the phone.
 
 ## Result
 
@@ -48,12 +48,25 @@ is 4 to 10 codes.
   1 px lines and the 15/240 edge every candidate is 11 to 30 codes off: the iPhone removes 1 px
   dark lines at v 50 and above (Michelson 0.99 to 0.07), softens the 15/240 edge and shows no
   bright halo at steps up to 64 codes. It looks like an edge-adaptive smoothing before the
-  mask. All of this is measured on the synthetic targets. Whether it matters on photos cannot be
-  told from the series: none of its own-photo exports has Sharpness set (detail gain 0.93 to 1.18
-  against the untouched photo; a rendered Sharpness 25 gives 1.63 to 1.67). It needs two more
-  iPhone exports, at Sharpness 50 and 100, of the one of the two own photos with more fine structure
-  (6 % of its pixels have detail above 21 codes, 2 % for the other). Check of the existing exports (script outside the repository,
-  run from its root): `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/own_photos_sharpness.py .`
+  mask. These figures are from the synthetic targets.
+- **On photos it matters: the chain sharpens more than the iPhone.** Measured on an own photo with
+  fine structure (6.19 % of its pixels have detail above 21 codes), exported at Sharpness 50 and 100.
+  The file names do not say which export is which; the one with less detail is taken as 50.
+
+  | Sharpness | detail gain, iPhone | chain | flat areas, iPhone | chain | RMS, all | RMS, fine structure |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 50 | 1.99 | 2.37 | 2.47 | 2.74 | 5.8 | 18.6 |
+  | 100 | 2.16 | 2.66 | 2.81 | 3.16 | 7.3 | 24.1 |
+
+  Gains are against the untouched photo, with the detail taken as luma minus its Gaussian blur at
+  the Sharpness radius: the detail gain is the ratio of the median detail outside flat areas, flat
+  areas the ratio of its standard deviation where the original's detail is below 4 codes. RMS is in
+  code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
+  is where the original's luma differs from its 2.4 px Gaussian blur by more than 21 codes.
+  The chain is unchanged; bringing it closer is a separate task. Check (scripts
+  and photo outside the repository, run from its root), for the gains and the RMS:
+  `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/export/nachtrag-2026-12-28/sharp.py .` and the
+  same with `sharp_rms.py`.
 - Between v 0 and 25 and between the measured points the amount is interpolated.
 - The cut of 21 codes is fitted by eye on one slanted edge (contrast 130); the halo at other
   contrasts follows from `amount × 21`, which the iPhone does not do at 225 (no halo).

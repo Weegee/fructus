@@ -127,6 +127,6 @@ Checklist result (research, final checklist):
 | Blur and grayscale test [P4.6] | pass: frame, apple blob and pencil stay separate; the leaf and highlight blur out |
 | 16 px recognisability [P4.6] | marginal: frame and pencil read, the apple is a blob |
 | Pixel snapping of small sizes [P4.2] | not done (vector draft only) |
-| Familiar, concrete, simple motif [P6] | pass by construction; 5-second test UNVERIFIED |
+| Familiar, concrete, simple motif [P6] | frame, apple and pencil by construction; familiarity not tested with people |
 | One grid, stroke, radius, palette for the family [P7.1] | pass for Fructus; other apps not built yet |
 | Apple and KDE variants, silhouette versus famous marks [P8] | Apple and KDE not built; silhouette differs; no legal assessment |

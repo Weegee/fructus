@@ -49,8 +49,9 @@ v is the slider divided by 100. The mean error of Brightness and Contrast on col
 - **Order:** Warmth and Tint first, before Black Point and Exposure; Saturation and Vibrance
   after the tone sliders, before the final clip. Measured: Warmth before Exposure fits the pair
   (B08) at 0.62 mean and 5.7 max, Exposure first at 2.3 and 22; Warmth → Saturation (B06) 0.81 and
-  Saturation → Vibrance (B07) 0.77. The place of Warmth relative to Black Point and the reverse of
-  the other pairs were not measured.
+  Saturation → Vibrance (B07) 0.77. Warmth before Black Point fits an export of the series image
+  A39 with Warmth −100 and Black Point +100 at 0.61 mean and 2.31 max, Black Point first at 8.51 and
+  103.67. The reverse order of the other pairs was not measured.
 - **One working space.** The models work in extended linear sRGB (values below 0 and above 1 pass
   through). A source in Display P3 is converted into it for these models and back; the clip at the
   end is to the Display P3 range in both cases. P3 sources were not measured with these sliders.
@@ -62,13 +63,9 @@ v is the slider divided by 100. The mean error of Brightness and Contrast on col
 - The largest errors are on saturated primaries near the clip (Vibrance +50 8.6, Warmth +100 7.6,
   Brightness −50 14.6).
 - Whether the ramps of Warmth and Tint run exactly 0.5·v and v: fits gave 0.496 to 0.501 and 0.99 to 1.0.
-- The order of Warmth and Black Point is not measured. The series pairs each of them with Exposure
-  only (B03, B08), which puts both before it and says nothing about their order; the chain runs
-  Warmth first. One export settles it: the series image A39 with Warmth −100 and Black Point +100, where
-  the two orders differ by 8.4 code steps on average on the 42 patches (103 at most; at +50 and +50
-  it is 2.4). The script (outside the repository, run from its root) prints this table and, with
-  `--export FILE --warmth -100 --black 100`, which order the export fits:
-  `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/warmth_black_order.py .`
+- The order of Warmth and Black Point rests on one export at the ends of both ranges (Tint was not
+  paired with Black Point). Check (script and export outside the repository, run from its root):
+  `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/auswertung/offene-punkte/warmth_black_order.py . --export ~/Bilder/fructus-messreihe/export/nachtrag-2026-12-28/A39_WRM-100_BLK+100.jpg --warmth -100 --black 100`
 - No value between the measured ones (±25, ±75) was measured.
 
 Evidence and commands: [point-measurement.md](point-measurement.md).

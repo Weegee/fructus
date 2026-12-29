@@ -50,7 +50,8 @@ luminance gain, 7.8 steps mean at Contrast +50). Later formulas for both fit wit
   order, agree within 0.15 steps mean, 3.3 max.
 - The chain is Black Point → Exposure → Brightness → Contrast, each pair tested in both orders
   (B01, B03, B04). Where Brightness sits relative to Exposure is open. Warmth acts before Exposure
-  (B08); the other colour sliders come after the tone sliders.
+  (B08) and before Black Point (an export of A39); the other colour sliders come after the tone
+  sliders.
 - Exposure on the Display P3 copy equals the absolute gain with a clip per channel to the P3
   range (0.35 steps mean), the same as on the sRGB image. iOS does not work on the file's own
   code values. Every export is Display P3, JPEG with 4:2:0 chroma.
