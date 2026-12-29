@@ -34,7 +34,7 @@ Apple. Numbers, curve tables, plots and filter recipes: [measurements-evidence.m
 | Shadows (Schatten) | +: local, out = m + a(m) + k(m)·(in − m), σ ≈ 120 px; −: point operation, curve table | about 6 (+), 0.5 (−) | proposal: tone equalizer on a guide with radius 120 px; k and a tables in the evidence |
 | Brilliance (Brillanz) | local, same form as Shadows +, σ ≈ 120 px, no halo at edges | about 6 | local tone curves on the same guide |
 | Definition (Auflösung) | local contrast, σ ≈ 170 px, gain on in − m of 1 + 0.003…0.0045·v | not fitted | detail layer of the guide |
-| Sharpness (Schärfe) | unsharp mask, σ 1.72 px; amount 0.81, 1.79, 2.05, 2.21 at v 25, 50, 75, 100 | not fitted | unsharp mask; iOS probably per channel |
+| Sharpness (Schärfe) | unsharp mask, σ 1.38 px (1.72 px on the test targets, lowered for photos); amount 0.81, 1.79, 2.05, 2.21 at v 25, 50, 75, 100 | not fitted | unsharp mask; iOS probably per channel |
 | Noise Reduction (Störungen reduzieren) | edge-preserving, adapts to the noise amplitude; chroma noise drops more than luma | not fitted | wavelet or bilateral with a noise threshold |
 | Vignette | circle around the centre, gain on linear light with a cosine ramp; formula in the evidence | not fitted | a circle, not a superellipse |
 | Saturation (Sättigung) | point operation; −: mix with the plain mean of linear R, G, B with factor 1 + v/100; +: gain per colour, hue kept | 1.9 (−) | − as measured; + open |

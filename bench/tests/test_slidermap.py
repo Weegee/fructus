@@ -98,10 +98,10 @@ class SpatialMappingTest(unittest.TestCase):
     def test_the_radius_follows_the_long_edge_of_the_output(self):
         def sigma(size):
             return slidermap.spatial({"sharpness": 50}, size)["u_sigma"]
-        self.assertAlmostEqual(sigma((4032, 3024)), 1.72)
-        self.assertAlmostEqual(sigma((3024, 4032)), 1.72)
-        self.assertAlmostEqual(sigma((2048, 1536)), 1.72 * 2048 / 4032)
-        self.assertAlmostEqual(sigma((8160, 6120)), 1.72 * 8160 / 4032)
+        self.assertAlmostEqual(sigma((4032, 3024)), 1.38)
+        self.assertAlmostEqual(sigma((3024, 4032)), 1.38)
+        self.assertAlmostEqual(sigma((2048, 1536)), 1.38 * 2048 / 4032)
+        self.assertAlmostEqual(sigma((8160, 6120)), 1.38 * 8160 / 4032)
 
     def test_the_margin_holds_the_taps_of_the_blur(self):
         for edge in (512, 2048, 4032, 8160):

@@ -329,7 +329,7 @@ class SpatialTest(unittest.TestCase):
     def test_sharpness_follows_a_numpy_model_of_the_unsharp_mask(self):
         """Y' + amount * clamp(Y' - blur, +-limit) on a luma step, with the kernel of the shader."""
         width = 2048
-        sigma = 1.72 * width / 4032
+        sigma = 1.38 * width / 4032
         radius = int(np.ceil(3 * sigma))
         kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
         kernel /= kernel.sum()

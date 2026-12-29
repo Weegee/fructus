@@ -10,7 +10,7 @@ sharpens more than the iPhone (see Open); final once that is settled.
 | Part | Choice | Why |
 | --- | --- | --- |
 | Signal | luma Y' of the encoded colours (weights `u_luma`), the change added to R, G and B | per channel is worse on coloured noise (5.6 against 3.9 codes RMS); linear light is worse everywhere (noise 5.4 against 2.5) |
-| Radius | σ = 1.72 px × long edge of the output / 4032, Gaussian, taps to 3σ | preview at 2048 px matches the scaled export within 1.0 code RMS; a fixed 1.72 px gives 5.9 to 7.2 |
+| Radius | σ = 1.38 px × long edge of the output / 4032, Gaussian, taps to 3σ | closer to the iPhone on a photo (see Radius); preview at 2048 px matches the scaled export within 1.0 code RMS, a fixed 1.38 px gives 4.7 to 5.8 |
 | Amount | 0.81, 1.79, 2.05, 2.21 at v 25, 50, 75, 100; linear between and down to 0 | measured points, nothing between them |
 | Halo | detail `in − blur` cut to ±21 codes before the amount applies | halo at the 60/190 edge 0.29, 0.33, 0.34 of the contrast at v 50, 75, 100 (iPhone 0.29, 0.34, 0.36); noise gain stays within 4 % |
 | Threshold | none | the iPhone amplifies noise fully (σ 10 noise ×2.76 at v 50); a threshold of 2 codes gives ×2.43 |
@@ -21,7 +21,32 @@ mapping in `SliderMapping.kt` and `bench/slidermap.py`. Four passes, the result 
 linear light for the output pass; at 0 they do not run. The candidates a, b and c remain in
 `bench/candidates/spatial/` for the comparison.
 
+## Radius
+
+1.72 px was measured on the synthetic targets. Since 2026-12-29 the chain uses 1.38 px, because
+on a photo with fine structure the larger radius sharpens too much (see Open). Amount and cut are
+unchanged. The chain at 1.38 px against A45 to A48: noise 2.73, colour noise 3.79, steps 2.65,
+edges 5.20, star 29.37, lines 11.29 (at 1.72 px: 2.72, 3.85, 3.02, 5.31, 29.57, 11.35). Halo over
+is the same; noise gain at v 25 to 100 is 1.73, 2.62, 2.86, 3.00 (1.72 px: 1.75, 2.66, 2.90,
+3.05; iPhone: 1.80, 2.76, 3.02, 3.18). The phone checks so far ran at 1.72 px.
+
+Other ways to damp fine structure, tried on the same day in a NumPy model of the chain (not
+kept). RMS on the photo at Sharpness 50 / 100, and the noise figure of the table (limit: 0.2
+codes above 2.72):
+
+| Change | photo RMS | noise | Result |
+| --- | --- | --- | --- |
+| none (σ 1.72) | 5.75 / 7.21 | 2.72 | baseline |
+| **σ 1.38** | 5.43 / 6.82 | 2.74 | taken |
+| 3×3 median before the mask, partly or fully | 5.77 to 8.02 / 7.14 to 9.21 | 3.17 to 17.65 | noise |
+| range-weighted 3×3 smoothing before the mask | 5.95 to 6.74 / 7.39 to 8.01 | 7.76 to 15.65 | noise |
+| amount × 0.8 or 0.9 | 5.45 to 5.48 / 6.66 to 6.81 | 3.11 to 3.85 | noise |
+| soft cut 28 × tanh(detail / 28) | 5.37 / 6.88 | 2.92 | at the limit, a second shader change |
+| less gain where the neighbourhood is busy | 5.74 to 6.50 / 7.12 to 7.59 | 2.72 to 2.76 | photo barely better or worse |
+
 ## Measured
+
+The figures in this section are at σ 1.72; for the radius now in use see Radius.
 
 Against the four iPhone exports A45 to A48, after the same Display P3 and JPEG 4:2:0 round
 trip; RMS in code steps, mean over v 25 to 100 (table and method: [spatial-measurement.md](spatial-measurement.md)):
@@ -59,15 +84,16 @@ and again with the device tests of 2026-12-22.
 
   | Sharpness | detail gain, iPhone | chain | flat areas, iPhone | chain | RMS, all | RMS, fine structure |
   | --- | --- | --- | --- | --- | --- | --- |
-  | 50 | 1.99 | 2.37 | 2.47 | 2.74 | 5.8 | 18.6 |
-  | 100 | 2.16 | 2.66 | 2.81 | 3.16 | 7.3 | 24.1 |
+  | 50 | 1.99 | 2.21 | 2.47 | 2.70 | 5.5 | 18.3 |
+  | 100 | 2.16 | 2.48 | 2.81 | 3.13 | 6.9 | 23.7 |
 
   Gains are against the untouched photo, with the detail taken as luma minus its Gaussian blur at
   the Sharpness radius: the detail gain is the ratio of the median detail outside flat areas, flat
   areas the ratio of its standard deviation where the original's detail is below 4 codes. RMS is in
   luma code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
   is where the original's luma differs from its 2.4 px Gaussian blur by more than 21 codes.
-  The chain is unchanged; bringing it closer is a separate task. Check (scripts
+  At σ 1.72 the chain had detail gains of 2.37 and 2.66 and an RMS of 5.8 and 7.3. Most of the gap
+  in fine structure is still there, and one photo is all it was fitted on. Check (scripts
   and photo outside the repository, run from its root), for the gains and the RMS:
   `LIBGL_ALWAYS_SOFTWARE=1 python3 -I ~/Bilder/fructus-messreihe/export/nachtrag-2026-12-28/sharp.py .` and the
   same with `sharp_rms.py`.
@@ -76,7 +102,7 @@ and again with the device tests of 2026-12-22.
   contrasts follows from `amount × 21`, which the iPhone does not do at 225 (no halo).
 - The luma weights: Rec. 601 on the codes gave 3.4 instead of 3.9 on colour noise in a NumPy
   check, not yet in the shader.
-- Tiles: each tile is drawn with a margin of ⌈3σ⌉ + 1 px (12 px at 50 MP) and cut back; a tiled
+- Tiles: each tile is drawn with a margin of ⌈3σ⌉ + 1 px (10 px at 50 MP) and cut back; a tiled
   export equals a single pass byte for byte (test `test_tiled_export_equals_single_pass_for_the_spatial_sliders`).
 - The order against step 12 is decided: the passes run after the geometry, on the output size, so
   the radius follows a crop and the preview at 2048 px follows from the relative radius.

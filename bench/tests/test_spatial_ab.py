@@ -47,10 +47,10 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(values, sorted(values))
 
     def test_radius_follows_the_long_edge(self):
-        self.assertAlmostEqual(sp.sharp_sigma(4032, 3024), 1.72)
-        self.assertAlmostEqual(sp.sharp_sigma(3024, 4032), 1.72)
-        self.assertAlmostEqual(sp.sharp_sigma(2048, 1536), 1.72 * 2048 / 4032)
-        self.assertEqual(sp.sharp_sigma(2048, 1536, relative=False), 1.72)
+        self.assertAlmostEqual(sp.sharp_sigma(4032, 3024), 1.38)
+        self.assertAlmostEqual(sp.sharp_sigma(3024, 4032), 1.38)
+        self.assertAlmostEqual(sp.sharp_sigma(2048, 1536), 1.38 * 2048 / 4032)
+        self.assertEqual(sp.sharp_sigma(2048, 1536, relative=False), 1.38)
 
     def test_vignette_parameters_hit_the_measured_points(self):
         for v, (mode, s, r0, r1) in sp.VIGNETTE_POINTS.items():
@@ -106,14 +106,14 @@ class SharpenTest(unittest.TestCase):
     def test_detail_cut_limits_the_halo(self):
         img = grey(8, 96, lambda x: np.where(x < 48, 60, 190))
         amount = 2.2
-        plain = self.render(img, "a", amount, 1.72)[:, :, 1].astype(int)
-        cut = self.render(img, "d", amount, 1.72)[:, :, 1].astype(int)
+        plain = self.render(img, "a", amount, 1.38)[:, :, 1].astype(int)
+        cut = self.render(img, "d", amount, 1.38)[:, :, 1].astype(int)
         self.assertGreater(int(plain.max()) - 190, 25)
         self.assertLessEqual(int(cut.max()) - 190, round(amount * 21) + 2)
 
     def test_halo_limit_stays_within_the_local_range(self):
         img = grey(8, 96, lambda x: np.where(x < 48, 60, 190))
-        out = self.render(img, "c", 2.2, 1.72)[:, :, 1].astype(int)
+        out = self.render(img, "c", 2.2, 1.38)[:, :, 1].astype(int)
         slack = 0.4 * 130 + 2
         self.assertLessEqual(int(out.max()), 190 + slack)
         self.assertGreaterEqual(int(out.min()), 60 - slack)

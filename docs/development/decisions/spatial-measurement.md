@@ -5,6 +5,9 @@ with `bench/spatial_ab.py` on Mesa 26.3.1, AMD Radeon RX 6800 XT (radeonsi). The
 are the exports of the series in [measurements-results.md](../measurements-results.md): A45 to A48
 (Sharpness 25 to 100) and A57 to A60 (Vignette −100 to +100). Own photos are not used.
 
+The Sharpness figures here are at σ 1.72 px; the chain has used 1.38 px since 2026-12-29
+([sharpness.md](sharpness.md), Radius).
+
 ## Method
 
 - Each candidate renders the original test image through `linearize`, its own passes and the
