@@ -88,9 +88,9 @@ and again with the device tests of 2026-12-22.
   | 100 | 2.16 | 2.48 | 2.81 | 3.13 | 6.9 | 23.7 |
 
   Gains are against the untouched photo, with the detail taken as luma minus its Gaussian blur at
-  1.72 px (at 4032 px, not the radius now in use): the detail gain is the ratio of the median detail outside flat areas, flat
-  areas the ratio of its standard deviation where the original's detail is below 4 codes. RMS is in
-  luma code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
+  1.72 px (at 4032 px, not the radius now in use): the detail gain is the ratio of the median
+  detail outside flat areas, flat areas the ratio of its standard deviation where the original's
+  detail is below 4 codes. RMS is in luma code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
   is where the original's luma differs from its 2.4 px Gaussian blur by more than 21 codes.
   At σ 1.72 the chain had detail gains of 2.37 and 2.66 and an RMS of 5.8 and 7.3. Most of the gap
   in fine structure is still there, and one photo is all it was fitted on. Check (scripts
