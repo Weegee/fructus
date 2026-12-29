@@ -61,7 +61,7 @@ is 4 to 10 codes.
   Gains are against the untouched photo, with the detail taken as luma minus its Gaussian blur at
   the Sharpness radius: the detail gain is the ratio of the median detail outside flat areas, flat
   areas the ratio of its standard deviation where the original's detail is below 4 codes. RMS is in
-  code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
+  luma code steps against the export, after JPEG 4:2:0 and with the mean offset removed; fine structure
   is where the original's luma differs from its 2.4 px Gaussian blur by more than 21 codes.
   The chain is unchanged; bringing it closer is a separate task. Check (scripts
   and photo outside the repository, run from its root), for the gains and the RMS:
