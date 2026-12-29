@@ -183,10 +183,10 @@ class SliderMappingTest {
             assertEquals(amount, tables.spatial(SpatialSliders(sharpness = v), size).amount, 1e-6f)
         }
         assertEquals(0.81f * 12 / 25, tables.spatial(SpatialSliders(sharpness = 12), size).amount, 1e-6f) // linear down to 0
-        assertEquals(1.72f, tables.spatial(SpatialSliders(sharpness = 50), size).sigma, 1e-5f)
-        assertEquals(1.72f, tables.spatial(SpatialSliders(sharpness = 50), PixelSize(3024, 4032)).sigma, 1e-5f)
+        assertEquals(1.38f, tables.spatial(SpatialSliders(sharpness = 50), size).sigma, 1e-5f)
+        assertEquals(1.38f, tables.spatial(SpatialSliders(sharpness = 50), PixelSize(3024, 4032)).sigma, 1e-5f)
         val preview = tables.spatial(SpatialSliders(sharpness = 50), PixelSize(2048, 1536))
-        assertEquals(1.72f * 2048 / 4032, preview.sigma, 1e-5f)
+        assertEquals(1.38f * 2048 / 4032, preview.sigma, 1e-5f)
         assertEquals(21f / 255f, preview.limit, 1e-7f)
     }
 

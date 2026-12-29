@@ -4,6 +4,7 @@
 
 - New: a **debug log**, on from the start, helps to find errors. It stays on your phone; in the settings you can turn it off, save, share or delete it, and private data is hidden in it. [More](docs/debug-log.md).
 - Changed: the app icon follows light and dark, if your launcher does: dark mark on pink, or pink mark on dark.
+- Changed: **Sharpness** brings out fine detail in photos a little less, closer to the iPhone.
 
 ## 0.7.1 (2026-12-26)
 

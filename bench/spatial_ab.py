@@ -32,7 +32,7 @@ CANDIDATES_DIR = Path(__file__).resolve().parent / "candidates" / "spatial"
 
 # --- What the iPhone measurements say --------------------------------------------------------------
 
-REF_SIGMA = 1.72  # px on the long edge of the 4032 px test image
+REF_SIGMA = 1.38  # px on the long edge of the 4032 px test image
 REF_LONG_EDGE = 4032
 SHARP_V = (0, 25, 50, 75, 100)
 SHARP_AMOUNT = (0.0, 0.81, 1.79, 2.05, 2.21)

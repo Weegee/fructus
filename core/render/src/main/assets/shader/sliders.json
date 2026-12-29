@@ -33,7 +33,7 @@
  "brightnessPerUnit": 0.01,
  "sharpness": {
   "comment": "Step 13, unsharp mask on the luma of the encoded colours (decisions/sharpness.md). sigma is in pixels at refEdge pixels on the long edge of the output and scales with it; amount is linear between the measured points and down to 0 at 0; limit is the cut of the detail in codes.",
-  "sigma": 1.72,
+  "sigma": 1.38,
   "refEdge": 4032,
   "values": [25, 50, 75, 100],
   "amount": [0.81, 1.79, 2.05, 2.21],

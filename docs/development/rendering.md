@@ -24,7 +24,7 @@ with OpenGL ES on the phone, `bench/` runs the same files with Mesa on Linux.
   | 10 | `look` or `gym_*` | Filter: one look (`look.frag`) or the body filter Athletic (the `gym_*` passes), blended with the unfiltered image by the strength; see below |
   | 11 | `definition` | Definition: the same shader, a = 0 and one gain on the detail, limited by a soft cap |
   | 12 | `geometry` | quarter turns, mirror, crop; exact, no resampling |
-  | 13 | `sharpen_encode`, `sharpen_blur_x`, `sharpen_blur_y`, `sharpen` | Sharpness: unsharp mask on the luma of the sRGB-encoded colours, Gaussian radius 1.72 px at 4032 px on the long edge of the output, the detail cut to ±21 codes |
+  | 13 | `sharpen_encode`, `sharpen_blur_x`, `sharpen_blur_y`, `sharpen` | Sharpness: unsharp mask on the luma of the sRGB-encoded colours, Gaussian radius 1.38 px at 4032 px on the long edge of the output, the detail cut to ±21 codes |
   | 14 | `vignette` | Vignette: a gain on linear light by the distance from the centre of the output, a circle with a cosine ramp |
   | 15 | `output` | fits colours into range at constant luminance, applies the sRGB curve, dithers by one 8-bit step |
 
