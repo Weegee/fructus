@@ -1,8 +1,8 @@
 # Vignette decision (M3, plan step 14)
 
-Status 2026-12-01: **in the chain** (step 14), not yet checked on the phone. A circle around the
-centre with the measured cosine ramp, a gain on linear light after the crop, dithered output. The
-plan's superellipse is not needed.
+Status 2026-12-29: **in the chain** (step 14), rendering checked on the phone, GPU time not
+measured there. A circle around the centre with the measured cosine ramp, a gain on linear light
+after the crop, dithered output. The plan's superellipse is not needed.
 
 ## Result
 
@@ -44,10 +44,14 @@ pattern is gone with dither; without it the bands are the visible contours. **GP
 (`bench/tests/test_point_sliders.py`, `VignetteBandingTest`, 1536 × 2048 at v −100 and +100): with dither the
 error after averaging 8 × 8 pixels stays under 0.06 code steps and neighbours differ by at most 2.
 
+On the phone (Pixel 8 Pro, Mali-G715) the reference cases, Vignette among them, match Mesa within
+the tolerances of `bench/reference/cases.json`: probe 10.4-11 in [device-probe.md](../device-probe.md),
+and again with the device tests of 2026-12-22. The banding test above ran on Mesa only.
+
 ## Open
 
 - The shape between the measured points (±25, ±75) is interpolated, not measured.
 - The largest error (2.5 codes at ±100) sits where the ramp is steepest; whether the cosine is
   exactly the iPhone's ramp or only close is not known.
 - Tested only on flat grey; the iPhone's behaviour on strongly coloured corners is not measured.
-- The phone's GPU time is untested; the visual check on photos is the owner's.
+- The GPU time on the phone is not measured; the visual check on photos is the owner's.

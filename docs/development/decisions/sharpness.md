@@ -1,9 +1,9 @@
 # Sharpness decision (M3, plan step 13)
 
-Status 2026-12-01: **in the chain** (step 13), not yet checked on the phone. Unsharp mask on the
-luma of the sRGB-encoded colours, Gaussian radius relative to the output size, with the detail cut
-to ±21 codes (candidate d). On a photo with fine structure it sharpens more than the iPhone (see
-Open); final once that is settled and the device test has run on the phone.
+Status 2026-12-29: **in the chain** (step 13), rendering checked on the phone, GPU time not
+measured there. Unsharp mask on the luma of the sRGB-encoded colours, Gaussian radius relative to
+the output size, with the detail cut to ±21 codes (candidate d). On a photo with fine structure it
+sharpens more than the iPhone (see Open); final once that is settled.
 
 ## Result
 
@@ -34,13 +34,17 @@ trip; RMS in code steps, mean over v 25 to 100 (table and method: [spatial-measu
 | c luma, halo limit 0.4 of the local range | 4.86 | 4.61 | 3.06 | 5.35 | 0.41 | 2.58 | 8.3 ms |
 | **d luma, detail cut** | 2.72 | 3.85 | 3.02 | 5.31 | 0.34 | 3.05 | 6.8 ms |
 
-Times: AMD RX 6800 XT on Mesa, four passes, median of nine; the phone is untested. The chain
+Times: AMD RX 6800 XT on Mesa, four passes, median of nine; not measured on the phone. The chain
 (`spatial_ab.py sharpness`, candidate `chain`) gives the same table as candidate d to two decimals:
 noise 2.72, colour noise 3.85, steps 3.02, edge 5.31, halo over 0.13, 0.29, 0.33, 0.35 at v 25 to 100,
 noise gain 1.75, 2.66, 2.90, 3.05. Through the whole chain (upload, passes, read-back) a 12 MP
-export costs under 10 ms more with Sharpness set (RX 6800 XT, Mesa; the phone is untested).
+export costs under 10 ms more with Sharpness set (RX 6800 XT, Mesa; not measured on the phone).
 On the measured noise the model is the iPhone's within about 2.5 codes RMS, whose own noise
 is 4 to 10 codes.
+
+On the phone (Pixel 8 Pro, Mali-G715) the reference cases, Sharpness among them, match Mesa within
+the tolerances of `bench/reference/cases.json`: probe 10.4-11 in [device-probe.md](../device-probe.md),
+and again with the device tests of 2026-12-22.
 
 ## Open
 
